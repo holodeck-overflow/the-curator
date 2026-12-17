@@ -156,6 +156,31 @@ background:#050404;color:#e9e2d6;font:15px/1.5 'Segoe UI',sans-serif"><div style
 <p style="color:#8a837a;font-size:13px">Details are in {log}</p></div>"""
 
 
+def taskbar_minimise(window):
+    """A window without Windows' frame loses the 'can be minimised' flag, so clicking its taskbar icon does
+    nothing. Put the flag back (and the system menu, for right-click on the taskbar), without the frame."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        user32.FindWindowW.restype = ctypes.c_void_p
+        user32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long]
+        hwnd = None
+        try:
+            hwnd = int(window.native.Handle.ToInt64())
+        except Exception:
+            hwnd = user32.FindWindowW(None, "The Curator")
+        if not hwnd:
+            return
+        GWL_STYLE, WS_MINIMIZEBOX, WS_SYSMENU = -16, 0x00020000, 0x00080000
+        style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+        user32.SetWindowLongW(hwnd, GWL_STYLE, style | WS_MINIMIZEBOX | WS_SYSMENU)
+    except Exception as e:
+        note(f"couldn't set the taskbar minimise flag: {e}")
+
+
 def edge_window(server):
     """Fallback if the window library isn't available: Edge in app mode (no tabs or address bar),
     with its own profile so it stays a separate window. The app closes the curator when it closes."""
@@ -195,6 +220,7 @@ def main():
         window = webview.create_window("The Curator", URL, width=1440, height=900, min_size=(900, 640),
                                        background_color="#050404", text_select=True, js_api=api,
                                        frameless=True, easy_drag=False, shadow=True, resizable=True)
+        window.events.shown += lambda: taskbar_minimise(window)
     else:
         msg = ("Python wasn't found on this PC." if not python_cmd()
                else f"server.py didn't answer. Is the Curator folder at {CURATOR}?")
