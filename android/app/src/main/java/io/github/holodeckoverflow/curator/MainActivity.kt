@@ -65,6 +65,9 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        web.addJavascriptInterface(Media.Bridge(applicationContext), "CuratorNative")
+        Media.send = { a, ms -> runOnUiThread { web.evaluateJavascript("window.mediaAction && mediaAction('$a', ${ms ?: "null"})", null) } }
+        Media.session(applicationContext)
         setContentView(web)
         web.loadData(LOADING, "text/html", "utf-8")
         waitForCurator()

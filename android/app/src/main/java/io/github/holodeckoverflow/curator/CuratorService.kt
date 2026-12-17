@@ -24,7 +24,17 @@ class CuratorService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {                           // buttons on the notification
+            ACTION_TOGGLE -> { Media.send?.invoke("toggle", null); return START_STICKY }
+            ACTION_NEXT -> { Media.send?.invoke("next", null); return START_STICKY }
+            ACTION_PREV -> { Media.send?.invoke("prev", null); return START_STICKY }
+        }
         if (intent?.action == ACTION_STOP) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -41,6 +51,7 @@ class CuratorService : Service() {
     }
 
     override fun onDestroy() {
+        instance = null
         wakeLock?.let { if (it.isHeld) it.release() }
         super.onDestroy()
     }
@@ -50,18 +61,7 @@ class CuratorService : Service() {
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Playing", NotificationManager.IMPORTANCE_LOW))
         }
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val stop = PendingIntent.getService(this, 1, Intent(this, CuratorService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n: Notification = Notification.Builder(this, CHANNEL)
-            .setContentTitle("The Curator")
-            .setContentText("Playing in the background")
-            .setSmallIcon(R.drawable.ic_note)
-            .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
-            .setOngoing(true)
-            .build()
+        val n: Notification = Media.notification(this, CHANNEL, stopIntent())
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
@@ -69,9 +69,21 @@ class CuratorService : Service() {
         }
     }
 
+    private fun stopIntent(): PendingIntent = PendingIntent.getService(this, 1,
+        Intent(this, CuratorService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    /** Redraw the notification with what's playing now (called by Media). */
+    fun showMedia() {
+        getSystemService(NotificationManager::class.java).notify(1, Media.notification(this, CHANNEL, stopIntent()))
+    }
+
     companion object {
         const val CHANNEL = "playback"
         const val ACTION_STOP = "io.github.holodeckoverflow.curator.STOP"
+        const val ACTION_TOGGLE = "io.github.holodeckoverflow.curator.TOGGLE"
+        const val ACTION_NEXT = "io.github.holodeckoverflow.curator.NEXT"
+        const val ACTION_PREV = "io.github.holodeckoverflow.curator.PREV"
+        @Volatile var instance: CuratorService? = null
         @Volatile private var started = false
 
         /** Copy the shared code out of the app (first run and after each update), then start server.py. */
