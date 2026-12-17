@@ -26,3 +26,7 @@ playlists, listening history, keys and music are never touched, and the old code
 
 Song and artist facts come from MusicBrainz, Wikipedia, Wikidata, ListenBrainz and Deezer (no keys needed), plus
 Last.fm and Discogs if you add your own free keys in Settings. Keys stay on your PC.
+
+## Licence
+
+MIT: free to use, change and share. See [LICENSE](LICENSE).
