@@ -332,7 +332,7 @@ class Engine:
                 limit = 2 if c["aid"] == A["id"] else 1
                 if per_artist.get(c["aid"], 0) >= limit:
                     continue
-                cost = abs(c["close"] - tgt) - c["bonus"] - .15 * c.get("tscore", 0)
+                cost = abs(c["close"] - tgt) - c["bonus"] - .15 * c.get("tscore", 0) - .45 * c.get("lean", 0)
                 if tgt < -.1 and c.get("far_ok") is False:
                     cost += .35                        # the far end keeps one of your threads while changing era or genre
                 if c["ring"] == 0 and c["pos"] == 0:

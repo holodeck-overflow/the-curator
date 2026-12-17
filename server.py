@@ -57,7 +57,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.17.6"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.17.7"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -1711,8 +1711,8 @@ def thread_evidence(sigs):
     return out
 
 
-def seed_suggestions():
-    """Songs to grow the next signal from: the ones you loved most, not yet used as a source."""
+def seed_suggestions(limit=6):
+    """Songs to grow the next signal from: the ones you loved most, not yet used as a source (all of them with limit=None)."""
     sigs = all_signals()
     used = {s["sourceId"] for s in sigs}
     songs, _ = listening_stats()
@@ -1729,7 +1729,55 @@ def seed_suggestions():
                 out.append({"id": t["id"], "label": t["label"], "from": s["file"], "weight": round(w, 1),
                             "reason": "you loved it" if t["feel"] == "love" else "you gave it a thumbs up" if t["feel"] == "up"
                             else "you keep coming back to it" if st.get("returns") else "you've played it a lot"})
-    return sorted(out, key=lambda x: -x["weight"])[:6]
+    return sorted(out, key=lambda x: -x["weight"])[:limit]
+
+
+# ---------------- finding a seed as you type: songs from the catalogue, or a feeling read into tags
+import feeling as curator_feeling       # noqa: E402
+_vocab = {"t": 0, "v": {}}
+
+
+def vocab():
+    if time.time() - _vocab["t"] > 300:
+        try:
+            _vocab["v"] = curator_feeling.vocabulary(knowledge())
+        except Exception:
+            _vocab["v"] = {}
+        _vocab["t"] = time.time()
+    return _vocab["v"]
+
+
+def find_seed(q):
+    """What you're typing in the generate box: matching songs from the catalogue, and the feeling it might be."""
+    q = clean(q, 200)
+    out = {"songs": [], "feeling": {"tags": [], "by": "words"}, "song": curator_feeling.looks_like_song(q)}
+    if len(q) < 2:
+        return out
+    if not re.search(r"https?://", q):
+        try:
+            dz = curator_engine.Deezer(DATA / "cache" / "deezer")
+            seen = set()
+            for h in dz.data("/search", q=q, limit=8):
+                label = f"{(h.get('artist') or {}).get('name', '')} — {curator_engine.tidy(h.get('title', ''))}"
+                if label.lower() not in seen:
+                    seen.add(label.lower())
+                    out["songs"].append({"label": label, "album": (h.get("album") or {}).get("title", ""),
+                                         "art": (h.get("album") or {}).get("cover_small", "")})
+        except Exception:
+            pass
+    if not out["song"]:
+        out["feeling"] = curator_feeling.read(q, vocab())
+    return out
+
+
+def read_feeling(data):
+    """A feeling read into known tags, by the local AI when it's set up (it can only pick tags the Curator knows)."""
+    text = clean(data.get("text"), 200)
+    v = vocab()
+    use_ai = local_ai if local_ai.status().get("ready") else None
+    r = curator_feeling.read(text, v, use_ai)
+    r["known"] = len(v)
+    return r
 
 
 def generate(data):
@@ -1737,8 +1785,11 @@ def generate(data):
         if gen["running"]:
             raise ValueError("Already generating a signal. Give it a moment.")
     query = clean(data.get("query") or data.get("label"), 300)
+    lean = [clean(t, 60) for t in (data.get("feeling") or []) if clean(t, 60)][:5]
+    if not query and not data.get("id") and not lean:
+        raise ValueError("Pick a song to start from, or say how you feel.")
     if not query and not data.get("id"):
-        raise ValueError("Pick a song to start from.")
+        query = "how you feel: " + ", ".join(lean)
     with gen_lock:
         gen.update(running=True, stage="Finding the song", done=0, total=1, file="", error="", seed=query, dry=None)
     threading.Thread(target=_generate, args=(data,), daemon=True).start()
@@ -1747,10 +1798,32 @@ def generate(data):
 
 def _generate(data):
     try:
+        lean = [clean(t, 60) for t in (data.get("feeling") or []) if clean(t, 60)][:5]
+        lean_text = clean(data.get("feeling_text"), 200)
         if data.get("id") and data.get("label"):
             vid, label = str(data["id"]), clean(data["label"], 200)
-        else:
+        elif data.get("query"):
             vid, label = resolve_track(data.get("query"))
+        else:                                   # a feeling alone: start from the song that carries it best
+            with gen_lock:
+                gen.update(stage="Finding a song that feels like that")
+            sigs0 = all_signals()
+            used = {s["source"].lower() for s in sigs0}
+            yours = [x["label"] for x in seed_suggestions(None)] + [t["label"] for s in sigs0 for t in s["tracks"] if not t["removed"]]
+            picks = [p for p in curator_feeling.seeds(lean, knowledge(), yours) if p.lower() not in used]
+            if not picks:
+                raise ValueError("The Curator doesn't know enough songs with that feeling yet. Try a song, or other words.")
+            pick = picks[0]
+            if " — " not in pick:               # only an artist carries it: their best-known song
+                try:
+                    hit = next(iter(curator_engine.Deezer(DATA / "cache" / "deezer").data("/search", q=f'artist:"{pick}"', limit=1)), None)
+                except Exception:
+                    raise ValueError(f"Couldn't reach the music catalogue to find a song by {pick}. Check the internet and try again.")
+                if not hit:
+                    raise ValueError("Couldn't find a song to start that feeling from. Try other words.")
+                pick = f"{hit['artist']['name']} — {curator_engine.tidy(hit['title'])}"
+            vid, label = resolve_track(pick)
+            label = pick
         artist, _, title = label.partition(" — ")
         if not title:
             artist, title = "", label
@@ -1770,7 +1843,7 @@ def _generate(data):
         ai_st = local_ai.status()
         if data.get("ai") and not ai_st["ready"]:
             raise ValueError("The AI curator isn't set up yet: choose a model in Settings → AI curator.")
-        if (ai_st["enabled"] or (data.get("ai") and ai_st["ready"])) and not data.get("engine") and not data.get("threads"):
+        if data.get("ai") and ai_st["ready"]:     # the AI curator grows only when asked for by name now
             try:
                 res = curator_ai.ai_grow(local_ai, curator_engine, eng, artist, title, ai_brief(sigs), taste, exclude, progress,
                                          research=r)
@@ -1778,11 +1851,13 @@ def _generate(data):
             except Exception as e:
                 ai_note = f"The AI curator couldn't finish this one ({e}), so the engine generated it."
                 res = None
-        if res is None and data.get("threads"):
+        if res is None and not data.get("engine"):    # the engine with threads: how every signal is generated
             mb = curator_sources.Ensemble(curator_threads.MusicBrainz(DATA / "cache" / "musicbrainz", kb=knowledge()),
                                           knowledge(), DATA / "cache" / "sources", lastfm_key=settings().get("lastfm_key", ""),
                                           discogs_token=settings().get("discogs_token", ""))
             ths = curator_threads.learn(thread_evidence(sigs + deleted_signals() + radio_signals()), mb, progress=progress)
+            if lean:
+                ths = [curator_feeling.thread(lean, lean_text)] + ths
             res = eng.grow_threads(artist, title, ths, mb, taste=taste, exclude=exclude)
             if mb.failed:
                 res["took"].append(f"MusicBrainz couldn't be reached for {len(mb.failed)} lookups "
@@ -1800,6 +1875,9 @@ def _generate(data):
             took.append(f"Checked the AI's ideas against the music catalogue: {res['ideas_checked']} were real songs.")
         if not sigs:
             took.append("This is your first signal: everything grows from this one song.")
+        if lean:
+            took.insert(0, f"Leaning into how you feel{' (' + chr(8220) + lean_text + chr(8221) + ')' if lean_text else ''}: "
+                           + ", ".join(lean) + ".")
         if taste["liked_artists"]:
             took.append("Leaning towards artists you've liked: " + ", ".join(taste["liked_artists"][:8]) + ".")
         if taste["disliked_artists"]:
@@ -2059,7 +2137,9 @@ class Handler(SimpleHTTPRequestHandler):
             with gen_lock:
                 self.send_json(dict(gen))
         elif self.path.startswith("/api/seeds"):
-            self.send_json(seed_suggestions())
+            self.send_json(seed_suggestions(None if "all=1" in self.path else 6))
+        elif self.path.startswith("/api/find"):
+            self.send_json(find_seed(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("q", [""])[0]))
         elif self.path.startswith("/api/ai"):
             self.send_json(ai_status())
         elif self.path.startswith("/api/research"):
@@ -2103,7 +2183,7 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/radio": radio, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
                   "/api/relink": relink, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
-                  "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action}
+                  "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action, "/api/feeling": read_feeling}
         fn = routes.get(self.path.split("?")[0])
         if not fn:
             return self.send_json({"error": "Not found"}, 404)

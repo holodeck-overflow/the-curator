@@ -413,8 +413,11 @@ def apply(hood, threads, mb, progress=None):
         f = mb.artist(c["artist"]) or {"tags": {}}
         tags = f["tags"]
         best, best_s, best_shared = None, 0.0, []
+        c["lean"] = 0.0
         for th in threads:
             s, shared = match(tags, th)
+            if th.get("lean"):                    # a feeling you typed: how much of it this artist carries
+                c["lean"] = round(s, 2)
             # one broad tag in common isn't a thread: it takes two of the thread's specific tags
             # (or its only one), so "art pop" alone can't carry Radiohead onto Nancy & Lee's thread
             specific = [t for t, _ in th["tags"] if t not in GENERIC]
