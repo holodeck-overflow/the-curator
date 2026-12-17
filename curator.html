@@ -207,6 +207,38 @@
   .menu button{all:unset;display:block;width:100%;box-sizing:border-box;padding:8px 10px;border-radius:6px;cursor:pointer;color:var(--mute)}
   .menu button:hover,.menu button:focus-visible{background:rgba(255,255,255,.07);color:var(--ink)}
 
+  /* right-click (or long-press) menus on songs and playlists */
+  .ctx{position:fixed;z-index:60;min-width:200px;max-width:280px;padding:6px;background:rgba(20,18,16,.97);border:1px solid var(--faint);
+       border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.45);font-size:13px}
+  .ctx button{all:unset;display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;padding:8px 10px;border-radius:6px;cursor:pointer;color:var(--mute)}
+  .ctx button:hover,.ctx button:focus-visible{background:rgba(255,255,255,.07);color:var(--ink)}
+  .ctx button.on{color:var(--ink)}
+  .ctx button .ck{width:14px;text-align:center;opacity:.9}
+  .ctx hr{border:0;border-top:1px solid var(--faint);margin:5px 4px}
+  .ctx .hd{padding:6px 10px 4px;color:var(--mute);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* home: Signals or Liked */
+  .hviews{display:flex;gap:4px;margin:2px 0 26px}
+  .hviews button{all:unset;cursor:pointer;padding:6px 12px;border-radius:999px;color:var(--mute);font-size:13px}
+  .hviews button.on{background:rgba(255,255,255,.09);color:var(--ink)}
+  .liked{display:none}
+  body.likedview .liked{display:block}
+  body.likedview .grid{display:none}
+  .lhead{display:flex;gap:10px;align-items:center;margin-bottom:14px}
+  .lhead button{all:unset;cursor:pointer;padding:8px 14px;border-radius:999px;background:var(--ink);color:#111;font-size:13px}
+  .lhead button.ghost{background:none;color:var(--mute);border:1px solid var(--faint)}
+  .lrow{all:unset;cursor:pointer;display:grid;grid-template-columns:44px 1fr auto;gap:14px;align-items:center;width:100%;box-sizing:border-box;
+        padding:7px 10px;border-radius:8px}
+  .lrow:hover,.lrow:focus-visible{background:rgba(255,255,255,.05)}
+  .lrow img{width:44px;height:44px;border-radius:4px;object-fit:cover;background:rgba(255,255,255,.06)}
+  .lrow .lt{color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lrow .ls{color:var(--mute);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lrow .lf{color:#ff6b7f;font-size:13px}
+  .lrow.off{opacity:.45}
+  .lempty{color:var(--mute);padding:20px 0}
+  body.virtual #aRename,body.virtual #aSaveAs,body.virtual #aAdd,body.virtual #aDelete,body.virtual #aOpenPl,body.virtual #aCopyPl{display:none}
+  .gear.news::after{content:"";position:absolute;top:7px;right:7px;width:7px;height:7px;border-radius:50%;background:#ff6b7f}
+
   /* seek: a big, easy target; the line thickens and shows a knob and the time under your pointer */
   .seek{grid-column:1 / -1;position:relative;height:30px;margin-top:6px;cursor:pointer;touch-action:none}
   .seek .track,.seek .fill{position:absolute;left:0;top:14px;height:2px;border-radius:2px;transition:height .15s,top .15s}
@@ -384,6 +416,9 @@
     <div class="htop"><h1 class="htitle" id="htitle">Your signals</h1>
       <button class="newsig" id="newSig" aria-haspopup="dialog">+ New signal</button></div>
     <p class="hsum" id="hsum"></p>
+    <div class="hviews" id="hviews" role="tablist" aria-label="Show">
+      <button role="tab" id="vSig" class="on" aria-selected="true">Signals</button>
+      <button role="tab" id="vLiked" aria-selected="false">Liked</button></div>
     <div class="first" id="first">
       <h2>Start with one song</h2>
       <p>Pick a song you love. The Curator generates your first signal playlist from it: songs close to it first, then further out. How you listen shapes every signal after that.</p>
@@ -391,6 +426,7 @@
     </div>
     <div class="growing" id="growing" role="status" aria-live="polite"></div>
     <div class="grid" id="grid"></div>
+    <div class="liked" id="liked" role="tabpanel" aria-label="Liked songs"></div>
   </div>
 </section>
 <div class="growbox" id="growbox" role="dialog" aria-label="Generate a new signal"><div class="in">
@@ -940,7 +976,8 @@ function listen(t) {
 
 /* ---------------- playlists */
 function loadSignal(s, keepId) {
-  sig = s;
+  sig = s; upNext = [];
+  document.body.classList.remove('virtual');
   tracks = s.tracks.map(t => ({ ...t }));
   const [a, b] = s.source.split(' — ');
   const source = { id: s.sourceId, title: b || s.source, artist: b ? a : '', local: s.sourceLocal, isSource: true };
@@ -957,6 +994,11 @@ function loadSignal(s, keepId) {
 }
 function renderPlaylists() {
   $('pllist').innerHTML = '';
+  if (signals.some(s => s.tracks.some(t => !t.removed && (t.feel === 'love' || t.feel === 'up')))) {
+    const L = document.createElement('button'); L.textContent = 'Liked songs'; L.dataset.file = '*liked';
+    L.classList.toggle('cur', !!sig?.virtual); L.onclick = () => { closeMenus(); openLiked(null, false, !!sig?.virtual); showPlayer(); };
+    $('pllist').appendChild(L);
+  }
   signals.forEach(s => {
     const b = document.createElement('button');
     b.textContent = s.title; b.dataset.file = s.file; b.classList.toggle('cur', sig && s.file === sig.file);
@@ -967,6 +1009,7 @@ function renderPlaylists() {
 async function refresh(keepFile, keepId) {
   signals = await api('/api/signals');
   renderPlaylists();
+  if (sig?.virtual && !keepFile) { openLiked(keepId || now?.id, false, true); if (document.body.classList.contains('athome')) renderHome(); return; }
   let last = ''; try { last = localStorage.getItem('curator-last:' + (profile.active || '')) || ''; } catch {}
   const s = signals.find(x => x.file === (keepFile || sig?.file || last)) || signals[0];
   if (s) loadSignal(s, keepId || now?.id);
@@ -976,6 +1019,7 @@ async function refresh(keepFile, keepId) {
 /* save every change straight into the signal note */
 let saveTimer;
 function persist() {
+  if (sig?.virtual) return;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
     const order = list.filter(t => !t.isSource);
@@ -1012,7 +1056,8 @@ function renderShelf() {
         : '<svg width="12" height="12" viewBox="0 0 24 24" fill="#fff"><path d="M17 14V4h3v10zm0 0l-4 7c-1.6 0-2.6-1.2-2.3-2.8l.5-3.2H5a2 2 0 01-2-2.3l1.3-7A2 2 0 016.3 4H17z"/></svg>';
       tile.appendChild(f);
     }
-    if (!t.isSource) {
+    onMenu(b, () => songMenu(t));
+    if (!t.isSource && !sig?.virtual) {
       const x = document.createElement('button'); x.className = 'x'; x.setAttribute('aria-label', 'Remove ' + name(t)); x.title = 'Remove';
       x.innerHTML = '<svg width="9" height="9" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.5"><path d="M1 1l8 8M9 1L1 9"/></svg>';
       x.onclick = e => { e.stopPropagation(); removeTrack(t); };
@@ -1059,7 +1104,8 @@ function syncFeel() {
   $('bUp').setAttribute('aria-pressed', now?.feel === 'up');
   $('bDown').setAttribute('aria-pressed', now?.feel === 'down');
 }
-let howNext = 'picked';                  // how the next song starts: you picked it, it came on next, or Next/Skip
+let howNext = 'picked';
+let upNext = [];                         // "Play next": songs to play after this one, before the playlist goes on                  // how the next song starts: you picked it, it came on next, or Next/Skip
 function play(t) {
   if (!t || !t.local) { howNext = 'picked'; return; }
   show(t); hookAudio();
@@ -1069,6 +1115,10 @@ function play(t) {
 }
 function step(d, how = 'stepped') {
   howNext = how;
+  while (d > 0 && upNext.length) {               // songs you chose to play next come first
+    const q = upNext.shift();
+    if (q.local && list.includes(q)) return play(q);
+  }
   const i = list.indexOf(now);
   for (let k = 1; k <= list.length; k++) {
     const t = list[(i + d * k + list.length) % list.length];
@@ -1079,9 +1129,7 @@ const toggle = () => { hookAudio(); aud.dataset.id === now?.id ? (aud.paused ? a
 
 function setFeel(f) {
   if (!now || now.isSource) return;
-  now.feel = now.feel === f ? '' : f;
-  syncFeel(); renderShelf(); persist();
-  if (now.feel === 'down') { toast('Noted: less like this'); step(1); }
+  applyFeel(now, f);
 }
 
 /* ---------------- remove / replace / add */
@@ -1340,7 +1388,7 @@ async function keepLyric(line, el) {
   if (el.classList.contains('saved')) return toast('Already kept');
   el.classList.add('saved', 'hold');
   try {
-    const s2 = await api('/api/comment', { file: sig.file, label: labelOf(now), text: '♪ ' + line.text, at: Math.floor(line.t) });
+    const s2 = await api('/api/comment', { file: now.file || sig.file, label: labelOf(now), text: '♪ ' + line.text, at: Math.floor(line.t) });
     sig.notes = s2.notes; notes = notesFor(now);
     toast('Kept as a comment at ' + fmt(line.t));
   } catch (e) { el.classList.remove('saved'); toast('Couldn’t save: ' + e.message); }
@@ -1413,7 +1461,7 @@ $('bNote').onclick = () => {
   const t = now, at = aud.dataset.id === t.id ? Math.floor(aud.currentTime) : null;
   ask(`A comment on “${t.title}”. It will float around the cover when this song plays.`, '', 'Add', async v => {
     const pin = at != null && $('askPin').checked;
-    const s2 = await api('/api/comment', { file: sig.file, label: labelOf(t), text: v, at: pin ? at : null });
+    const s2 = await api('/api/comment', { file: t.file || sig.file, label: labelOf(t), text: v, at: pin ? at : null });
     sig.notes = s2.notes; const i = signals.findIndex(x => x.file === s2.file); if (i >= 0) signals[i].notes = s2.notes;
     if (t === now) { notes = notesFor(t); const n = notes[notes.length - 1]; float(n, 'new' + Date.now()); const k = [...shown.keys()].pop(); setTimeout(() => unfloat(k), 9000); }
   }, at != null ? `Show it at ${fmt(at)} (otherwise it drifts by now and then)` : null);
@@ -1450,6 +1498,7 @@ $('next').onclick = () => step(1);
 $('prev').onclick = () => aud.currentTime > 3 ? (aud.currentTime = 0) : step(-1);
 $('bLoop').onclick = () => { aud.loop = !aud.loop; $('bLoop').setAttribute('aria-pressed', aud.loop); toast(aud.loop ? 'Looping this track' : 'Loop off'); };
 $('bLove').onclick = () => setFeel('love');
+onMenu($('cover') || $('art') || document.createElement('i'), () => now && songMenu(now));
 $('bUp').onclick = () => setFeel('up');
 $('bDown').onclick = () => setFeel('down');
 function closeMenus() {
@@ -1508,7 +1557,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-17.3';
+const PAGE_VERSION = '2026-12-17.4';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -1547,7 +1596,7 @@ $('bSkip').onclick = async () => {
   step(1);
   if (!t || !sig) return;
   try {
-    const s2 = await api('/api/comment', { file: sig.file, label: labelOf(t), text: 'skipped' + (at != null ? ' at ' + fmt(at) : ''), at: null, kind: 'skip' });
+    const s2 = await api('/api/comment', { file: t.file || sig.file, label: labelOf(t), text: 'skipped' + (at != null ? ' at ' + fmt(at) : ''), at: null, kind: 'skip' });
     sig.notes = s2.notes;
   } catch {}
 };
@@ -1761,7 +1810,7 @@ async function showUpdate(force) {
   }
 }
 $('gear').addEventListener('click', () => { if ($('fx').classList.contains('on')) showUpdate(); });
-setTimeout(async () => { try { const u = await api('/api/update'); if (u.newer) toast(`Version ${u.latest} of The Curator is ready`, 'Settings', true), undo = () => $('gear').click(); } catch {} }, 20000);
+
 
 /* ---------------- settings: the downloader (yt-dlp + ffmpeg, run by the curator) */
 async function showTools() {
@@ -1875,7 +1924,7 @@ async function openGrow() {
     b.onclick = () => grow({ id: x.id, label: x.label, from: x.from }); $('growSug').appendChild(b);
   });
 }
-$('mGrow').onclick = () => { closeMenus(); if (now) grow(now.isSource ? { query: sig.source } : { id: now.id, label: labelOf(now), from: sig.file }); };
+$('mGrow').onclick = () => { closeMenus(); if (now) grow(now.isSource ? { query: sig.source } : { id: now.id, label: labelOf(now), from: now.file || sig.file }); };
 function growCard() {
   const c = document.createElement('button'); c.className = 'card grow';
   c.innerHTML = '<span class="cv">+ Generate a new signal</span><span class="ct"></span><span class="cs"></span>';
@@ -1888,7 +1937,7 @@ function growCard() {
 const LS = { t: null, file: '', label: '', listened: 0, last: 0, played: false, done: false, how: '', vol0: 0, louder: false };
 let seekFrom = null;
 function startListen(t, how = 'picked') {
-  Object.assign(LS, { t, file: sig?.file || '', label: labelOf(t), listened: 0, last: aud.currentTime || 0, played: false, done: false,
+  Object.assign(LS, { t, file: t.file || sig?.file || '', label: labelOf(t), listened: 0, last: aud.currentTime || 0, played: false, done: false,
                       how, vol0: vol, louder: false });
 }
 function sendListen(event, extra) {
@@ -1956,7 +2005,7 @@ function openPlaylist(s) {
 function showPlayer(push = true) {
   document.body.classList.remove('athome');
   if (now) document.title = now.title + ' · The Curator';
-  if (push && sig) history.pushState({ p: sig.file }, '', '#' + encodeURIComponent(sig.file));
+  if (push && sig) history.pushState({ p: sig.file || '*liked' }, '', sig.virtual ? '#liked' : '#' + encodeURIComponent(sig.file));
 }
 function goHome(push = true) {
   closeMenus(); closePop();
@@ -1966,6 +2015,7 @@ function goHome(push = true) {
 }
 addEventListener('popstate', () => {
   const f = decodeURIComponent(location.hash.slice(1));
+  if (f === 'liked') { if (!sig?.virtual) openLiked(null, false, true); showPlayer(false); return; }
   const s = f && signals.find(x => x.file === f);
   if (s) { if (s.file !== sig?.file) openPlaylist(s); document.body.classList.remove('athome'); } else goHome(false);
 });
@@ -1988,6 +2038,8 @@ function renderHome() {
   document.body.classList.toggle('fresh', empty);
   signals.forEach(s => grid.appendChild(card(s)));
   if (!empty) grid.appendChild(growCard());          // the new-playlist tile comes last
+  $('hviews').hidden = empty;
+  renderLiked();
   syncMini();
 }
 function card(s) {
@@ -2019,6 +2071,7 @@ function card(s) {
     artFor(t).then(u => { if (u) sp.style.backgroundImage = `url("${proxied(sized(u, 100))}")`; });
   });
   c.onclick = () => openPlaylist(s);
+  onMenu(c, () => playlistMenu(s));
   return c;
 }
 function syncMini() {
@@ -2080,6 +2133,195 @@ if (!startFile) document.body.classList.add('athome');
 loadProfiles().then(() => refresh(startFile || undefined)).then(() => { if (!startFile) renderHome(); else history.replaceState({ p: startFile }, '', location.hash); })
   .then(() => watchGrow())
   .catch(e => { $('ti').textContent = 'Could not load playlists: ' + e.message; $('hsum').textContent = 'Could not load playlists: ' + e.message; });
+
+
+/* ---------------- right-click (or long-press on a phone) menus on songs and playlists */
+let ctxEl = null, touchMenuAt = 0;
+function closeCtx() { ctxEl?.remove(); ctxEl = null; }
+function ctxMenu(x, y, items, head) {
+  closeCtx(); closeMenus(); closePop();
+  const m = document.createElement('div'); m.className = 'ctx'; m.setAttribute('role', 'menu');
+  if (head) { const h = document.createElement('div'); h.className = 'hd'; h.textContent = head; m.appendChild(h); }
+  const clean = items.filter(Boolean).filter((it, i, a) => it !== '-' || (i > 0 && a[i - 1] !== '-' && i < a.length - 1));
+  clean.forEach(it => {
+    if (it === '-') { m.appendChild(document.createElement('hr')); return; }
+    const b = document.createElement('button'); b.setAttribute('role', 'menuitem');
+    const ck = document.createElement('span'); ck.className = 'ck'; ck.textContent = it.on ? '✓' : (it.icon || '');
+    b.append(ck, it.label); b.classList.toggle('on', !!it.on);
+    b.onclick = e => { e.stopPropagation(); closeCtx(); it.act(); };
+    m.appendChild(b);
+  });
+  document.body.appendChild(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(6, Math.min(x, innerWidth - r.width - 6)) + 'px';
+  m.style.top = Math.max(6, Math.min(y, innerHeight - r.height - 6)) + 'px';
+  ctxEl = m; m.querySelector('button')?.focus({ preventScroll: true });
+}
+addEventListener('pointerdown', e => { if (ctxEl && !ctxEl.contains(e.target)) closeCtx(); }, true);
+addEventListener('keydown', e => { if (e.key === 'Escape' && ctxEl) { e.stopPropagation(); closeCtx(); } }, true);
+addEventListener('resize', closeCtx);
+document.addEventListener('scroll', closeCtx, true);
+function onMenu(el, build) {
+  const open = (x, y) => { const it = build(); if (it) ctxMenu(x, y, it.items, it.head); };
+  el.addEventListener('contextmenu', e => {
+    e.preventDefault(); e.stopPropagation();
+    if (Date.now() - touchMenuAt < 900) return;    // a phone's long-press already opened it
+    open(e.clientX, e.clientY);
+  });
+  let timer = null, sx = 0, sy = 0, fired = false;
+  el.addEventListener('touchstart', e => {
+    const p = e.touches[0]; sx = p.clientX; sy = p.clientY; fired = false;
+    timer = setTimeout(() => { timer = null; fired = true; touchMenuAt = Date.now(); navigator.vibrate?.(12); open(sx, sy); }, 480);
+  }, { passive: true });
+  const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
+  el.addEventListener('touchmove', e => { const p = e.touches[0]; if (Math.hypot(p.clientX - sx, p.clientY - sy) > 10) cancel(); }, { passive: true });
+  el.addEventListener('touchend', e => { cancel(); if (fired) e.preventDefault(); });
+  el.addEventListener('touchcancel', cancel);
+  el.addEventListener('click', e => { if (fired) { e.preventDefault(); e.stopImmediatePropagation(); fired = false; } }, true);
+}
+
+/* hearts and thumbs on any song, wherever it's shown, saved in the playlist it lives in */
+const fileOf = t => t.file || (sig && !sig.virtual ? sig.file : '');
+async function applyFeel(t, f) {
+  if (!t || t.isSource) return;
+  const v = t.feel === f ? '' : f, file = fileOf(t);
+  const same = x => x && x.id === t.id && fileOf(x) === file;
+  [t, ...list.filter(same), ...tracks.filter(same)].forEach(x => x.feel = v);
+  signals.find(x => x.file === file)?.tracks.forEach(x => { if (x.id === t.id) x.feel = v; });
+  if (sig && !sig.virtual && file === sig.file) persist();
+  else if (file) { try { await api('/api/feel', { file, id: t.id, feel: v }); } catch (e) { toast('Not saved: ' + e.message); } }
+  syncFeel();
+  if (document.body.classList.contains('athome')) renderHome(); else renderShelf();
+  if (v === 'down') { toast('Noted: less like this'); if (t === now) step(1); }
+  else if (t !== now && v) toast((v === 'love' ? 'Loved ' : 'Liked ') + t.title);
+}
+
+function songMenu(t) {
+  const file = fileOf(t), inList = list.includes(t);
+  const playing = t === now && aud.dataset.id === t.id && !aud.paused;
+  return { head: name(t), items: [
+    !t.isSource && file && { label: 'Love', icon: '♥', on: t.feel === 'love', act: () => applyFeel(t, 'love') },
+    !t.isSource && file && { label: 'Thumbs up', icon: '↑', on: t.feel === 'up', act: () => applyFeel(t, 'up') },
+    !t.isSource && file && { label: 'Thumbs down', icon: '↓', on: t.feel === 'down', act: () => applyFeel(t, 'down') },
+    '-',
+    t.local && { label: playing ? 'Pause' : 'Play', icon: playing ? '❙❙' : '▶',
+      act: () => t === now ? toggle() : inList ? play(t) : openLiked(t.id, false) },
+    t.local && inList && t !== now && { label: 'Play next', icon: '⤵', act: () => { upNext = upNext.filter(x => x !== t); upNext.unshift(t); toast('Plays next: ' + t.title); } },
+    '-',
+    { label: 'Grow a new signal from it', icon: '✦', act: () => grow({ id: t.id, label: t.isSource ? sig.source : (t.label || name(t)), from: file }) },
+    sig?.virtual && t.file && { label: 'Open its playlist', icon: '↗', act: () => { const s = signals.find(x => x.file === t.file); if (s) { openPlaylist(s); const m = list.find(x => x.id === t.id); if (m) show(m); } } },
+    '-',
+    { label: 'Open on YouTube', icon: '', act: () => window.open(ytLink(t), '_blank', 'noopener') },
+    { label: 'Copy YouTube link', icon: '', act: () => copy(ytLink(t), 'YouTube link') },
+    !t.isSource && !sig?.virtual && inList && { label: 'Remove from playlist', icon: '✕', act: () => removeTrack(t) },
+  ] };
+}
+
+function playlistMenu(s) {
+  const playFirst = () => { openPlaylist(s); const f = list.find(x => x.local); if (f) play(f); };
+  return { head: s.title, items: [
+    { label: 'Open', icon: '', act: () => openPlaylist(s) },
+    { label: 'Play', icon: '▶', act: playFirst },
+    '-',
+    { label: 'Grow a new signal from its song', icon: '✦', act: () => grow({ id: s.sourceId, label: s.source, from: s.file }) },
+    s.playlistUrl && { label: 'Open as a YouTube playlist', icon: '', act: () => window.open(s.playlistUrl, '_blank', 'noopener') },
+    '-',
+    { label: 'Rename…', icon: '', act: () => ask(`Rename this playlist (it keeps its number, ${pad3(s.signal) || 'new'})`, bare(s.title), 'Rename', async v => {
+        const r = await api('/api/rename', { file: s.file, title: v }); await refresh(sig?.file === s.file ? r.file : undefined); }) },
+    { label: 'Delete…', icon: '', act: () => ask(`Delete “${s.title}”? It moves to the Deleted folder beside your signals, so you can bring it back.`, null, 'Delete', async () => {
+        if (sig?.file === s.file) { aud.pause(); aud.removeAttribute('src'); delete aud.dataset.id; sig = null; }
+        try { localStorage.removeItem('curator-last:' + (profile.active || '')); } catch {}
+        await api('/api/delete', { file: s.file }); await refresh(); goHome(false); toast('Deleted ' + s.title); }) },
+  ] };
+}
+
+/* ---------------- Liked: every song you hearted or gave a thumbs up, from every playlist */
+let homeView = 'signals';
+try { if (localStorage.getItem('curator-view') === 'liked') homeView = 'liked'; } catch {}
+function likedTracks() {
+  const out = [], seen = new Set();
+  [...signals].reverse().forEach(s => s.tracks.forEach(t => {          // newest playlists first
+    if (t.removed || (t.feel !== 'love' && t.feel !== 'up') || seen.has(t.id)) return;
+    seen.add(t.id); out.push({ ...t, file: s.file, from: s.title });
+  }));
+  return out.sort((a, b) => (a.feel === 'love' ? 0 : 1) - (b.feel === 'love' ? 0 : 1));
+}
+function applyView() {
+  if (!signals.length) return;
+  const liked = homeView === 'liked';
+  document.body.classList.toggle('likedview', liked);
+  $('vSig').classList.toggle('on', !liked); $('vLiked').classList.toggle('on', liked);
+  $('vSig').setAttribute('aria-selected', !liked); $('vLiked').setAttribute('aria-selected', liked);
+  $('htitle').textContent = liked ? 'Liked songs' : 'Your signals';
+}
+function setView(v) { homeView = v; try { localStorage.setItem('curator-view', v); } catch {} applyView(); }
+$('vSig').onclick = () => setView('signals');
+$('vLiked').onclick = () => setView('liked');
+function renderLiked() {
+  const box = $('liked'); box.innerHTML = '';
+  const L = likedTracks();
+  if (!L.length) {
+    const p = document.createElement('p'); p.className = 'lempty';
+    p.textContent = 'Songs you heart or give a thumbs up gather here. Right-click any song to do it without opening it.';
+    box.appendChild(p); applyView(); return;
+  }
+  const head = document.createElement('div'); head.className = 'lhead';
+  const pa = document.createElement('button'); pa.textContent = 'Play all'; pa.onclick = () => openLiked(null, false);
+  const sh = document.createElement('button'); sh.className = 'ghost'; sh.textContent = 'Shuffle'; sh.onclick = () => openLiked(null, true);
+  const n = document.createElement('span'); n.className = 'ls';
+  const loves = L.filter(t => t.feel === 'love').length;
+  n.textContent = `${L.length} songs · ♥ ${loves} · 👍 ${L.length - loves}`;
+  head.append(pa, sh, n); box.appendChild(head);
+  L.forEach(t => {
+    const r = document.createElement('button'); r.className = 'lrow' + (t.local ? '' : ' off');
+    const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy';
+    const mid = document.createElement('span'); mid.style.minWidth = '0';
+    const a = document.createElement('div'); a.className = 'lt'; a.textContent = t.title;
+    const b = document.createElement('div'); b.className = 'ls'; b.textContent = (t.artist ? t.artist + ' · ' : '') + t.from;
+    mid.append(a, b);
+    const f = document.createElement('span'); f.className = 'lf'; f.textContent = t.feel === 'love' ? '♥' : '👍';
+    r.append(img, mid, f);
+    r.title = t.local ? name(t) : name(t) + ' (not downloaded yet)';
+    r.onclick = () => openLiked(t.id, false);
+    onMenu(r, () => songMenu(t));
+    artFor(t).then(u => { if (u) img.src = proxied(sized(u, 100)); });
+    box.appendChild(r);
+  });
+  applyView();
+}
+/* the Liked songs as a playlist of their own: hearts save where each song lives; nothing else changes */
+function openLiked(startId, shuffle, quiet) {
+  let L = likedTracks();
+  if (!L.length) return;
+  if (shuffle) L = L.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  sig = { virtual: true, file: '', title: 'Liked songs', tracks: L, source: '', sourceId: '' };
+  tracks = L; list = L.slice(); upNext = [];
+  document.body.classList.add('virtual');
+  $('pltitle').textContent = 'Liked songs';
+  document.querySelectorAll('#pllist button').forEach(b => b.classList.toggle('cur', b.dataset.file === '*liked'));
+  renderShelf();
+  const playingId = aud.dataset.id;
+  const start = (startId && list.find(t => t.id === startId)) || (quiet && list.find(t => t.id === playingId)) || list.find(t => t.local) || list[0];
+  now = null; show(start);
+  if (quiet) return;
+  showPlayer(); if (start.local) { howNext = 'picked'; play(start); }
+}
+setTimeout(applyView, 0);
+
+/* ---------------- updates: checked every half hour (the curator asks GitHub every few hours) */
+async function updateCheck() {
+  try {
+    const u = await api('/api/update');
+    $('gear').classList.toggle('news', !!u.newer);
+    $('gear').title = u.newer ? `Settings · version ${u.latest} is ready` : 'Settings';
+    if (!u.newer) return;
+    let told = ''; try { told = localStorage.getItem('curator-upd-told') || ''; } catch {}
+    if (told === u.latest) return;                 // say it once per version; the dot on Settings stays
+    try { localStorage.setItem('curator-upd-told', u.latest); } catch {}
+    toast(`Version ${u.latest} of The Curator is ready`, 'Update', true); undo = () => $('gear').click();
+  } catch {}
+}
+setTimeout(updateCheck, 15000); setInterval(updateCheck, 30 * 60 * 1000);
 
 </script>
 </body>

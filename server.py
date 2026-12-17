@@ -57,7 +57,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.17.2"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.17.3"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -1152,6 +1152,22 @@ def fetch_image(url):
         return r.read(4_000_000), r.headers.get("Content-Type", "image/jpeg")
 
 
+def set_feel(data):
+    """A heart, thumbs up or thumbs down on one song in any playlist, without opening it (right-click menus,
+    the Liked page). Everything else about the playlist stays as it is."""
+    path = signal_path(data.get("file"))
+    s = parse(path)
+    vid, feel = str(data.get("id") or ""), str(data.get("feel") or "")
+    if feel not in FEELS + ("",):
+        raise ValueError("Unknown feeling.")
+    if not any(t["id"] == vid for t in s["tracks"]):
+        raise ValueError("That song isn't in this playlist.")
+    rows = [t for t in s["tracks"] if not t["removed"]] + [t for t in s["tracks"] if t["removed"]]
+    return save({"file": path.name, "sourceNotes": s.get("sourceNotes", ""),
+                 "tracks": [{"id": t["id"], "you": t["you"], "removed": t["removed"],
+                             "feel": feel if t["id"] == vid else t["feel"]} for t in rows]})
+
+
 def save(data):
     path = signal_path(data.get("file"))
     old = parse(path)
@@ -1768,7 +1784,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path.startswith("/api/playing"):
             PLAYING[0] = time.time()
             return self.send_json({"ok": True})
-        routes = {"/api/save": save, "/api/add": add_track, "/api/saveas": save_as, "/api/rename": rename, "/api/delete": delete_signal, "/api/renumber": renumber,
+        routes = {"/api/save": save, "/api/add": add_track, "/api/saveas": save_as, "/api/rename": rename, "/api/delete": delete_signal, "/api/feel": set_feel, "/api/renumber": renumber,
                   "/api/relink": relink, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
                   "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action}
@@ -1873,6 +1889,14 @@ def main():
     if not ANDROID:                                    # on a phone, new code comes as a new app
         threading.Thread(target=restart_on_change, args=(server,), daemon=True).start()
     activate()
+    def check_updates():                               # every six hours, so the page can say when there's news
+        while True:
+            try:
+                curator_updater.latest(force=True)
+            except Exception:
+                pass
+            time.sleep(6 * 3600)
+    threading.Thread(target=check_updates, daemon=True).start()
     try:
         curator_updater.migrate(DATA, settings, save_settings)   # data from older versions, brought up to date
     except Exception as e:
