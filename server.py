@@ -57,7 +57,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.17.9"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.17.10"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -678,7 +678,7 @@ def listening_stats():
                 continue
             st = bucket.setdefault(key, {"plays": 0, "complete": 0, "skips": 0, "rewinds": 0, "replays": 0,
                                          "minutes": 0.0, "last": "", "picked": 0, "auto": 0, "returns": 0,
-                                         "louder": 0, "skipAt": {}, "when": {}})
+                                         "louder": 0, "skipAt": {}, "when": {}, "early": 0})
             if e == "play":
                 st["plays"] += 1
                 if r.get("how") in ("picked", "auto"):
@@ -694,6 +694,8 @@ def listening_stats():
                 ph = skip_phase(r)
                 if ph:
                     st["skipAt"][ph] = st["skipAt"].get(ph, 0) + 1
+            elif e == "next" and (r.get("listened") or 0) < 30:
+                st["early"] += 1                    # moved on within half a minute: not held against the song elsewhere
             elif e == "rewind":
                 st["rewinds"] += 1
             elif e == "replay":
@@ -1712,33 +1714,49 @@ def thread_evidence(sigs):
 
 
 def seed_suggestions(limit=6):
-    """Songs to grow the next signal from: the ones you loved most, not yet used as a source (all of them with limit=None)."""
+    """Songs to grow the next signal from. Favourites: every song you hearted or gave a thumbs up (even one that
+    already grew a signal), came back to on another day, or played through three times or more. Then, apart,
+    songs you played through: the ones you heard to the end first; songs you skipped or moved on from early are
+    left out, and only a few that you played most of but didn't finish are kept. limit=None: all of them."""
     sigs = all_signals()
-    used = {s["sourceId"] for s in sigs}
+    grew = {s["sourceId"]: Path(s["file"]).stem for s in sigs}
     songs, _ = listening_stats()
     out, seen = [], set()
     for s in reversed(sigs):
         for t in s["tracks"]:
-            if t["id"] in used or t["id"] in seen or t["pending"] or t["removed"]:
+            if t["id"] in seen or t["pending"] or t["removed"]:
                 continue
             st = songs.get(t["id"], {})
-            plays = st.get("plays", 0)
-            # a favourite: hearted, thumbed up, come back to on another day, or played through three times or more;
-            # anything else you played through once or twice is listed apart, as "played through"
+            plays, done, early = st.get("plays", 0), st.get("complete", 0), st.get("early", 0)
             fav = t["feel"] in ("love", "up") or st.get("returns") or plays >= 3
-            if not fav and not plays:
+            if t["feel"] == "down":
                 continue
-            w = (3 if t["feel"] == "love" else 2 if t["feel"] == "up" else 0) + st.get("returns", 0) + st.get("louder", 0) * .5 \
-                + (1 if (t["you"] or 0) >= .8 else 0) + min(2, plays * .3)
+            if fav:
+                w = 100 + (3 if t["feel"] == "love" else 2 if t["feel"] == "up" else 0) + st.get("returns", 0) \
+                    + st.get("louder", 0) * .5 + (1 if (t["you"] or 0) >= .8 else 0) + min(2, plays * .3)
+                why = ("you loved it" if t["feel"] == "love" else "you gave it a thumbs up" if t["feel"] == "up"
+                       else "you keep coming back to it" if st.get("returns") else f"you've played it through {plays} times")
+                if t["id"] in grew:
+                    why += f" · grew {grew[t['id']]}"
+                group = "fav"
+            else:
+                if not plays or st.get("skips") or early > done:     # skipped, or moved on early more than finished
+                    continue
+                times = {1: "", 2: " twice"}.get(done, f" {done} times")
+                if done:
+                    w, why, group = 50 + 3 * done + plays - early, f"played to the end{times}, in {Path(s['file']).stem}", "played"
+                else:
+                    w, why, group = 10 + plays - early, f"played most of it, in {Path(s['file']).stem}", "partly"
             seen.add(t["id"])
-            times = "once" if plays == 1 else "twice"
-            out.append({"id": t["id"], "label": t["label"], "from": s["file"], "weight": round(w, 1) + (100 if fav else 0),
-                        "group": "fav" if fav else "played",
-                        "reason": "you loved it" if t["feel"] == "love" else "you gave it a thumbs up" if t["feel"] == "up"
-                        else "you keep coming back to it" if st.get("returns") else f"you've played it through {plays} times" if fav
-                        else f"played through {times}, in {Path(s['file']).stem}"})
+            out.append({"id": t["id"], "label": t["label"], "from": s["file"], "weight": round(w, 1), "group": group, "reason": why})
     out.sort(key=lambda x: -x["weight"])
-    return out if limit is None else [x for x in out if x["group"] == "fav"][:limit]
+    partly = [x for x in out if x["group"] == "partly"][:5]
+    out = [x for x in out if x["group"] != "partly"] + partly
+    for x in partly:
+        x["group"] = "played"
+    if limit is None:
+        return out
+    return [x for x in out if x["group"] == "fav" and " · grew " not in x["reason"]][:limit]
 
 
 # ---------------- finding a seed as you type: songs from the catalogue, or a feeling read into tags
