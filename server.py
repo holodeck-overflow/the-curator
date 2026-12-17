@@ -57,7 +57,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.17.8"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.17.9"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -1723,16 +1723,22 @@ def seed_suggestions(limit=6):
                 continue
             st = songs.get(t["id"], {})
             plays = st.get("plays", 0)
-            # a favourite: hearted, thumbed up, come back to on another day, or played through three times or more
-            if t["feel"] not in ("love", "up") and not st.get("returns") and plays < 3:
+            # a favourite: hearted, thumbed up, come back to on another day, or played through three times or more;
+            # anything else you played through once or twice is listed apart, as "played through"
+            fav = t["feel"] in ("love", "up") or st.get("returns") or plays >= 3
+            if not fav and not plays:
                 continue
             w = (3 if t["feel"] == "love" else 2 if t["feel"] == "up" else 0) + st.get("returns", 0) + st.get("louder", 0) * .5 \
                 + (1 if (t["you"] or 0) >= .8 else 0) + min(2, plays * .3)
             seen.add(t["id"])
-            out.append({"id": t["id"], "label": t["label"], "from": s["file"], "weight": round(w, 1),
+            times = "once" if plays == 1 else "twice"
+            out.append({"id": t["id"], "label": t["label"], "from": s["file"], "weight": round(w, 1) + (100 if fav else 0),
+                        "group": "fav" if fav else "played",
                         "reason": "you loved it" if t["feel"] == "love" else "you gave it a thumbs up" if t["feel"] == "up"
-                        else "you keep coming back to it" if st.get("returns") else f"you've played it through {plays} times"})
-    return sorted(out, key=lambda x: -x["weight"])[:limit]
+                        else "you keep coming back to it" if st.get("returns") else f"you've played it through {plays} times" if fav
+                        else f"played through {times}, in {Path(s['file']).stem}"})
+    out.sort(key=lambda x: -x["weight"])
+    return out if limit is None else [x for x in out if x["group"] == "fav"][:limit]
 
 
 # ---------------- finding a seed as you type: songs from the catalogue, or a feeling read into tags

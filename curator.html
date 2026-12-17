@@ -65,6 +65,8 @@
   .growbox .byn{font-size:12px;color:var(--mute);margin:12px 0 0}
   .growbox .favq{width:100%;box-sizing:border-box;margin:0 0 6px;padding:8px 10px;font-size:13px}
   .growbox .favs{max-height:min(260px,34vh);overflow-y:auto;margin:0 -4px;padding:0 4px;scrollbar-width:thin;scrollbar-color:rgba(244,241,236,.15) transparent}
+  .growbox .favs .grp{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);padding:12px 10px 4px}
+  .growbox .favs .grp:first-child{padding-top:4px}
   .growbox .favs .none{color:var(--mute);font-size:13px;padding:8px 10px;margin:0}
   .growbox .lean{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:12px 0 0;font-size:12px;color:var(--mute)}
   .growbox .lean[hidden]{display:none}
@@ -1647,7 +1649,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-17.8';
+const PAGE_VERSION = '2026-12-17.9';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2065,19 +2067,22 @@ function showFavs() {
   const q = $('favQ').value.trim().toLowerCase(), el = $('growSug'); el.innerHTML = '';
   const hit = favs.filter(x => !q || x.label.toLowerCase().includes(q));
   if (!favs.length) { const d = document.createElement('p'); d.className = 'none'; d.textContent = 'No favourites yet: heart a few songs and they’ll show up here. Or type any song below.'; el.appendChild(d); return; }
-  if (!hit.length) { const d = document.createElement('p'); d.className = 'none'; d.textContent = 'None of your favourites match. Type it below to find it in the catalogue.'; el.appendChild(d); return; }
-  hit.forEach(x => {
-    const b = document.createElement('button'); b.className = 'sug'; b.textContent = x.label;
+  if (!hit.length) { const d = document.createElement('p'); d.className = 'none'; d.textContent = 'Nothing here matches. Type it below to find it in the catalogue.'; el.appendChild(d); return; }
+  const row = x => { const b = document.createElement('button'); b.className = 'sug'; b.textContent = x.label;
     const sm = document.createElement('small'); sm.textContent = x.reason; b.appendChild(sm);
-    b.onclick = () => grow({ id: x.id, label: x.label, from: x.from }); el.appendChild(b);
-  });
+    b.onclick = () => grow({ id: x.id, label: x.label, from: x.from }); el.appendChild(b); };
+  const fav = hit.filter(x => x.group !== 'played'), played = hit.filter(x => x.group === 'played');
+  if (fav.length && played.length) { const h = document.createElement('div'); h.className = 'grp'; h.textContent = 'Favourites'; el.appendChild(h); }
+  fav.forEach(row);
+  if (played.length) { const h = document.createElement('div'); h.className = 'grp'; h.textContent = 'Played through'; el.appendChild(h); played.forEach(row); }
 }
 $('favQ').addEventListener('input', showFavs);
 async function openGrow() {
   $('growIn').value = ''; $('favQ').value = ''; $('finds').classList.remove('on'); setLean([], '', '');
   favs = []; $('growSug').innerHTML = ''; $('growbox').classList.add('on'); setTimeout(() => $('growIn').focus(), 30);
   try { favs = await api('/api/seeds?all=1'); } catch {}
-  $('favQ').placeholder = favs.length ? `Search your ${favs.length} favourites` : 'Search your favourites';
+  const nf = favs.filter(x => x.group !== 'played').length;
+  $('favQ').placeholder = nf ? `Search your ${nf} favourites${favs.length > nf ? ' and ' + (favs.length - nf) + ' more' : ''}` : 'Search songs you’ve played';
   $('favQ').hidden = favs.length < 7; showFavs();
 }
 $('mGrow').onclick = () => { closeMenus(); if (now) grow(now.isSource ? { query: sig.source } : { id: now.id, label: labelOf(now), from: now.file || sig.file }); };
