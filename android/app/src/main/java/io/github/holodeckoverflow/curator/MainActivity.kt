@@ -1,0 +1,107 @@
+package io.github.holodeckoverflow.curator
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
+
+/** The player: the same page as the desktop app, shown full screen, talking to the curator in the app. */
+class MainActivity : AppCompatActivity() {
+    private lateinit var web: WebView
+    private val home = "http://127.0.0.1:8778/"
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        val svc = Intent(this, CuratorService::class.java)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc) else startService(svc)
+
+        web = WebView(this).apply {
+            setBackgroundColor(Color.parseColor("#0B0B0C"))
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.setSupportMultipleWindows(true)
+            settings.userAgentString = settings.userAgentString + " CuratorAndroid"
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+                    val u = req.url
+                    if (u.host == "127.0.0.1" || u.host == "localhost") return false
+                    openOutside(u)                    // links, and new app versions, open in the phone's browser
+                    return true
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onCreateWindow(view: WebView, dialog: Boolean, gesture: Boolean, msg: Message): Boolean {
+                    val probe = WebView(this@MainActivity)
+                    probe.webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+                            openOutside(r.url); return true
+                        }
+                    }
+                    (msg.obj as WebView.WebViewTransport).webView = probe
+                    msg.sendToTarget()
+                    return true
+                }
+            }
+        }
+        setContentView(web)
+        web.loadData(LOADING, "text/html", "utf-8")
+        waitForCurator()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (web.canGoBack()) web.goBack() else moveTaskToBack(true)   // keep playing
+            }
+        })
+    }
+
+    private fun waitForCurator() {
+        val main = Handler(Looper.getMainLooper())
+        thread(name = "wait-for-curator") {
+            for (i in 0 until 240) {                     // up to two minutes on a first run
+                try {
+                    val c = URL(home + "api/version").openConnection() as HttpURLConnection
+                    c.connectTimeout = 500; c.readTimeout = 1000
+                    if (c.responseCode == 200) { main.post { web.loadUrl(home) }; return@thread }
+                } catch (_: Exception) {
+                }
+                Thread.sleep(500)
+            }
+            main.post { web.loadData(FAILED, "text/html", "utf-8") }
+        }
+    }
+
+    private fun openOutside(u: Uri) {
+        try { startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (_: Exception) {}
+    }
+
+    // Deliberately no web.onPause() here: the page keeps playing in the background.
+
+    companion object {
+        private const val STYLE = "<meta name=viewport content='width=device-width'><body style='margin:0;height:100vh;" +
+            "display:grid;place-items:center;background:#0B0B0C;color:#bbb;font:15px system-ui'>"
+        const val LOADING = "$STYLE<p>The Curator is waking up…</p>"
+        const val FAILED = "$STYLE<p>The Curator didn't start. Close it and open it again.</p>"
+    }
+}

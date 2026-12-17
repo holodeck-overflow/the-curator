@@ -1,0 +1,73 @@
+# Builds The Curator for Android from the same code as the desktop app.
+# Every push to main builds an APK you can download from the run's page; every published release also gets
+# the APK attached, which is where the phone app looks for updates.
+name: Android app
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-python@v5          # Chaquopy builds with the same Python version the app runs
+        with:
+          python-version: "3.12"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Version
+        id: v
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            V="${{ github.event.release.tag_name }}"; V="${V#v}"
+          else
+            V=$(sed -n 's/^VERSION = "\([^"]*\)".*/\1/p' server.py)
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.CURATOR_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/curator.jks"
+            echo "CURATOR_KEYSTORE=$RUNNER_TEMP/curator.jks" >> "$GITHUB_ENV"
+          else
+            echo "No signing key set: this build is signed with a throwaway key and won't install over other builds."
+          fi
+
+      - name: Build
+        env:
+          CURATOR_KEYSTORE_PASSWORD: ${{ secrets.CURATOR_KEYSTORE_PASSWORD }}
+        run: gradle -p android assembleRelease -PcuratorVersion=${{ steps.v.outputs.version }} --stacktrace
+
+      - name: Name it
+        run: cp android/app/build/outputs/apk/release/app-release.apk "TheCurator-${{ steps.v.outputs.version }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TheCurator-${{ steps.v.outputs.version }}-android
+          path: TheCurator-${{ steps.v.outputs.version }}.apk
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "TheCurator-${{ steps.v.outputs.version }}.apk" --clobber

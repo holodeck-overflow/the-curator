@@ -22,18 +22,23 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 PORT = 8778
-HERE = Path(__file__).resolve().parent      # the Curator folder
+HERE = Path(__file__).resolve().parent      # the Curator folder: its code
+# On a phone the code is read-only, so everything the curator writes goes to a data folder of its own.
+# On Windows that's the Curator folder itself, as it always was.
+ANDROID = bool(os.environ.get("CURATOR_ANDROID"))
+DATA = Path(os.environ.get("CURATOR_DATA") or HERE)
+DATA.mkdir(parents=True, exist_ok=True)
 # Signal notes live in the Obsidian vault so Obsidian can see them; without a vault, in the curator's own folder.
 _VAULT = Path.home() / "Documents" / "Obsidian Vault"
-SIGNALS = _VAULT / "Music" / "Signals" if _VAULT.is_dir() else HERE / "playlists"
+SIGNALS = _VAULT / "Music" / "Signals" if _VAULT.is_dir() and not ANDROID else DATA / "playlists"
 # Your OmniGet downloads: files named "... [YouTubeID].m4a" play locally.
 OMNIGET = Path.home() / "Music" / "OmniGet"
 LOCAL_RE = re.compile(r"\[([\w-]{11})\]\.(m4a|mp3|opus|ogg|webm|flac|wav|aac|mp4)$", re.I)
 AUDIO_TYPES = {".m4a": "audio/mp4", ".aac": "audio/aac", ".mp3": "audio/mpeg", ".opus": "audio/ogg",
                ".ogg": "audio/ogg", ".webm": "audio/webm", ".flac": "audio/flac", ".wav": "audio/wav", ".mp4": "audio/mp4"}
 OMNIGET_DATA = Path(os.environ.get("APPDATA", str(Path.home() / "AppData" / "Roaming"))) / "wtf.tonho.omniget"
-OMNIGET_MAP = HERE / "omniget-map.json"        # YouTube ID -> file, for names without [ID]
-SETTINGS = HERE / "settings.json"              # the curator's own settings (library folder, last yt-dlp update)
+OMNIGET_MAP = DATA / "omniget-map.json"        # YouTube ID -> file, for names without [ID]
+SETTINGS = DATA / "settings.json"              # the curator's own settings (library folder, last yt-dlp update)
 LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)]+)\)")
 ID_RE = re.compile(r"(?:v=|youtu\.be/)([\w-]{11})")
 SEARCH_RE = re.compile(r"youtube\.com/results\?search_query=")
@@ -150,7 +155,7 @@ def parse(path, deleted=False):
     }
 
 
-ART_CACHE = HERE / "art-cache.json"
+ART_CACHE = DATA / "art-cache.json"
 
 
 def album_art(artist, title):
@@ -218,7 +223,7 @@ def local_path(url):
 # ---- Lyrics ---------------------------------------------------------------------
 # Timed lyrics from LRCLIB (lrclib.net, free, no account). Each track's lyrics are saved as a
 # standard .lrc file beside its audio in Music/OmniGet, and in Curator/lyrics as a cache.
-LYRICS = HERE / "lyrics"
+LYRICS = DATA / "lyrics"
 LRC_LINE = re.compile(r"^\[(\d+):(\d+(?:\.\d+)?)\](.*)$")
 from net import UA  # noqa: E402  (one name, with a contact, for every site)
 lyrics_lock = threading.Lock()
@@ -311,7 +316,7 @@ def lyrics(artist, title, vid="", duration=0):
 BIN = HERE / "bin"
 OMNIGET_BIN = OMNIGET_DATA / "bin"
 TOOLS = ("yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe", "deno.exe")
-FAILURES = HERE / "download-failures.json"     # YouTube ID -> why it couldn't be downloaded
+FAILURES = DATA / "download-failures.json"     # YouTube ID -> why it couldn't be downloaded
 WORKERS = 2                                     # songs downloaded at once
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 job = {"running": False, "total": 0, "done": 0, "current": "", "pct": 0, "failed": [], "message": "", "log": "", "need": "", "labels": {}}
@@ -334,7 +339,11 @@ def save_settings(**kw):
 
 def library():
     custom = settings().get("library")
-    return Path(custom) if custom else Path.home() / "Music" / "Curator Library"
+    if custom:
+        return Path(custom)
+    if ANDROID:                                  # the app's music folder on the phone
+        return Path(os.environ.get("CURATOR_MUSIC") or DATA / "Library")
+    return Path.home() / "Music" / "Curator Library"
 
 
 def tool(name):
@@ -347,6 +356,8 @@ def tool(name):
 
 def ensure_tools():
     """Copy the tools into Curator/bin once, so the curator no longer needs OmniGet installed."""
+    if ANDROID:
+        return
     BIN.mkdir(exist_ok=True)
     for name in TOOLS:
         if not (BIN / name).is_file() and (OMNIGET_BIN / name).is_file():
@@ -357,7 +368,15 @@ def ensure_tools():
 
 
 def find_ytdlp():
-    return tool("yt-dlp.exe")
+    return "" if ANDROID else tool("yt-dlp.exe")
+
+
+import ytlib as curator_yt                 # noqa: E402  (yt-dlp as a library, where there's no yt-dlp.exe)
+
+
+def use_lib():
+    """Search and download through the yt-dlp library: on a phone, or when the exe is missing."""
+    return ANDROID or (not find_ytdlp() and curator_yt.available())
 
 
 def find_ffmpeg():
@@ -394,6 +413,8 @@ def tools_status():
 
 def update_ytdlp(force=False):
     """YouTube changes often; yt-dlp keeps up. Update it about once a week (or when asked)."""
+    if ANDROID:
+        return {"updated": False, "message": "On the phone, yt-dlp comes with each app update."}
     last = settings().get("ytdlp_updated", "")
     if not force and last and (datetime.now() - datetime.fromisoformat(last)).days < 7:
         return {"updated": False, "message": "yt-dlp was updated recently."}
@@ -440,6 +461,14 @@ def download_one(vid, label, folder):
     dest = library() / folder
     dest.mkdir(parents=True, exist_ok=True)
     out = str(dest / f"{safe_file(label)} [%(id)s].%(ext)s")
+    if use_lib():
+        def progress(pct):
+            with job_lock:
+                active[vid] = pct
+                job["pct"] = round(pct)
+        ok, why = curator_yt.download(vid, out, progress)
+        ok = ok and vid in local_files()
+        return ok, why if not ok else ""
     cmd = ytdlp_base() + ["--newline", "--no-part", "--no-mtime", "-f", "bestaudio[ext=m4a]/bestaudio/best",
                           "-x", "--audio-format", "m4a", "--audio-quality", "0", "--embed-metadata",
                           "--progress-template", "download:CURATOR %(progress._percent_str)s",
@@ -558,7 +587,7 @@ def load_signals():
 
 
 # ---------------- listening: what you actually do with each song, kept for the taste model
-LISTENS = HERE / "listening.jsonl"     # one line per event; never rewritten, only added to
+LISTENS = DATA / "listening.jsonl"     # one line per event; never rewritten, only added to
 LISTEN_EVENTS = {
     "play",      # listened long enough to count: half the song, or 4 minutes (the Last.fm rule)
     "complete",  # heard to the end
@@ -810,6 +839,17 @@ def resolve_track(query, exclude=()):
     m = ID_RE.search(query)
     typed = re.split(r"\s+[—–-]\s+", query, maxsplit=1)
     label = f"{typed[0]} — {typed[1]}" if len(typed) == 2 and not m else ""
+    target = f"https://www.youtube.com/watch?v={m.group(1)}" if m else f"ytsearch{6 if exclude else 1}:{query}"
+    if use_lib():
+        try:
+            hits = [h for h in curator_yt.search(target) if h[0] not in exclude]
+        except Exception as e:
+            raise ValueError(f"YouTube didn't answer: {e}")
+        if not hits:
+            raise ValueError("Nothing found on YouTube for that.")
+        vid, artist, title = hits[0]
+        artist = re.sub(r"\s*-\s*Topic$", "", artist).strip()
+        return vid, label or (f"{artist} — {title}" if artist and artist.lower() not in title.lower() else title)
     if m and not find_ytdlp():
         return m.group(1), label or "Unknown — YouTube track"
     exe = find_ytdlp()
@@ -1174,7 +1214,7 @@ def save(data):
 # The first profile is the one that already exists (playlists in the Obsidian vault). New ones keep
 # their playlists inside the app (Curator/profiles/<id>/Signals), or in any folder you choose, such
 # as an Obsidian vault. Music, album art and lyrics are shared, so a song is only downloaded once.
-PROFILES = HERE / "profiles.json"
+PROFILES = DATA / "profiles.json"
 DEFAULT_SIGNALS = SIGNALS
 TASTE_STUB = """---
 type: taste-model
@@ -1193,7 +1233,7 @@ def profiles_data():
     d = read_json(PROFILES, {})
     if not d.get("profiles"):
         d = {"active": "main", "profiles": {"main": {"name": "You", "signals": str(DEFAULT_SIGNALS),
-                                                     "listens": str(HERE / "listening.jsonl")}}}
+                                                     "listens": str(DATA / "listening.jsonl")}}}
         PROFILES.write_text(json.dumps(d, indent=1), encoding="utf-8")
     return d
 
@@ -1223,7 +1263,7 @@ def profiles_list():
     for pid, p in d["profiles"].items():
         folder = Path(p["signals"])
         n = sum(1 for f in folder.glob("*.md") if f.name != TASTE_NOTE) if folder.is_dir() else 0
-        out.append({"id": pid, "name": p["name"], "signals": p["signals"], "inApp": str(HERE) in p["signals"], "notes": n})
+        out.append({"id": pid, "name": p["name"], "signals": p["signals"], "inApp": str(DATA) in p["signals"], "notes": n})
     return {"active": d.get("active"), "profiles": out}
 
 
@@ -1237,7 +1277,7 @@ def profile_action(data):
         base, n = pid, 2
         while pid in d["profiles"]:
             pid, n = f"{base}-{n}", n + 1
-        home = HERE / "profiles" / pid
+        home = DATA / "profiles" / pid
         folder = Path(data["folder"]) if data.get("folder") else home / "Signals"
         if data.get("folder") and not folder.is_dir():
             raise ValueError("That folder doesn't exist.")
@@ -1282,7 +1322,7 @@ _kb = []
 
 def knowledge():
     if not _kb:
-        _kb.append(curator_kb.KB(HERE / "kb.sqlite", clean=curator_threads.tag_name))
+        _kb.append(curator_kb.KB(DATA / "kb.sqlite", clean=curator_threads.tag_name))
     return _kb[0]
 
 gen = {"running": False, "stage": "", "done": 0, "total": 0, "file": "", "error": "", "seed": "", "dry": None}
@@ -1409,7 +1449,7 @@ def _generate(data):
             with gen_lock:
                 gen.update(stage=stage, done=done, total=total)
         r = researcher()
-        eng = curator_engine.Engine(curator_engine.Deezer(HERE / "cache" / "deezer"), progress,
+        eng = curator_engine.Engine(curator_engine.Deezer(DATA / "cache" / "deezer"), progress,
                                     era_lookup=r.artist_era if r else None, prefetch=r.prefetch if r else None)
         res, by, ai_note = None, "curator engine", ""
         ai_st = local_ai.status()
@@ -1424,8 +1464,8 @@ def _generate(data):
                 ai_note = f"The AI curator couldn't finish this one ({e}), so the engine generated it."
                 res = None
         if res is None and data.get("threads"):
-            mb = curator_sources.Ensemble(curator_threads.MusicBrainz(HERE / "cache" / "musicbrainz", kb=knowledge()),
-                                          knowledge(), HERE / "cache" / "sources", lastfm_key=settings().get("lastfm_key", ""),
+            mb = curator_sources.Ensemble(curator_threads.MusicBrainz(DATA / "cache" / "musicbrainz", kb=knowledge()),
+                                          knowledge(), DATA / "cache" / "sources", lastfm_key=settings().get("lastfm_key", ""),
                                           discogs_token=settings().get("discogs_token", ""))
             ths = curator_threads.learn(thread_evidence(sigs + deleted_signals()), mb, progress=progress)
             res = eng.grow_threads(artist, title, ths, mb, taste=taste, exclude=exclude)
@@ -1481,7 +1521,7 @@ def norm_eq(a, b):
 # ---------------- the local AI curator (ai.py): a model on this PC does the curating, the engine checks it
 import ai as curator_ai                  # noqa: E402
 import research as curator_research      # noqa: E402
-local_ai = curator_ai.LocalAI(HERE / "ai", settings, save_settings)
+local_ai = curator_ai.LocalAI(DATA / "ai", settings, save_settings)
 
 
 def researcher():
@@ -1489,7 +1529,7 @@ def researcher():
     s = settings()
     if not s.get("research_on", True):
         return None
-    return curator_research.Research(HERE / "cache" / "research", keys={"lastfm": s.get("lastfm_key", ""), "brave": s.get("brave_key", "")})
+    return curator_research.Research(DATA / "cache" / "research", keys={"lastfm": s.get("lastfm_key", ""), "brave": s.get("brave_key", "")})
 
 
 def ai_status():
@@ -1718,6 +1758,8 @@ class Handler(SimpleHTTPRequestHandler):
                 n = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(n) or b"{}") if n else {}
                 if body.get("action") == "apply":
+                    if ANDROID:                         # the phone installs a new APK
+                        return self.send_json(curator_updater.apk(VERSION))
                     return self.send_json(curator_updater.apply(HERE, VERSION))
                 curator_updater.latest(force=True)
                 return self.send_json(curator_updater.status(VERSION))
@@ -1828,10 +1870,11 @@ def main():
     print(f"The Curator is running at {url}\nClose this window to stop it.")
     if not os.environ.get("CURATOR_RESTARTED") and not os.environ.get("CURATOR_APP"):
         open_browser(url)   # the desktop app shows its own window instead
-    threading.Thread(target=restart_on_change, args=(server,), daemon=True).start()
+    if not ANDROID:                                    # on a phone, new code comes as a new app
+        threading.Thread(target=restart_on_change, args=(server,), daemon=True).start()
     activate()
     try:
-        curator_updater.migrate(HERE, settings, save_settings)   # data from older versions, brought up to date
+        curator_updater.migrate(DATA, settings, save_settings)   # data from older versions, brought up to date
     except Exception as e:
         print(f"Couldn't bring the data up to date: {e}")
     ensure_tools()
@@ -1841,7 +1884,7 @@ def main():
         server.serve_forever()
     except KeyboardInterrupt:
         pass
-    if RESTART.is_set():                               # stopped for an update: whichever thread gets here first
+    if RESTART.is_set() and not ANDROID:               # stopped for an update: whichever thread gets here first
         os._exit(3)
 
 

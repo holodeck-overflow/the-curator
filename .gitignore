@@ -23,3 +23,10 @@ backup/
 __pycache__/
 *.pyc
 *.new
+# Android build output, and the app's signing key (kept on your PC, never in git)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+signing/
+*.jks

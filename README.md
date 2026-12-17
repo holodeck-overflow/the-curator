@@ -17,6 +17,16 @@ move outwards, close picks first, then further discoveries that still share some
 2. Download this repository (Code → Download ZIP) and unzip it into your Music folder as `Curator`.
 3. Double-click **Start curator.bat**. To get a Start-menu app, run `app\Build Curator app.bat` once.
 
+## Android
+
+The same curator runs on the phone: signals, sources, the knowledge base and the player, with songs saved
+on the phone so playlists play offline. Download **TheCurator-<version>.apk** from the
+[latest release](https://github.com/holodeck-overflow/the-curator/releases/latest) and open it (Android asks
+once to allow installs from your browser). The app checks for new releases and offers them in Settings.
+
+The Android app is built by GitHub from this repository (`android/` and the shared code at the top level),
+so the desktop and the phone always run the same curator.
+
 ## Updates
 
 The Curator checks this repository for new releases. **Settings → Update** puts the new code in place; your

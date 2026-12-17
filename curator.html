@@ -1508,7 +1508,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-17.2';
+const PAGE_VERSION = '2026-12-17.3';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -1751,7 +1751,9 @@ async function showUpdate(force) {
     if (u.notes) { const n = document.createElement('p'); n.className = 'sub'; n.style.whiteSpace = 'pre-line'; n.textContent = u.notes.slice(0, 600); box.appendChild(n); }
     const b = el('button', 'Update');
     b.onclick = async () => { b.disabled = true; b.textContent = 'Updating…';
-      try { const r = await api('/api/update', { action: 'apply' }); toast(`Updated to ${r.updated}. The Curator restarts between songs.`); }
+      try { const r = await api('/api/update', { action: 'apply' });
+        if (r.apk) { toast(`Downloading version ${r.updated}. Open it to install.`); location.href = r.apk; return; }   // the phone app
+        toast(`Updated to ${r.updated}. The Curator restarts between songs.`); }
       catch (e) { toast(e.message); b.disabled = false; b.textContent = 'Update'; } };
     box.appendChild(b);
   } else {

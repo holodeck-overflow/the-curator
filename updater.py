@@ -39,8 +39,9 @@ def latest(force=False):
         with urlopen(req, timeout=10) as r:
             rel = json.loads(r.read().decode("utf-8"))
         asset = next((a["browser_download_url"] for a in rel.get("assets") or [] if a.get("name", "").endswith(".zip")), "")
+        apk = next((a["browser_download_url"] for a in rel.get("assets") or [] if a.get("name", "").endswith(".apk")), "")
         _cache["data"] = {"version": rel.get("tag_name", "").lstrip("v"), "notes": (rel.get("body") or "")[:2000],
-                          "zip": asset or rel.get("zipball_url", ""), "url": rel.get("html_url", "")}
+                          "zip": asset or rel.get("zipball_url", ""), "url": rel.get("html_url", ""), "apk": apk}
     except Exception:
         _cache["data"] = None
     return _cache["data"]
@@ -89,6 +90,16 @@ def apply(here, current):
         tmp.write_bytes(z.read(files[rel_name]))
         tmp.replace(dest)
     return {"updated": rel["version"], "files": len(files), "backup": str(keep)}
+
+
+def apk(current):
+    """On a phone: the newest release's app file, for Android to install over this one."""
+    rel = latest(force=True)
+    if not rel or numbers(rel["version"]) <= numbers(current):
+        raise ValueError("You already have the newest version.")
+    if not rel.get("apk"):
+        raise ValueError("That release has no Android app attached yet.")
+    return {"updated": rel["version"], "apk": rel["apk"]}
 
 
 # ---------------- bringing data from older versions up to date
