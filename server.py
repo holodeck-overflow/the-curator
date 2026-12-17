@@ -57,7 +57,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.17.10"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.17.11"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -567,6 +567,218 @@ def download_state():
         st["queued"] = len(dl_queue)
     st.pop("labels", None)
     return dict(st, local=local_files(), failures=failures())
+
+
+# ---------------- albums: whole albums by an artist, found on Deezer, matched on YouTube, saved in the library
+# Each album lives in <library>/Albums/<Artist>/<Album (Year)>/, with album.json beside its tracks.
+ALBUM_NOISE = re.compile(r"\b(live|cover|karaoke|instrumental|remix|8d|sped up|slowed|reaction|tutorial|lesson|nightcore)\b", re.I)
+album_jobs = {}                       # Deezer album id -> {"stage", "done", "total", "error"}
+album_lock = threading.Lock()
+
+
+def albums_root():
+    return library() / "Albums"
+
+
+def dz():
+    return curator_engine.Deezer(DATA / "cache" / "deezer")
+
+
+def album_artists(q):
+    """Artists matching what you typed, best first."""
+    q = clean(q, 120)
+    if len(q) < 2:
+        return []
+    out = []
+    for a in dz().data("/search/artist", q=q, limit=8):
+        out.append({"id": a.get("id"), "name": a.get("name", ""), "picture": a.get("picture_medium", ""),
+                    "fans": a.get("nb_fan", 0), "albums": a.get("nb_album", 0)})
+    return out
+
+
+def album_list(artist_id):
+    """An artist's albums and EPs, newest first, without the duplicates (deluxe, clean, regional)."""
+    rows = dz().data(f"/artist/{int(artist_id)}/albums", limit=200)
+    mine = {a["deezer"]: a for a in my_albums()}
+    seen, out = set(), []
+    for a in sorted(rows, key=lambda a: a.get("release_date") or "", reverse=False):
+        if a.get("record_type") not in ("album", "ep"):
+            continue
+        key = re.sub(r"\s*[\(\[].*?(deluxe|edition|remaster|expanded|version|anniversary|bonus).*?[\)\]]", "", a.get("title", ""), flags=re.I).strip().lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        have = mine.get(a.get("id"))
+        out.append({"id": a.get("id"), "title": a.get("title", ""), "year": (a.get("release_date") or "")[:4],
+                    "type": a.get("record_type"), "cover": a.get("cover_xl") or a.get("cover_big") or a.get("cover_medium", ""),
+                    "coverSmall": a.get("cover_medium", ""), "have": bool(have), "key": have["key"] if have else ""})
+    out.reverse()
+    return out
+
+
+def yt_candidates(query, n=5):
+    """[(id, channel, title, seconds)] from a YouTube search, without opening each video."""
+    target = f"ytsearch{n}:{query}"
+    if use_lib():
+        import yt_dlp
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": "in_playlist", "skip_download": True}) as y:
+            info = y.extract_info(target, download=False) or {}
+        return [(e["id"], e.get("channel") or e.get("uploader") or "", e.get("title") or "", e.get("duration") or 0)
+                for e in info.get("entries") or [] if e and e.get("id")]
+    exe = find_ytdlp()
+    if not exe:
+        raise ValueError("The downloader (yt-dlp) is missing from the Curator's bin folder.")
+    r = subprocess.run(ytdlp_base() + ["--no-warnings", "--flat-playlist", "--encoding", "utf-8", "--print",
+                        "%(id)s\t%(channel,uploader)s\t%(title)s\t%(duration)s", target],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90, creationflags=NO_WINDOW)
+    out = []
+    for l in r.stdout.splitlines():
+        p = l.split("\t")
+        if len(p) >= 4 and re.fullmatch(r"[\w-]{11}", p[0]):
+            try:
+                d = float(p[3])
+            except ValueError:
+                d = 0
+            out.append((p[0], p[1], p[2], d))
+    return out
+
+
+def match_track(artist, title, seconds, taken=()):
+    """The YouTube upload that is this album track: the official audio when there is one, and the right length."""
+    best, best_cost = None, 1e9
+    for vid, channel, name, dur in yt_candidates(f"{artist} {title} audio"):
+        if vid in taken:
+            continue
+        cost = abs((dur or 0) - seconds) if dur and seconds else 30
+        if channel.endswith(" - Topic"):
+            cost -= 8                                    # YouTube's own album audio
+        if ALBUM_NOISE.search(name) and not ALBUM_NOISE.search(title):
+            cost += 60
+        if curator_engine.norm(artist).split(" ")[0] not in curator_engine.norm(channel + " " + name):
+            cost += 15
+        if cost < best_cost:
+            best, best_cost = vid, cost
+    return best, best_cost <= 20
+
+
+def album_folder(artist, title, year):
+    return "Albums/" + safe_file(artist)[:60] + "/" + safe_file(f"{title} ({year})" if year else title)[:90]
+
+
+def get_album(data):
+    """Start fetching a whole album: read it from Deezer, match each track on YouTube, then download them in order."""
+    aid = int(data.get("id") or 0)
+    if not aid:
+        raise ValueError("Which album?")
+    if not find_ytdlp() and not use_lib():
+        raise ValueError("The downloader (yt-dlp) is missing from the Curator's bin folder.")
+    with album_lock:
+        if aid in album_jobs and not album_jobs[aid].get("finished"):
+            return dict(album_jobs[aid])
+        album_jobs[aid] = {"stage": "Reading the album", "done": 0, "total": 0, "error": ""}
+    threading.Thread(target=_get_album, args=(aid,), daemon=True).start()
+    return dict(album_jobs[aid])
+
+
+def _get_album(aid):
+    def state(**kw):
+        with album_lock:
+            album_jobs[aid].update(**kw)
+    try:
+        a = dz().get(f"/album/{aid}")
+        if not a or a.get("error"):
+            raise ValueError("Deezer doesn't know that album.")
+        artist = (a.get("artist") or {}).get("name", "")
+        year = (a.get("release_date") or "")[:4]
+        rows = (a.get("tracks") or {}).get("data") or []
+        folder = album_folder(artist, a.get("title", ""), year)
+        dest = library() / folder
+        dest.mkdir(parents=True, exist_ok=True)
+        man_path = dest / "album.json"
+        old = read_json(man_path, {})
+        known = {(t["n"]): t for t in old.get("tracks", []) if t.get("id")}
+        man = {"deezer": aid, "artist": artist, "title": a.get("title", ""), "year": year, "type": a.get("record_type", ""),
+               "cover": a.get("cover_xl") or a.get("cover_big") or "", "label": a.get("label", ""),
+               "added": old.get("added") or datetime.now().isoformat(timespec="seconds"), "tracks": []}
+        for i, t in enumerate(rows, 1):
+            man["tracks"].append({"n": i, "title": t.get("title", ""), "artist": (t.get("artist") or {}).get("name", artist),
+                                  "duration": t.get("duration", 0), "id": known.get(i, {}).get("id", ""),
+                                  "sure": known.get(i, {}).get("sure", True)})
+        man_path.write_text(json.dumps(man, indent=1, ensure_ascii=False), encoding="utf-8")
+        state(stage="Finding the songs on YouTube", total=len(rows), key=folder)
+        taken = set()
+        for t in man["tracks"]:
+            if not t["id"]:
+                try:
+                    t["id"], t["sure"] = match_track(t["artist"], t["title"], t["duration"], taken)
+                except Exception:
+                    t["id"] = ""
+                t["id"] = t["id"] or ""
+                man_path.write_text(json.dumps(man, indent=1, ensure_ascii=False), encoding="utf-8")
+            if t["id"]:
+                taken.add(t["id"])
+                queue_album_track(t["id"], f"{t['n']:02d} {t['title']}", f"{t['artist']} — {t['title']}", folder)
+            state(done=t["n"])
+        missing = [t["title"] for t in man["tracks"] if not t["id"]]
+        state(stage="Downloading", finished=True, error=("Couldn't find on YouTube: " + ", ".join(missing)) if missing else "")
+    except Exception as e:
+        state(stage="", finished=True, error=str(e) or "Something went wrong.")
+
+
+def queue_album_track(vid, file_label, label, folder):
+    if vid in local_files():
+        return
+    with job_lock:
+        if vid in queue_ids:
+            return
+        if not job["running"]:
+            job.update(running=True, total=0, done=0, current="", pct=0, failed=[], message="", log="", need="", labels={})
+        job["total"] += 1
+        queue_ids.add(vid); job["labels"][vid] = label
+        dl_queue.append((vid, file_label, folder))
+        dl_wake.notify_all()
+
+
+def my_albums():
+    """Every album in the library, with where each track is (or how its download is going)."""
+    root = albums_root()
+    if not root.is_dir():
+        return []
+    local, bad = local_files(), failures()
+    with job_lock:
+        busy, pct = set(queue_ids), dict(active)
+    with album_lock:
+        jobs = {k: dict(v) for k, v in album_jobs.items()}
+    out = []
+    for man_path in root.glob("*/*/album.json"):
+        m = read_json(man_path, {})
+        if not m.get("tracks"):
+            continue
+        key = man_path.parent.relative_to(library()).as_posix()
+        j = jobs.get(m.get("deezer"), {})
+        for t in m["tracks"]:
+            t["local"] = local.get(t["id"], "") if t.get("id") else ""
+            t["state"] = ("here" if t["local"] else "downloading" if t.get("id") in pct else "queued" if t.get("id") in busy
+                          else "failed" if t.get("id") in bad else "missing" if t.get("id")
+                          else "finding" if j and not j.get("finished") else "notfound")
+        m.update(key=key, have=sum(1 for t in m["tracks"] if t["local"]), job=j,
+                 busy=bool(j and not j.get("finished")) or any(t["state"] in ("downloading", "queued") for t in m["tracks"]))
+        out.append(m)
+    out.sort(key=lambda m: m.get("added", ""), reverse=True)
+    return out
+
+
+def retry_album(data):
+    """Try an album's missing tracks again: find the ones YouTube didn't give, re-download the ones that failed."""
+    m = next((a for a in my_albums() if a["key"] == data.get("key")), None)
+    if not m:
+        raise ValueError("That album isn't in your library.")
+    for t in m["tracks"]:
+        if t.get("id") and t["state"] == "failed":
+            set_failure(t["id"], "")
+    with album_lock:
+        album_jobs.pop(m["deezer"], None)
+    return get_album({"id": m["deezer"]})
 
 
 def load_signals():
@@ -2165,6 +2377,17 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(dict(gen))
         elif self.path.startswith("/api/seeds"):
             self.send_json(seed_suggestions(None if "all=1" in self.path else 6))
+        elif self.path.startswith("/api/albums"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                if "artist" in q:
+                    self.send_json(album_list(q["artist"][0]))
+                elif "q" in q:
+                    self.send_json(album_artists(q["q"][0]))
+                else:
+                    self.send_json(my_albums())
+            except Exception as e:
+                self.send_json({"error": f"The music catalogue didn't answer: {e}"}, 502)
         elif self.path.startswith("/api/find"):
             self.send_json(find_seed(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("q", [""])[0]))
         elif self.path.startswith("/api/ai"):
@@ -2210,7 +2433,8 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/radio": radio, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
                   "/api/relink": relink, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
-                  "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action, "/api/feeling": read_feeling}
+                  "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action, "/api/feeling": read_feeling,
+                  "/api/album": get_album, "/api/album-retry": retry_album}
         fn = routes.get(self.path.split("?")[0])
         if not fn:
             return self.send_json({"error": "Not found"}, 404)

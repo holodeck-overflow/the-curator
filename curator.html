@@ -264,6 +264,36 @@
   body.searching .grid,body.searching .liked,body.searching .recent,body.searching .hviews{display:none!important}
   body.recentview .recent{display:block}
   body.recentview .grid,body.recentview .liked{display:none}
+  .albums{display:none}
+  body.albumview .albums{display:block}
+  body.albumview .grid,body.albumview .liked,body.albumview .recent{display:none}
+  body.searching .albums{display:none!important}
+  .afind{display:flex;gap:10px;max-width:560px;margin:0 0 18px}
+  .afind input{flex:1;background:rgba(255,255,255,.06);border:1px solid var(--faint);border-radius:999px;padding:10px 16px;color:var(--ink);font:inherit;outline:none}
+  .afind input:focus{border-color:rgba(244,241,236,.4)}
+  .afind button{all:unset;cursor:pointer;padding:10px 18px;border-radius:999px;background:var(--ink);color:#111;font-size:13px}
+  .aartists{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 22px}
+  .aartists button{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px;padding:5px 14px 5px 5px;border:1px solid var(--faint);border-radius:999px;font-size:13px}
+  .aartists button.on{border-color:rgba(244,241,236,.7)}
+  .aartists button:hover,.aartists button:focus-visible{border-color:rgba(244,241,236,.5)}
+  .aartists img{width:30px;height:30px;border-radius:50%;object-fit:cover;background:#14110f}
+  .aartists small{color:var(--mute)}
+  .ahead{margin:34px 0 16px;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute)}
+  .ahead:first-child{margin-top:0}
+  .agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:34px 26px}
+  .acard{display:flex;flex-direction:column;min-width:0;gap:4px}
+  .acard .cv{all:unset;cursor:pointer;position:relative;display:block;aspect-ratio:1;background:#14110f;border-radius:3px;overflow:hidden;
+             box-shadow:0 18px 40px -18px rgba(0,0,0,.9);background-size:cover;background-position:center;transition:transform .3s ease}
+  .acard .cv:hover,.acard .cv:focus-visible{transform:translateY(-3px)}
+  .acard .cv:focus-visible{outline:1px solid var(--ink);outline-offset:4px}
+  .acard .cv .bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(0,0,0,.5)}
+  .acard .cv .bar b{position:absolute;left:0;top:0;bottom:0;background:var(--ink);transition:width .6s}
+  .acard .at{margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .acard .as{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .acard .ab{all:unset;cursor:pointer;align-self:flex-start;margin-top:6px;padding:6px 12px;border-radius:999px;border:1px solid var(--faint);font-size:12px;color:var(--ink)}
+  .acard .ab:hover,.acard .ab:focus-visible{border-color:rgba(244,241,236,.6)}
+  .acard .ab[disabled]{cursor:default;color:var(--mute);border-color:transparent;padding-left:0}
+  .aempty{color:var(--mute);font-size:13px;margin:0}
   .rhead{color:var(--mute);font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin:22px 0 8px}
   .sumcard{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px;padding:18px 20px;border:1px solid var(--faint);border-radius:14px;margin-bottom:10px}
   .sumcard b{display:block;font-size:26px;font-weight:500;color:var(--ink)}
@@ -479,7 +509,8 @@
     <div class="hviews" id="hviews" role="tablist" aria-label="Show">
       <button role="tab" id="vSig" class="on" aria-selected="true">Signals</button>
       <button role="tab" id="vLiked" aria-selected="false">Liked</button>
-      <button role="tab" id="vRecent" aria-selected="false">Recent</button></div>
+      <button role="tab" id="vRecent" aria-selected="false">Recent</button>
+      <button role="tab" id="vAlbums" aria-selected="false">Albums</button></div>
     <div class="first" id="first">
       <h2>Start with one song</h2>
       <p>Pick a song you love. The Curator generates your first signal playlist from it: songs close to it first, then further out. How you listen shapes every signal after that.</p>
@@ -489,6 +520,14 @@
     <div class="grid" id="grid"></div>
     <div class="liked" id="liked" role="tabpanel" aria-label="Liked songs"></div>
     <div class="recent" id="recent" role="tabpanel" aria-label="Recently played"></div>
+    <div class="albums" id="albums" role="tabpanel" aria-label="Albums">
+      <form class="afind" id="afind"><input id="afindIn" type="search" placeholder="Find an artist to download their albums" autocomplete="off" aria-label="Find an artist">
+        <button type="submit">Find</button></form>
+      <div class="aartists" id="aartists"></div>
+      <div id="adisco"></div>
+      <div class="ahead" id="amineHead">Your albums</div>
+      <div class="agrid" id="amine"></div>
+    </div>
     <div class="results" id="results" aria-live="polite"></div>
   </div>
 </section>
@@ -1087,6 +1126,7 @@ function renderPlaylists() {
 async function refresh(keepFile, keepId) {
   signals = await api('/api/signals');
   renderPlaylists();
+  if (sig?.album && !keepFile) { const a = myAlbums.find(x => x.key === sig.album); if (a) { openAlbum(a, keepId || now?.id, true); if (document.body.classList.contains('athome')) renderHome(); return; } }
   if (sig?.virtual && !keepFile) { openLiked(keepId || now?.id, false, true); if (document.body.classList.contains('athome')) renderHome(); return; }
   let last = ''; try { last = localStorage.getItem('curator-last:' + (profile.active || '')) || ''; } catch {}
   const s = signals.find(x => x.file === (keepFile || sig?.file || last)) || signals[0];
@@ -1123,7 +1163,7 @@ function renderShelf() {
     b.className = 'art';
     b.title = name(t) + (t.isSource ? ' (source)' : '') + (t.local ? '' : failures[t.id] ? ' — couldn’t download: click for options' : ' — downloading…');
     b.setAttribute('aria-label', name(t));
-    b.onclick = e => t.local ? play(t) : openPop(t, b);
+    b.onclick = e => t.local ? play(t) : t.album ? toast(t.pending ? 'Still finding this song on YouTube' : 'Still downloading this song') : openPop(t, b);
     artFor(t).then(u => { if (u) b.style.backgroundImage = `url("${u.replace('1000x1000bb', '300x300bb')}")`; });
     tile.appendChild(b);
     if (!t.local && failures[t.id]) { const w = document.createElement('span'); w.className = 'warn'; tile.appendChild(w); }
@@ -1331,6 +1371,7 @@ async function resolvePending() {                                   // songs lis
   if (sig && sig.file === file) await refresh(file);
 }
 async function fetchMissing() {
+  if (sig?.album) { const h = list.filter(t => t.local).length; status(h === list.length ? `All ${h} songs of this album are downloaded` : `${h} of ${list.length} songs of this album downloaded`, h / list.length); return; }
   if (tracks.some(t => t.pending && !unresolvable.has(t.id))) return resolvePending();
   const missing = list.filter(t => !t.local && t.id && !t.pending);
   if (!missing.length) { if (list.length > 1) status(`All ${list.length} tracks are in your library`, 1); return; }
@@ -1634,6 +1675,7 @@ function status(text, frac, sticky) {
 let dlActive = {};
 function downloadStatus(st) {
   const have = list.filter(t => t.local).length, total = list.length;
+  if (sig?.album && !(st && st.running)) { status(have === total ? `All ${total} songs of this album are downloaded` : `${have} of ${total} songs of this album downloaded`, have / total); return; }
   dlActive = (st && st.active) || {};
   // a thin bar under each cover that's downloading
   [...$('shelf').children].forEach((el, i) => {
@@ -1649,7 +1691,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-17.10';
+const PAGE_VERSION = '2026-12-17.11';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2167,7 +2209,7 @@ function openPlaylist(s) {
 function showPlayer(push = true) {
   document.body.classList.remove('athome');
   if (now) document.title = now.title + ' · The Curator';
-  if (push && sig) history.pushState({ p: sig.file || '*liked' }, '', sig.virtual ? '#liked' : '#' + encodeURIComponent(sig.file));
+  if (push && sig) history.pushState({ p: sig.file || '*liked' }, '', sig.album ? '#album:' + encodeURIComponent(sig.album) : sig.virtual ? '#liked' : '#' + encodeURIComponent(sig.file));
 }
 function goHome(push = true) {
   closeMenus(); closePop();
@@ -2177,7 +2219,8 @@ function goHome(push = true) {
 }
 addEventListener('popstate', () => {
   const f = decodeURIComponent(location.hash.slice(1));
-  if (f === 'liked') { if (!sig?.virtual) openLiked(null, false, true); showPlayer(false); return; }
+  if (f === 'liked') { if (!sig?.virtual || sig.album) openLiked(null, false, true); showPlayer(false); return; }
+  if (f.startsWith('album:')) { const a = myAlbums.find(x => x.key === f.slice(6)); if (a) { if (sig?.album !== a.key) openAlbum(a, null, true); showPlayer(false); return; } }
   const s = f && signals.find(x => x.file === f);
   if (s) { if (s.file !== sig?.file) openPlaylist(s); document.body.classList.remove('athome'); } else goHome(false);
 });
@@ -2346,6 +2389,7 @@ function onMenu(el, build) {
 const fileOf = t => t.file || (sig && !sig.virtual ? sig.file : '');
 async function applyFeel(t, f) {
   if (!t || t.isSource) return;
+  if (t.album && !fileOf(t)) { toast('Hearts on album songs aren’t kept yet'); return; }
   const v = t.feel === f ? '' : f, file = fileOf(t);
   const same = x => x && x.id === t.id && fileOf(x) === file;
   [t, ...list.filter(same), ...tracks.filter(same)].forEach(x => x.feel = v);
@@ -2793,6 +2837,133 @@ applyView = function () {
 const _setView = setView;
 setView = function (v) { if (v === 'recent') $('recent').innerHTML = ''; _setView(v); };
 try { if (localStorage.getItem('curator-view') === 'recent') homeView = 'recent'; } catch {}
+
+/* ================= Albums: whole albums by an artist, downloaded into the library ================= */
+let myAlbums = [], albumPoll = null, albumArtist = null;
+async function loadAlbums() {
+  try { myAlbums = await api('/api/albums'); } catch { return; }
+  renderMine();
+  if (albumArtist) renderDisco();
+  clearTimeout(albumPoll);
+  if (myAlbums.some(a => a.busy)) albumPoll = setTimeout(loadAlbums, 2500);
+  if (sig?.album) { const a = myAlbums.find(x => x.key === sig.album); if (a) refreshAlbumTracks(a); }
+}
+function albumCard(cover, title, sub, onOpen, btn) {
+  const c = document.createElement('div'); c.className = 'acard';
+  const cv = document.createElement('button'); cv.className = 'cv'; cv.setAttribute('aria-label', title);
+  if (cover) cv.style.backgroundImage = `url("${cover}")`;
+  if (onOpen) cv.onclick = onOpen; else cv.tabIndex = -1;
+  const t = document.createElement('div'); t.className = 'at'; t.textContent = title;
+  const s2 = document.createElement('div'); s2.className = 'as'; s2.textContent = sub;
+  c.append(cv, t, s2); if (btn) c.appendChild(btn);
+  return { c, cv };
+}
+function renderMine() {
+  const box = $('amine'); box.innerHTML = '';
+  $('amineHead').textContent = myAlbums.length ? `Your albums · ${myAlbums.length}` : 'Your albums';
+  if (!myAlbums.length) { const p = document.createElement('p'); p.className = 'aempty'; p.textContent = 'Albums you download show up here. Find an artist above to start.'; box.appendChild(p); return; }
+  myAlbums.forEach(a => {
+    const n = a.tracks.length, finding = !!(a.job?.stage && !a.job.finished);
+    const sub = finding ? `${a.artist} · finding songs ${a.job.done || 0}/${a.job.total || n}`
+      : a.have < n ? `${a.artist} · ${a.have} of ${n} downloaded` : `${a.artist}${a.year ? ' · ' + a.year : ''}`;
+    let btn = null;
+    const stuck = !a.busy && a.have < n;
+    if (stuck) { btn = document.createElement('button'); btn.className = 'ab'; btn.textContent = 'Try the missing ones again';
+      btn.onclick = async () => { btn.disabled = true; btn.textContent = 'Trying again…'; try { await api('/api/album-retry', { key: a.key }); } catch (e) { toast(e.message); } loadAlbums(); }; }
+    const { c, cv } = albumCard(a.cover, a.title, sub, a.have ? () => openAlbum(a) : null, btn);
+    if (a.have < n) { const bar = document.createElement('span'); bar.className = 'bar'; const b = document.createElement('b'); b.style.width = Math.round(a.have / n * 100) + '%'; bar.appendChild(b); cv.appendChild(bar); }
+    onMenu(cv, () => ({ head: a.title, items: [a.have && { label: 'Play album', icon: '▶', act: () => openAlbum(a) },
+      a.have && { label: 'Shuffle album', icon: '⤮', act: () => openAlbum(a, null, false, true) },
+      { label: 'More by ' + a.artist, icon: '↗', act: () => findArtist(a.artist) }] }));
+    box.appendChild(c);
+  });
+}
+$('afind').onsubmit = e => { e.preventDefault(); const q = $('afindIn').value.trim(); if (q) findArtist(q); };
+async function findArtist(q) {
+  $('afindIn').value = q; setView('albums');
+  const box = $('aartists'); box.innerHTML = ''; $('adisco').innerHTML = '';
+  let r; try { r = await api('/api/albums?q=' + encodeURIComponent(q)); } catch (e) { toast(e.message); return; }
+  if (r.error) { toast(r.error); return; }
+  if (!r.length) { const p = document.createElement('p'); p.className = 'aempty'; p.textContent = 'No artist by that name in the music catalogue.'; box.appendChild(p); return; }
+  r.slice(0, 6).forEach((a, i) => {
+    const b = document.createElement('button'); b.dataset.id = a.id;
+    const im = document.createElement('img'); im.alt = ''; if (a.picture) im.src = a.picture;
+    const n = document.createElement('span'); n.textContent = a.name;
+    const sm = document.createElement('small'); sm.textContent = a.albums ? `${a.albums} releases` : '';
+    b.append(im, n, sm); b.onclick = () => pickArtist(a); box.appendChild(b);
+  });
+  pickArtist(r[0]);
+}
+async function pickArtist(a) {
+  albumArtist = { ...a, list: null };
+  document.querySelectorAll('#aartists button').forEach(b => b.classList.toggle('on', b.dataset.id == a.id));
+  $('adisco').innerHTML = '<div class="ahead">Albums by ' + esc(a.name) + '</div><p class="aempty">Looking them up…</p>';
+  let r; try { r = await api('/api/albums?artist=' + a.id); } catch (e) { toast(e.message); return; }
+  if (albumArtist?.id !== a.id) return;
+  albumArtist.list = Array.isArray(r) ? r : []; renderDisco();
+}
+function renderDisco() {
+  const a = albumArtist; if (!a?.list) return;
+  const box = $('adisco'); box.innerHTML = '';
+  const h = document.createElement('div'); h.className = 'ahead'; h.textContent = `Albums by ${a.name}`; box.appendChild(h);
+  if (!a.list.length) { const p = document.createElement('p'); p.className = 'aempty'; p.textContent = 'No albums or EPs listed for this artist.'; box.appendChild(p); return; }
+  const g = document.createElement('div'); g.className = 'agrid'; box.appendChild(g);
+  a.list.forEach(al => {
+    const mine = myAlbums.find(m => m.deezer === al.id);
+    const b = document.createElement('button'); b.className = 'ab';
+    if (mine && mine.have === mine.tracks.length) { b.textContent = 'In your albums'; b.disabled = true; }
+    else if (mine && mine.busy) { b.textContent = mine.job?.stage && !mine.job.finished ? 'Finding songs…' : `Downloading ${mine.have}/${mine.tracks.length}`; b.disabled = true; }
+    else { b.textContent = mine ? `Get the rest (${mine.tracks.length - mine.have})` : 'Download album';
+      b.onclick = async () => { b.disabled = true; b.textContent = 'Starting…';
+        try { await api('/api/album', { id: al.id }); toast(`Getting ${al.title}. It will appear in Your albums as it downloads.`); } catch (e) { toast(e.message); b.disabled = false; b.textContent = 'Download album'; return; }
+        setTimeout(loadAlbums, 800); }; }
+    const sub = [al.year, al.type === 'ep' ? 'EP' : ''].filter(Boolean).join(' · ');
+    const { c } = albumCard(al.coverSmall || al.cover, al.title, sub, mine?.have ? () => openAlbum(mine) : null, b);
+    g.appendChild(c);
+  });
+}
+const esc = x => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function albumTracks(a) {
+  return a.tracks.map(t => {
+    const tr = { id: t.id || `album-${a.deezer}-${t.n}`, artist: t.artist, title: t.title, label: `${t.artist} — ${t.title}`,
+      local: t.local || '', feel: '', you: null, removed: false, pending: !t.id, stats: {}, album: a.key, state: t.state };
+    artCache[name(tr)] = Promise.resolve(a.cover || '');
+    return tr;
+  });
+}
+function openAlbum(a, startId, quiet, shuf) {
+  let L = albumTracks(a);
+  if (shuf) L = L.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+  sig = { virtual: true, album: a.key, file: '', title: a.title, tracks: L, source: '', sourceId: '' };
+  radioSession = null; radioFrom = ''; radioWait = false;
+  tracks = L; list = L.slice(); upNext = [];
+  document.body.classList.add('virtual');
+  $('pltitle').textContent = `${a.artist} — ${a.title}`;
+  renderShelf();
+  const playingId = aud.dataset.id;
+  const start = (startId && list.find(t => t.id === startId)) || (quiet && list.find(t => t.id === playingId)) || list.find(t => t.local) || list[0];
+  now = null; show(start);
+  if (quiet) return;
+  showPlayer(); if (start.local) { howNext = 'picked'; play(start); }
+}
+function refreshAlbumTracks(a) {             // newly downloaded tracks of the open album become playable in place
+  let changed = false;
+  a.tracks.forEach(t => { const tr = list.find(x => x.album === a.key && x.title === t.title && (x.id === t.id || x.pending));
+    if (tr && t.local && !tr.local) { Object.assign(tr, { id: t.id, local: t.local, pending: false }); changed = true; } });
+  if (changed) renderShelf();
+}
+$('vAlbums').onclick = () => setView('albums');
+const _applyView2 = applyView;
+applyView = function () {
+  _applyView2();
+  if (!signals.length && homeView !== 'albums') return;
+  const al = homeView === 'albums';
+  document.body.classList.toggle('albumview', al);
+  $('vAlbums').classList.toggle('on', al); $('vAlbums').setAttribute('aria-selected', al);
+  if (al) { document.body.classList.remove('likedview', 'recentview'); ['vSig', 'vLiked', 'vRecent'].forEach(id => { $(id).classList.remove('on'); $(id).setAttribute('aria-selected', false); });
+    $('htitle').textContent = 'Albums'; loadAlbums(); }
+};
+try { if (localStorage.getItem('curator-view') === 'albums') homeView = 'albums'; } catch {}
 
 /* ================= share a playlist with a friend, as a code they paste into their Curator ================= */
 async function shareList(s) {
