@@ -273,6 +273,7 @@
   .sleepchip{font-size:11px;color:var(--mute);margin-right:6px;cursor:pointer}
   .fxplay label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0;font-size:12px;color:var(--mute)}
   .fxplay input[type=range]{width:120px}
+  .tile.radio::after{content:"∞";position:absolute;top:3px;left:5px;font-size:11px;color:rgba(255,255,255,.75);text-shadow:0 0 4px #000}
   .gear.news::after{content:"";position:absolute;top:7px;right:7px;width:7px;height:7px;border-radius:50%;background:#ff6b7f}
 
   /* seek: a big, easy target; the line thickens and shows a knob and the time under your pointer */
@@ -426,6 +427,7 @@
     <button id="aAdd">Add a track…</button>
     <button id="aDelete">Delete this playlist…</button>
     <button id="aShare">Share with a friend…</button>
+    <button id="aKeepRadio" hidden>Keep the endless play as a signal</button>
     <button id="aImport">Import a shared playlist…</button>
     <hr>
     <button id="aOpenPl">Open as a YouTube playlist</button>
@@ -545,6 +547,9 @@
       </button>
       <button class="ib" id="prev" aria-label="Previous track">Prev</button>
       <button class="ib" id="next" aria-label="Next track">Next</button>
+      <button class="ib" id="bEndless" aria-label="Endless play" aria-pressed="true" title="Endless play">
+        <svg width="18" height="16" viewBox="0 0 28 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 8c-2.5-3.5-4.5-5-7-5a5 5 0 000 10c2.5 0 4.5-1.5 7-5zm0 0c2.5 3.5 4.5 5 7 5a5 5 0 000-10c-2.5 0-4.5 1.5-7 5z"/></svg>
+      </button>
       <button class="ib" id="bQueue" aria-label="Up next" aria-pressed="false" title="Up next">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h10M18 14v6l4-3z"/></svg>
       </button>
@@ -1032,7 +1037,8 @@ function listen(t) {
 
 /* ---------------- playlists */
 function loadSignal(s, keepId) {
-  sig = s; upNext = [];
+  sig = s; upNext = []; radioSession = null; radioFrom = s.file; radioWait = false;
+  if ($('aKeepRadio')) $('aKeepRadio').hidden = true;
   document.body.classList.remove('virtual');
   tracks = s.tracks.map(t => ({ ...t }));
   const [a, b] = s.source.split(' — ');
@@ -1096,7 +1102,7 @@ function renderShelf() {
   $('shelf').innerHTML = '';
   list.forEach((t, i) => {
     const tile = document.createElement('div');
-    tile.className = 'tile' + (t.local ? '' : ' missing') + (t === now ? ' on' : '');
+    tile.className = 'tile' + (t.local ? '' : ' missing') + (t === now ? ' on' : '') + (t.radio ? ' radio' : '');
     const b = document.createElement('button');
     b.className = 'art';
     b.title = name(t) + (t.isSource ? ' (source)' : '') + (t.local ? '' : failures[t.id] ? ' — couldn’t download: click for options' : ' — downloading…');
@@ -1168,7 +1174,7 @@ function play(t) {
   if (aud.dataset.id !== t.id) {
     leaveTrack(); aud.src = t.local; aud.dataset.id = t.id; startListen(t, howNext);
     if (!xfading) applyGain(.05);              // this song's own level, for even volume
-    lastfmNow(t); setTimeout(measureSoon, 6000); renderQueue();
+    lastfmNow(t); setTimeout(measureSoon, 6000); renderQueue(); setTimeout(maybeRadio, 1500);
   }
   howNext = 'picked';
   aud.play();
@@ -1181,6 +1187,7 @@ function step(d, how = 'stepped') {
   }
   const t = nextFrom(d, how === 'auto');
   if (t) return play(t);
+  if (how === 'auto' && endless && repeat !== 'one') { radioWait = true; aud.pause(); if (!radioBusy) fetchRadio(); else toast('Finding the next songs…'); return; }
   if (how === 'auto' && repeat === 'off') { aud.pause(); toast('That was the last song in this playlist'); }
 }
 /* the song d steps away in play order (the shuffled order when shuffle is on); null at the end when repeat is off */
@@ -1188,7 +1195,7 @@ function nextFrom(d, auto) {
   const base = shuffle ? shuffleOrder() : list, n = base.length, i = base.indexOf(now);
   for (let k = 1; k <= n; k++) {
     const j = i + d * k;
-    if (auto && repeat === 'off' && (j >= n || j < 0)) return null;
+    if (auto && (repeat === 'off' || endless) && (j >= n || j < 0)) return null;
     const t = base[((j % n) + n) % n];
     if (t.local && t !== now) return t;
   }
@@ -1626,7 +1633,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-17.5';
+const PAGE_VERSION = '2026-12-17.6';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2365,6 +2372,7 @@ function openLiked(startId, shuffle, quiet) {
   if (!L.length) return;
   if (shuffle) L = L.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   sig = { virtual: true, file: '', title: 'Liked songs', tracks: L, source: '', sourceId: '' };
+  radioSession = null; radioFrom = ''; radioWait = false;
   tracks = L; list = L.slice(); upNext = [];
   document.body.classList.add('virtual');
   $('pltitle').textContent = 'Liked songs';
@@ -2738,6 +2746,10 @@ async function showPlayback() {
   const lbl = () => xv.textContent = xfadeS ? `Crossfade ${xfadeS} s` : 'Crossfade off';
   sl.oninput = () => { xfadeS = +sl.value; lbl(); try { localStorage.setItem('curator-xfade', xfadeS); } catch {} };
   lbl(); xf.append(xv, sl); box.appendChild(xf);
+  const wd = document.createElement('label'); wd.append('Endless play wanders further');
+  const wc = document.createElement('input'); wc.type = 'checkbox'; wc.checked = wander;
+  wc.onchange = () => { wander = wc.checked; try { localStorage.setItem('curator-wander', wander ? '1' : '0'); } catch {} };
+  wd.appendChild(wc); box.appendChild(wd);
   const h2 = document.createElement('h3'); h2.textContent = 'Last.fm scrobbling'; box.appendChild(h2);
   try { lf = await api('/api/lastfm'); } catch { return; }
   const p = document.createElement('div');
@@ -2797,6 +2809,86 @@ if ('mediaSession' in navigator) {
   try { aud.addEventListener('timeupdate', () => { if (isFinite(aud.duration) && aud.duration > 0 && Math.floor(aud.currentTime) % 5 === 0)
     navigator.mediaSession.setPositionState({ duration: aud.duration, position: Math.min(aud.currentTime, aud.duration), playbackRate: 1 }); }); } catch {}
 }
+
+
+/* ================= endless play: when the playlist runs out, it carries on ================= */
+var endless = true, wander = false, radioSession = null, radioBusy = false, radioWait = false, radioFrom = '';
+const sess = { finished: new Set(), skipped: new Set(), loved: new Set() };
+try { endless = localStorage.getItem('curator-endless') !== '0'; wander = localStorage.getItem('curator-wander') === '1'; } catch {}
+function setEndless(on, quiet) {
+  endless = on; try { localStorage.setItem('curator-endless', on ? '1' : '0'); } catch {}
+  $('bEndless').setAttribute('aria-pressed', on);
+  $('bEndless').title = on ? 'Endless play on: when the playlist ends, it carries on with songs like the ones you loved' : 'Endless play off';
+  if (!quiet) toast(on ? 'Endless play on' : 'Endless play off');
+  if (on) maybeRadio();
+}
+$('bEndless').onclick = () => setEndless(!endless);
+setEndless(endless, true);
+function songsAhead() {
+  const base = shuffle ? shuffleOrder() : list, i = base.indexOf(now);
+  return base.slice(i + 1).filter(t => t.local || t.radio).length + upNext.length;
+}
+function maybeRadio() {
+  if (!endless || repeat === 'one' || radioBusy || !now || !list.length) return;
+  if (songsAhead() <= 1) fetchRadio();
+}
+async function fetchRadio() {
+  radioBusy = true;
+  if (!radioSession) toast('Endless play: finding songs like the ones you loved');
+  try {
+    const r = await api('/api/radio', { from: radioFrom, session: radioSession, wander,
+      finished: [...sess.finished], skipped: [...sess.skipped], loved: [...sess.loved] });
+    radioSession = r.session;
+    const fresh = r.tracks.map(t => ({ ...t, file: r.session, radio: true }));
+    list.push(...fresh);
+    if (shuffled) shuffled.push(...fresh.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(x => x[1]));
+    renderShelf(); renderQueue(); $('aKeepRadio').hidden = false;
+    if (r.how === 'offline') toast('Offline: carrying on with songs already on this device');
+    pollRadio(fresh);
+    if (radioWait) resumeRadio();
+  } catch (e) { toast('Endless play: ' + e.message); setTimeout(() => { radioBusy = false; }, 60000); return; }
+  radioBusy = false;
+}
+function resumeRadio() {
+  const t = nextFrom(1, true);
+  if (t) { radioWait = false; howNext = 'auto'; play(t); }
+}
+function pollRadio(fresh) {
+  let tries = 0;
+  const tick = async () => {
+    const want = fresh.filter(t => !t.local);
+    if (!want.length || ++tries > 120) return;
+    try {
+      const got = await api('/api/local?ids=' + want.map(t => t.id).join(','));
+      let any = false;
+      want.forEach(t => { if (got[t.id]) { t.local = got[t.id]; any = true; } });
+      if (any) { renderShelf(); renderQueue(); if (radioWait) resumeRadio(); }
+    } catch {}
+    setTimeout(tick, 3000);
+  };
+  setTimeout(tick, 3000);
+}
+$('aKeepRadio').onclick = async () => {
+  closeMenus(); if (!radioSession) return;
+  try {
+    const r = await api('/api/radio-keep', { session: radioSession });
+    list.forEach(t => { if (t.file === radioSession) t.file = r.file; });
+    radioSession = null; $('aKeepRadio').hidden = true;
+    signals = await api('/api/signals'); renderPlaylists();
+    toast('Kept as ' + r.title);
+  } catch (e) { toast(e.message); }
+};
+/* what the radio learns from, this session */
+const _sendListen = sendListen;
+sendListen = function (event, extra) { if (event === 'complete' && LS.t) sess.finished.add(LS.t.id); return _sendListen(event, extra); };
+$('bSkip').addEventListener('click', () => { if (now) sess.skipped.add(now.id); }, true);
+const _applyFeel = applyFeel;
+applyFeel = async function (t, f) {
+  const r = await _applyFeel(t, f);
+  if (t.feel === 'love' || t.feel === 'up') sess.loved.add(t.id); else sess.loved.delete(t.id);
+  if (t.feel === 'down') sess.skipped.add(t.id);
+  return r;
+};
 
 </script>
 </body>

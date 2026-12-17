@@ -57,7 +57,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.17.4"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.17.5"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -112,7 +112,7 @@ def set_front(path, key, value):
 
 def parse(path, deleted=False):
     meta, _, body = split_note(path.read_text(encoding="utf-8"))
-    if meta.get("type") != ("deleted-signal" if deleted else "signal"):
+    if meta.get("type") not in (("deleted-signal",) if deleted else ("signal", "radio")):
         return None
     tracks, notes, section, source_notes = [], [], "", ""
     for line in body.splitlines():
@@ -146,7 +146,7 @@ def parse(path, deleted=False):
     except ValueError:
         number = 0
     return {
-        "file": path.name, "title": meta.get("title") or path.stem,
+        "file": rel_name(path), "title": meta.get("title") or path.stem,
         "signal": number, "from": parent.group(1) if parent else "", "created": str(meta.get("created", "")),
         "source": src, "sourceId": meta.get("source_id", ""),
         "carrier": meta.get("carrier", ""), "validated": meta.get("validated", ""),
@@ -545,7 +545,7 @@ def start_downloads(data):
     if not items:
         with job_lock:
             return dict(job, message=job["message"] or "Everything here is already in your library.")
-    if not find_ytdlp():
+    if not find_ytdlp() and not use_lib():
         return {"running": False, "need": "tools",
                 "message": "The downloader (yt-dlp) is missing from the Curator's bin folder."}
     with job_lock:
@@ -608,7 +608,7 @@ def listen(data):
         raise ValueError("Unknown event")
     path = signal_path(data.get("file"))
     num_or_none = lambda v: round(float(v), 1) if isinstance(v, (int, float)) and v >= 0 else None
-    row = {"ts": datetime.now().isoformat(timespec="seconds"), "event": event, "file": path.name,
+    row = {"ts": datetime.now().isoformat(timespec="seconds"), "event": event, "file": rel_name(path),
            "id": clean(data.get("id"), 80), "label": clean(data.get("label"), 200),
            "at": num_or_none(data.get("at")), "from": num_or_none(data.get("from")),
            "dur": num_or_none(data.get("dur")), "listened": num_or_none(data.get("listened")),
@@ -625,7 +625,7 @@ def listen(data):
             except Exception:
                 pass
         if event == "play":          # the note's own play count, so it shows in Obsidian too
-            plays = sum(1 for r in read_listens() if r.get("file") == path.name and r.get("event") == "play")
+            plays = sum(1 for r in read_listens() if r.get("file") == rel_name(path) and r.get("event") == "play")
             try:
                 set_front(path, "plays", plays)
                 set_front(path, "last_played", date.today().isoformat())
@@ -828,9 +828,18 @@ def fmt(v):
     return "" if v is None else f"{v:.2f}"
 
 
+RADIO = "Radio"                       # endless-play sessions, kept apart until you keep one as a signal
+
+
+def rel_name(path):
+    """How the page and the listening log name a playlist note: radio sessions keep their folder."""
+    return f"{RADIO}/{path.name}" if path.parent.name == RADIO and path.parent.parent == SIGNALS else path.name
+
+
 def signal_path(name):
-    name = Path(str(name or "")).name
-    path = SIGNALS / name
+    raw = str(name or "").replace("\\", "/")
+    name = Path(raw).name
+    path = SIGNALS / RADIO / name if raw.startswith(RADIO + "/") else SIGNALS / name
     if not name.endswith(".md") or not path.is_file():
         raise ValueError("Unknown signal")
     return path
@@ -914,7 +923,7 @@ def add_track(data):
     path.write_text("\n".join(out), encoding="utf-8")
     sig = parse(path)
     if old:  # mark the replaced track removed, keeping everything else as it was
-        sig = save({"file": path.name, "tracks": [dict(t, removed=t["removed"] or t["id"] == old) for t in sig["tracks"]],
+        sig = save({"file": rel_name(path), "tracks": [dict(t, removed=t["removed"] or t["id"] == old) for t in sig["tracks"]],
                     "sourceNotes": sig["sourceNotes"]})
     dl = start_downloads({"signal": sig["title"], "tracks": [{"id": vid, "label": label}], "force": True})
     return {"signal": sig, "id": vid, "label": label, "download": dl}
@@ -1168,7 +1177,7 @@ def set_feel(data):
     if not any(t["id"] == vid for t in s["tracks"]):
         raise ValueError("That song isn't in this playlist.")
     rows = [t for t in s["tracks"] if not t["removed"]] + [t for t in s["tracks"] if t["removed"]]
-    return save({"file": path.name, "sourceNotes": s.get("sourceNotes", ""),
+    return save({"file": rel_name(path), "sourceNotes": s.get("sourceNotes", ""),
                  "tracks": [{"id": t["id"], "you": t["you"], "removed": t["removed"],
                              "feel": feel if t["id"] == vid else t["feel"]} for t in rows]})
 
@@ -1374,6 +1383,257 @@ def lastfm_action(data):
     return LASTFM.status()
 _kb = []
 
+# ---------------- endless play: when a playlist runs out, it carries on with songs grown from what you loved
+RADIO_BATCH = 4
+radio_lock = threading.Lock()
+
+
+_online = {"at": 0, "ok": True}
+
+
+def internet():
+    """Is the music catalogue reachable? Checked at most once a minute, in about four seconds at worst."""
+    if time.time() - _online["at"] < 60:
+        return _online["ok"]
+    try:
+        with urllib.request.urlopen(urllib.request.Request("https://api.deezer.com/genre", headers={"User-Agent": UA}), timeout=4):
+            ok = True
+    except urllib.error.HTTPError:
+        ok = True                                  # it answered, even if not with what we asked
+    except Exception:
+        ok = False
+    _online.update(at=time.time(), ok=ok)
+    return ok
+
+
+def radio_signals():
+    folder = SIGNALS / RADIO
+    return [x for p in sorted(folder.glob("*.md")) if (x := parse(p))] if folder.is_dir() else []
+
+
+def radio_note(parent):
+    """A new radio session: a note in Signals/Radio, so hearts, skips and plays on its songs count like any other."""
+    folder = SIGNALS / RADIO
+    folder.mkdir(parents=True, exist_ok=True)
+    base = f"Radio from {NUMBER_RE.sub('', parent['title'])}" if parent else "Radio from your liked songs"
+    stamp = datetime.now().strftime("%Y-%m-%d %H.%M")
+    title = f"{base} ({stamp})"
+    path = folder / file_name(title)
+    src = parent["source"] if parent else ""
+    src_id = parent.get("sourceId", "") if parent else ""
+    from_line = f'from: "[[{Path(parent["file"]).stem}]]"\n' if parent else ""
+    path.write_text(f'''---
+type: radio
+title: {title}
+created: {date.today().isoformat()}
+source: "{src}"
+source_id: {src_id}
+{from_line}grown_by: endless play
+tags:
+  - music
+  - radio
+---
+
+# {title}
+
+Endless play, carrying on from {parent['title'] if parent else 'your liked songs'}. Keep it as a signal to give it a number.
+
+**Source:** [{src or "—"}](https://www.youtube.com/watch?v={src_id})
+
+**Your notes on the source:**
+
+## Signal
+
+{TABLE_HEAD[0]}
+{TABLE_HEAD[1]}
+''', encoding="utf-8")
+    return path
+
+
+def add_rows(path, rows):
+    """Append songs to a note's table (the table is the note's last section in a radio note)."""
+    text = path.read_text(encoding="utf-8").rstrip("\n")
+    n = sum(1 for line in text.split("\n") if line.startswith("| ") and "youtube.com/watch" in line)
+    lines = [f"| {n + i} | [{r['label']}](https://www.youtube.com/watch?v={r['id']}) | {r['score']:.2f} |  |  | "
+             f"{r['why'].replace('|', '/')} |" for i, r in enumerate(rows, 1)]
+    path.write_text(text + "\n" + "\n".join(lines) + "\n", encoding="utf-8")
+
+
+def radio(data):
+    """The next few songs for endless play.
+
+    The seed, strongest first: songs you hearted or gave a thumbs up (in this playlist and this radio session),
+    the playlist's original song as an anchor whose pull weakens a little with every batch (faster with
+    Wander), and songs you played to the end. Songs you skipped or turned down steer away. The engine with
+    threads grows candidates from the top seeds; anything you already have is left out. Without internet,
+    it picks from songs already downloaded that fit your threads."""
+    with radio_lock:
+        parent = parse(signal_path(data["from"])) if data.get("from") else None
+        sess_path = signal_path(data["session"]) if data.get("session") else radio_note(parent)
+        sess = parse(sess_path)
+        batch = len(sess["tracks"]) // RADIO_BATCH
+        wander = bool(data.get("wander"))
+        anchor = max(.15, 1 - (.25 if wander else .1) * batch)
+        finished = {str(x) for x in data.get("finished") or []}
+        skipped = {str(x) for x in data.get("skipped") or []}
+        loved = {str(x) for x in data.get("loved") or []}
+
+        # the evidence, from the playlist, the session so far and what the page saw you do
+        weight, label_of = {}, {}
+        for s in [parent, sess]:
+            for t in (s or {}).get("tracks", []):
+                label_of[t["id"]] = t["label"]
+                w = {"love": 3, "up": 2, "down": -3}.get(t["feel"], 0) + (2 if t["id"] in loved else 0)
+                w += 1 if t["id"] in finished else 0
+                w -= 2 if t["id"] in skipped else 0
+                if w:
+                    weight[t["id"]] = weight.get(t["id"], 0) + w
+        for lid in loved - set(label_of):                     # hearts from other playlists, this session
+            for s in all_signals():
+                for t in s["tracks"]:
+                    if t["id"] == lid:
+                        label_of[lid] = t["label"]; weight[lid] = weight.get(lid, 0) + 2
+        evidence = [{"artist": label_of[i].split(" — ")[0], "label": label_of[i], "weight": w,
+                     "why": "which you loved" if w >= 3 else "which you liked" if w >= 2 else "which you played through"}
+                    for i, w in weight.items() if " — " in label_of.get(i, "")]
+        if parent and " — " in parent["source"]:
+            evidence.append({"artist": parent["source"].split(" — ")[0], "label": parent["source"],
+                             "weight": 3 * anchor, "why": "the song this signal grew from"})
+        avoid = {label_of[i].split(" — ")[0].lower() for i, w in weight.items() if w < 0 and i in label_of}
+
+        have = {t["label"] for s in all_signals() + deleted_signals() + radio_signals() for t in s["tracks"]}
+        have |= {s["source"] for s in all_signals() + radio_signals()}
+        seeds = sorted([e for e in evidence if e["weight"] > 0], key=lambda e: -e["weight"])[:3]
+        picks, how = [], "online"
+        if internet():
+            try:
+                picks = _radio_online(seeds, evidence, have, avoid, anchor, wander)
+            except Exception as e:
+                print(f"[radio] going offline: {e}", flush=True)
+        if not picks:
+            how = "offline"
+            skip_ids = {t["id"] for x in [parent, sess] for t in (x or {}).get("tracks", [])} | {(parent or {}).get("sourceId")}
+            picks = _radio_offline(evidence, skip_ids, avoid)
+        if not picks:
+            raise ValueError("Couldn't find more songs right now.")
+        add_rows(sess_path, picks)
+        new_ids = [p["id"] for p in picks]
+        if how == "online":
+            start_downloads({"signal": RADIO, "tracks": [{"id": p["id"], "label": p["label"]} for p in picks]})
+        out = parse(sess_path)
+        local = local_files()
+        return {"session": rel_name(sess_path), "title": out["title"], "how": how, "anchor": round(anchor, 2),
+                "tracks": [dict(t, local=local.get(t["id"], "")) for t in out["tracks"] if t["id"] in new_ids]}
+
+
+def _radio_online(seeds, evidence, have, avoid, anchor, wander):
+    mb = curator_sources.Ensemble(curator_threads.MusicBrainz(DATA / "cache" / "musicbrainz", kb=knowledge()),
+                                  knowledge(), DATA / "cache" / "sources", lastfm_key=settings().get("lastfm_key", ""),
+                                  discogs_token=settings().get("discogs_token", ""))
+    ths = curator_threads.learn(evidence, mb, most=3)
+    eng = curator_engine.Engine(curator_engine.Deezer(DATA / "cache" / "deezer"))
+    eng.related = getattr(mb, "similar", None)
+    hood, seen = None, set()
+    for sd in seeds:
+        a, _, t = sd["label"].partition(" — ")
+        try:
+            h = eng.neighbourhood(a, t)
+        except ValueError:
+            continue
+        if hood is None:
+            hood = h
+            seen = {curator_engine.norm(c["artist"] + " " + c["title"]) for c in h["cands"]}
+        else:
+            for c in h["cands"]:
+                k = curator_engine.norm(c["artist"] + " " + c["title"])
+                if k not in seen:
+                    seen.add(k); hood["cands"].append(c)
+    if not hood:
+        return []
+    curator_threads.apply(hood, ths, mb)
+    have_n = {curator_engine.norm(x) for x in have}
+    # close: near the seeds and on a thread; wander: further out, still on a thread
+    lo, hi = (-.7, .35) if wander else (-.1, .9)
+    pool = []
+    for c in hood["cands"]:
+        label = f"{c['artist']} — {c['title']}"
+        if curator_engine.norm(label) in have_n or c["artist"].lower() in avoid or c.get("drop"):
+            continue
+        fit = c.get("tscore", 0) * 2 + (1 if lo <= c["close"] <= hi else 0) - (.6 if c["ring"] == 0 and anchor < .5 else 0)
+        pool.append((fit, c))
+    pool.sort(key=lambda x: -x[0])
+    out, artists = [], set()
+    for fit, c in pool:
+        if len(out) >= RADIO_BATCH or c["artist"].lower() in artists:
+            continue
+        try:
+            vid, label = resolve_track(f"{c['artist']} — {c['title']}")
+        except ValueError:
+            continue
+        artists.add(c["artist"].lower())
+        why = curator_threads.why(c, hood["A"]["name"], hood["era0"], lambda y: f"{y // 10 * 10}s") or \
+            f"Grown from {hood['A']['name']}."
+        out.append({"id": vid, "label": f"{c['artist']} — {c['title']}", "score": c["close"], "why": why})
+    return out
+
+
+def _radio_offline(evidence, skip_ids, avoid):
+    """No internet: songs already downloaded, on your threads by what the knowledge base knows, not played lately."""
+    local = local_files()
+    recent_ids = {r.get("id") for r in read_listens()[-300:]}
+    kb = knowledge()
+    want = {}
+    for e in evidence:
+        if e["weight"] <= 0:
+            continue
+        rec = kb.get("mix-artist:" + curator_threads.norm(e["artist"]), fresh=False)
+        for t, v in (rec or {}).get("tags", {}).items():
+            want[t] = want.get(t, 0) + v * e["weight"]
+    pool = []
+    for s in all_signals():
+        for t in s["tracks"]:
+            if t["id"] not in local or t["id"] in recent_ids or t["id"] in skip_ids or t["removed"] or t["feel"] == "down":
+                continue
+            artist = t["label"].split(" — ")[0]
+            if artist.lower() in avoid:
+                continue
+            rec = kb.get("mix-artist:" + curator_threads.norm(artist), fresh=False)
+            fit = sum(want.get(tag, 0) * v for tag, v in (rec or {}).get("tags", {}).items())
+            fit += 2 if t["feel"] in ("love", "up") else 0
+            pool.append((fit, t, s))
+    pool.sort(key=lambda x: -x[0])
+    out, artists = [], set()
+    for fit, t, s in pool:
+        a = t["label"].split(" — ")[0].lower()
+        if a in artists or len(out) >= RADIO_BATCH:
+            continue
+        artists.add(a)
+        out.append({"id": t["id"], "label": t["label"], "score": 0.0, "why": f"Offline: from {s['title']}, already on this device."})
+    return out
+
+
+def keep_radio(data):
+    """Keep a radio session as a numbered signal of its own."""
+    path = signal_path(data.get("session"))
+    s = parse(path)
+    n = next_number()
+    title = numbered(re.sub(r"\s*\(.*?\)\s*$", "", s["title"]).replace("Radio from ", "") + " radio", n)
+    text = path.read_text(encoding="utf-8")
+    text = re.sub(r"^type:\s*radio\s*$", f"type: signal\nsignal: {n}", text, count=1, flags=re.M)
+    text = re.sub(r"^title:.*$", f"title: {title}", text, count=1, flags=re.M)
+    text = re.sub(r"^# .*$", f"# {title}", text, count=1, flags=re.M)
+    dest = SIGNALS / file_name(title)
+    dest.write_text(text, encoding="utf-8")
+    path.unlink()
+    return {"file": dest.name, "title": title}
+
+
+def local_of(data):
+    ids = [i for i in str(data.get("ids") or "").split(",") if i]
+    local = local_files()
+    return {i: local.get(i, "") for i in ids}
+
+
 
 def knowledge():
     if not _kb:
@@ -1522,7 +1782,7 @@ def _generate(data):
             mb = curator_sources.Ensemble(curator_threads.MusicBrainz(DATA / "cache" / "musicbrainz", kb=knowledge()),
                                           knowledge(), DATA / "cache" / "sources", lastfm_key=settings().get("lastfm_key", ""),
                                           discogs_token=settings().get("discogs_token", ""))
-            ths = curator_threads.learn(thread_evidence(sigs + deleted_signals()), mb, progress=progress)
+            ths = curator_threads.learn(thread_evidence(sigs + deleted_signals() + radio_signals()), mb, progress=progress)
             res = eng.grow_threads(artist, title, ths, mb, taste=taste, exclude=exclude)
             if mb.failed:
                 res["took"].append(f"MusicBrainz couldn't be reached for {len(mb.failed)} lookups "
@@ -1760,6 +2020,9 @@ class Handler(SimpleHTTPRequestHandler):
         elif self.path.startswith("/api/summary"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             self.send_json(curator_extras.summary(read_listens(), q.get("period", ["month"])[0]))
+        elif self.path.startswith("/api/local"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            self.send_json(local_of({"ids": q.get("ids", [""])[0]}))
         elif self.path.startswith("/api/gains"):
             self.send_json(GAINS.all())
         elif self.path.startswith("/api/lastfm"):
@@ -1836,7 +2099,8 @@ class Handler(SimpleHTTPRequestHandler):
         routes = {"/api/save": save, "/api/add": add_track, "/api/saveas": save_as, "/api/rename": rename, "/api/delete": delete_signal, "/api/feel": set_feel,
                   "/api/gain": lambda d: GAINS.set(d.get("id"), d.get("gain", 1)),
                   "/api/share": lambda d: {"code": curator_extras.share_code(parse(signal_path(d.get("file"))))},
-                  "/api/import": import_shared, "/api/lastfm": lastfm_action, "/api/renumber": renumber,
+                  "/api/import": import_shared, "/api/lastfm": lastfm_action,
+                  "/api/radio": radio, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
                   "/api/relink": relink, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
                   "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action}
