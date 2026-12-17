@@ -1,0 +1,1849 @@
+"""Curator: a small local server for Music/Signals in the Obsidian vault.
+
+Serves the signal screen, reads signal notes from the vault (Music/Signals) and saves your
+reshaped wave back into the note. Listens on this computer only (127.0.0.1).
+Run "Start curator.bat" or:  python server.py
+"""
+import json
+import shutil
+import subprocess
+import mimetypes
+import os
+import re
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+from datetime import date, datetime
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+PORT = 8778
+HERE = Path(__file__).resolve().parent      # the Curator folder
+# Signal notes live in the Obsidian vault so Obsidian can see them; without a vault, in the curator's own folder.
+_VAULT = Path.home() / "Documents" / "Obsidian Vault"
+SIGNALS = _VAULT / "Music" / "Signals" if _VAULT.is_dir() else HERE / "playlists"
+# Your OmniGet downloads: files named "... [YouTubeID].m4a" play locally.
+OMNIGET = Path.home() / "Music" / "OmniGet"
+LOCAL_RE = re.compile(r"\[([\w-]{11})\]\.(m4a|mp3|opus|ogg|webm|flac|wav|aac|mp4)$", re.I)
+AUDIO_TYPES = {".m4a": "audio/mp4", ".aac": "audio/aac", ".mp3": "audio/mpeg", ".opus": "audio/ogg",
+               ".ogg": "audio/ogg", ".webm": "audio/webm", ".flac": "audio/flac", ".wav": "audio/wav", ".mp4": "audio/mp4"}
+OMNIGET_DATA = Path(os.environ.get("APPDATA", str(Path.home() / "AppData" / "Roaming"))) / "wtf.tonho.omniget"
+OMNIGET_MAP = HERE / "omniget-map.json"        # YouTube ID -> file, for names without [ID]
+SETTINGS = HERE / "settings.json"              # the curator's own settings (library folder, last yt-dlp update)
+LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)]+)\)")
+ID_RE = re.compile(r"(?:v=|youtu\.be/)([\w-]{11})")
+SEARCH_RE = re.compile(r"youtube\.com/results\?search_query=")
+
+
+def row_id(cell):
+    """The YouTube id of a table row, or 'q:<slug>' for a song listed by name that still needs finding."""
+    link = LINK_RE.search(cell)
+    if not link:
+        return None, None
+    m = ID_RE.search(link.group(2))
+    if m:
+        return m.group(1), link.group(1)
+    if SEARCH_RE.search(link.group(2)):
+        return "q:" + re.sub(r"[^a-z0-9]+", "-", link.group(1).lower()).strip("-")[:60], link.group(1)
+    return None, None
+WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
+SOURCE_NOTES = "**Your notes on the source:**"
+VERSION = "2026.12.17.1"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
+FEELS = ("love", "up", "down")
+
+
+def split_note(text):
+    meta, body, head = {}, text, ""
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end != -1:
+            head = text[: end + 4]
+            for line in text[3:end].splitlines():
+                m = re.match(r"^([A-Za-z_][\w-]*):\s*(.*)$", line)
+                if m:
+                    meta[m.group(1)] = m.group(2).strip().strip('"')
+            body = text[end + 4:]
+    return meta, head, body
+
+
+def cells_of(line):
+    parts = line.replace("\\|", "\x00").strip().strip("|").split("|")
+    return [p.strip().replace("\x00", "|") for p in parts]
+
+
+def plain(md):
+    md = WIKI_RE.sub(lambda m: m.group(2) or m.group(1), md)
+    return re.sub(r"(?<!\w)[*_]+|[*_]+(?!\w)", "", LINK_RE.sub(lambda m: m.group(1), md)).strip()
+
+
+def num(s):
+    try:
+        return round(max(-1.0, min(1.0, float(s.replace("−", "-")))), 2)
+    except ValueError:
+        return None
+
+
+def playlist_url(source_id, tracks):
+    """A YouTube playlist of the whole signal (the same watch_videos link the playlist tool made)."""
+    ids = ([source_id] if re.fullmatch(r"[\w-]{11}", source_id or "") else []) + \
+          [t["id"] for t in tracks if not t["removed"] and not t["id"].startswith("q:")]
+    return "https://www.youtube.com/watch_videos?video_ids=" + ",".join(ids[:50]) if ids else ""
+
+
+def set_front(path, key, value):
+    text = path.read_text(encoding="utf-8")
+    meta, head, body = split_note(text)
+    if not head:
+        return
+    line = f"{key}: {value}" if isinstance(value, (int, float)) else f'{key}: "{value}"'
+    head = re.sub(rf"^{key}:.*$", line, head, flags=re.M) if re.search(rf"^{key}:", head, re.M) else head.replace("\n---", f"\n{line}\n---", 1)
+    path.write_text(head + body, encoding="utf-8")
+
+
+def parse(path, deleted=False):
+    meta, _, body = split_note(path.read_text(encoding="utf-8"))
+    if meta.get("type") != ("deleted-signal" if deleted else "signal"):
+        return None
+    tracks, notes, section, source_notes = [], [], "", ""
+    for line in body.splitlines():
+        if line.startswith("## "):
+            section = line[3:].strip().lower()
+            continue
+        if line.startswith(SOURCE_NOTES):
+            source_notes = line[len(SOURCE_NOTES):].strip()
+        if section == "signal" and line.lstrip().startswith("|"):
+            c = cells_of(line)
+            vid, label = row_id(c[1]) if len(c) > 4 else (None, None)
+            if not vid:
+                continue
+            artist, _, title = label.partition(" — ")
+            you = c[3].strip().lower()
+            feel = c[4].strip().lower() if len(c) > 5 else ""
+            tracks.append({
+                "id": vid, "label": label, "pending": vid.startswith("q:"),
+                "artist": artist if title else "", "title": title or label,
+                "curator": num(c[2]),
+                "you": None if you in ("", "removed") else num(you),
+                "removed": you == "removed", "why": plain(c[-1]),
+                "feel": feel if feel in FEELS else "",
+            })
+        if section == "your notes" and line.startswith("- ") and len(line) > 2:
+            notes.append(line[2:])
+    src = meta.get("source", "")
+    parent = WIKI_RE.search(str(meta.get("from", "")))
+    try:
+        number = int(str(meta.get("signal", "")).strip() or 0)
+    except ValueError:
+        number = 0
+    return {
+        "file": path.name, "title": meta.get("title") or path.stem,
+        "signal": number, "from": parent.group(1) if parent else "", "created": str(meta.get("created", "")),
+        "source": src, "sourceId": meta.get("source_id", ""),
+        "carrier": meta.get("carrier", ""), "validated": meta.get("validated", ""),
+        "sourceNotes": source_notes, "tracks": tracks, "notes": notes,
+        "playlistUrl": playlist_url(meta.get("source_id", ""), tracks),
+    }
+
+
+ART_CACHE = HERE / "art-cache.json"
+
+
+def album_art(artist, title):
+    """Album artwork from the iTunes Search API (no key needed), cached on disk."""
+    key = f"{artist} — {title}".lower()
+    try:
+        cache = json.loads(ART_CACHE.read_text(encoding="utf-8"))
+    except Exception:
+        cache = {}
+    if key in cache:
+        return cache[key]
+    url = ""
+    try:
+        q = urllib.parse.urlencode({"term": f"{artist} {title}", "entity": "song", "limit": 1})
+        with urllib.request.urlopen(f"https://itunes.apple.com/search?{q}", timeout=6) as r:
+            hits = json.loads(r.read().decode("utf-8")).get("results", [])
+        if hits and hits[0].get("artworkUrl100"):
+            url = hits[0]["artworkUrl100"].replace("100x100bb", "400x400bb")
+    except Exception:
+        return ""  # offline or rate-limited: don't cache, try again next time
+    cache[key] = url
+    try:
+        ART_CACHE.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+    except Exception:
+        pass
+    return url
+
+
+def read_json(path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+ROOTS = {"library": None, "omniget": OMNIGET}   # served at /library/… and /omniget/…; the library's folder can be changed
+
+
+def root_of(kind):
+    return library() if kind == "library" else ROOTS.get(kind)
+
+
+def local_files():
+    """YouTube ID -> where its audio is served. The Curator Library wins over the old OmniGet folder."""
+    found = {}
+    for vid, rel in read_json(OMNIGET_MAP, {}).items():
+        if (OMNIGET / rel).is_file():
+            found[vid] = "/omniget/" + urllib.parse.quote(rel)
+    for kind in ("omniget", "library"):
+        root = root_of(kind)
+        if root and root.is_dir():
+            for p in root.rglob("*"):
+                m = LOCAL_RE.search(p.name)
+                if m and p.is_file():
+                    found[m.group(1)] = f"/{kind}/" + urllib.parse.quote(p.relative_to(root).as_posix())
+    return found
+
+
+def local_path(url):
+    kind, _, rel = url.lstrip("/").partition("/")
+    root = root_of(kind)
+    return root / urllib.parse.unquote(rel) if root else None
+
+
+# ---- Lyrics ---------------------------------------------------------------------
+# Timed lyrics from LRCLIB (lrclib.net, free, no account). Each track's lyrics are saved as a
+# standard .lrc file beside its audio in Music/OmniGet, and in Curator/lyrics as a cache.
+LYRICS = HERE / "lyrics"
+LRC_LINE = re.compile(r"^\[(\d+):(\d+(?:\.\d+)?)\](.*)$")
+from net import UA  # noqa: E402  (one name, with a contact, for every site)
+lyrics_lock = threading.Lock()
+last_lrclib = [0.0]
+
+
+def tidy_title(title):
+    """Strip video-title noise so the lyrics search finds the song."""
+    t = re.sub(r"\s*[\(\[][^)\]]*(official|video|audio|lyric|remaster|hd|hq|live|version|mono|stereo)[^)\]]*[\)\]]", "", title, flags=re.I)
+    return re.sub(r"\s+-\s+(remaster|\d{4} remaster|single version|mono).*$", "", t, flags=re.I).strip()
+
+
+def lrclib(path, **q):
+    with lyrics_lock:  # LRCLIB asks for requests one at a time, a moment apart
+        wait = .35 - (time.time() - last_lrclib[0])
+        if wait > 0:
+            time.sleep(wait)
+        req = urllib.request.Request("https://lrclib.net" + path + "?" + urllib.parse.urlencode({k: v for k, v in q.items() if v}),
+                                     headers={"User-Agent": UA})
+        try:
+            with urllib.request.urlopen(req, timeout=8) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            raise
+        finally:
+            last_lrclib[0] = time.time()
+
+
+def parse_lrc(text):
+    lines = []
+    for raw in (text or "").splitlines():
+        stamps, rest = [], raw.strip()
+        while (m := LRC_LINE.match(rest)):
+            stamps.append(int(m.group(1)) * 60 + float(m.group(2))); rest = m.group(3)
+            rest2 = rest.strip()
+            if not rest2.startswith("["):
+                break
+            rest = rest2
+        for t in stamps:
+            lines.append({"t": round(t, 2), "text": rest.strip()})
+    return sorted(lines, key=lambda l: l["t"])
+
+
+def lyrics(artist, title, vid="", duration=0):
+    """Timed lyrics for a track: {"lines": [{t, text}], "plain": bool, "instrumental": bool, "found": bool}."""
+    key = re.sub(r"[^\w-]", "", vid) or re.sub(r"[^a-z0-9]+", "-", f"{artist} {title}".lower())[:80]
+    LYRICS.mkdir(exist_ok=True)
+    cache = LYRICS / f"{key}.json"
+    if cache.is_file():
+        data = read_json(cache, {})
+        if data.get("found") or time.time() - data.get("checked", 0) < 7 * 86400:
+            return data
+    title2, data = tidy_title(title), None
+    try:
+        hit = lrclib("/api/get", artist_name=artist, track_name=title2, duration=int(duration) if duration else None)
+        if not hit or not (hit.get("syncedLyrics") or hit.get("instrumental")):
+            found = lrclib("/api/search", track_name=title2, artist_name=artist) or []
+            if not found and artist:
+                found = lrclib("/api/search", q=f"{artist} {title2}") or []
+            synced = [h for h in found if h.get("syncedLyrics")]
+            if duration:
+                synced.sort(key=lambda h: abs((h.get("duration") or 0) - duration))
+            hit = synced[0] if synced else (found[0] if found else hit)
+    except Exception:
+        return {"lines": [], "found": False, "error": "offline"}   # don't cache: try again next time
+    if hit and hit.get("syncedLyrics"):
+        data = {"lines": parse_lrc(hit["syncedLyrics"]), "plain": False, "instrumental": False, "found": True,
+                "matched": f"{hit.get('artistName')} — {hit.get('trackName')}", "lrc": hit["syncedLyrics"]}
+    elif hit and hit.get("instrumental"):
+        data = {"lines": [], "instrumental": True, "found": True}
+    else:
+        data = {"lines": [], "found": False, "checked": time.time(), "plainOnly": bool(hit and hit.get("plainLyrics"))}
+    cache.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    if data.get("lrc") and vid:  # save a .lrc beside the audio, so the lyrics travel with the track
+        audio = local_path(local_files().get(vid, "/none/"))
+        if audio:
+            try:
+                audio.with_suffix(".lrc").write_text(data["lrc"], encoding="utf-8")
+            except OSError:
+                pass
+    return {k: v for k, v in data.items() if k != "lrc"}
+
+
+# ---- The downloader: yt-dlp + ffmpeg, run by the curator itself ----------------
+# The tools live in Curator/bin (copied there once from OmniGet's own folder, if it's installed).
+# Songs go to Music/Curator Library/<playlist>/"Artist — Title [YouTube ID].m4a". Older music in
+# Music/OmniGet still plays: the library is read from both.
+BIN = HERE / "bin"
+OMNIGET_BIN = OMNIGET_DATA / "bin"
+TOOLS = ("yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe", "deno.exe")
+FAILURES = HERE / "download-failures.json"     # YouTube ID -> why it couldn't be downloaded
+WORKERS = 2                                     # songs downloaded at once
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+job = {"running": False, "total": 0, "done": 0, "current": "", "pct": 0, "failed": [], "message": "", "log": "", "need": "", "labels": {}}
+job_lock = threading.Lock()
+queue_ids, active = set(), {}                  # waiting or downloading; ID -> percent for the ones downloading
+dl_queue = []
+PLAYING = [0.0]          # when a song last streamed or the player said it was playing
+dl_wake = threading.Condition(job_lock)
+
+
+def settings():
+    return read_json(SETTINGS, {})
+
+
+def save_settings(**kw):
+    s = settings()
+    s.update(kw)
+    SETTINGS.write_text(json.dumps(s, indent=1), encoding="utf-8")
+
+
+def library():
+    custom = settings().get("library")
+    return Path(custom) if custom else Path.home() / "Music" / "Curator Library"
+
+
+def tool(name):
+    """Curator/bin first; then OmniGet's folder; then anything on PATH."""
+    for d in (BIN, OMNIGET_BIN):
+        if (d / name).is_file():
+            return str(d / name)
+    return shutil.which(name.replace(".exe", "")) or ""
+
+
+def ensure_tools():
+    """Copy the tools into Curator/bin once, so the curator no longer needs OmniGet installed."""
+    BIN.mkdir(exist_ok=True)
+    for name in TOOLS:
+        if not (BIN / name).is_file() and (OMNIGET_BIN / name).is_file():
+            try:
+                shutil.copy2(OMNIGET_BIN / name, BIN / name)
+            except OSError as e:
+                print(f"Couldn't copy {name}: {e}")
+
+
+def find_ytdlp():
+    return tool("yt-dlp.exe")
+
+
+def find_ffmpeg():
+    return tool("ffmpeg.exe")
+
+
+def ytdlp_base():
+    """yt-dlp with the curator's ffmpeg, and Deno for YouTube's JavaScript challenges."""
+    cmd = [find_ytdlp(), "--no-colors", "--no-playlist"]
+    ff = find_ffmpeg()
+    if ff:
+        cmd += ["--ffmpeg-location", str(Path(ff).parent)]
+    deno = tool("deno.exe")
+    if deno:
+        cmd += ["--js-runtimes", f"deno:{deno}"]
+    return cmd
+
+
+def tools_status():
+    def version(exe, *args):
+        if not exe:
+            return ""
+        try:
+            r = subprocess.run([exe, *args], capture_output=True, text=True, timeout=20, creationflags=NO_WINDOW)
+            return (r.stdout or r.stderr).strip().splitlines()[0][:80]
+        except Exception:
+            return ""
+    yt, ff, de = find_ytdlp(), find_ffmpeg(), tool("deno.exe")
+    return {"ytdlp": version(yt, "--version"), "ffmpeg": version(ff, "-version").replace("ffmpeg version ", "").split(" ")[0],
+            "deno": version(de, "--version").replace("deno ", "").split(" ")[0],
+            "own": all((BIN / n).is_file() for n in TOOLS), "library": str(library()),
+            "updated": settings().get("ytdlp_updated", ""), "workers": WORKERS}
+
+
+def update_ytdlp(force=False):
+    """YouTube changes often; yt-dlp keeps up. Update it about once a week (or when asked)."""
+    last = settings().get("ytdlp_updated", "")
+    if not force and last and (datetime.now() - datetime.fromisoformat(last)).days < 7:
+        return {"updated": False, "message": "yt-dlp was updated recently."}
+    exe = BIN / "yt-dlp.exe"
+    if not exe.is_file():
+        return {"updated": False, "message": "yt-dlp isn't in the curator's own folder yet."}
+    try:
+        r = subprocess.run([str(exe), "-U"], capture_output=True, text=True, timeout=180, creationflags=NO_WINDOW)
+        out = (r.stdout + r.stderr).strip().splitlines()
+        save_settings(ytdlp_updated=datetime.now().isoformat(timespec="seconds"))
+        return {"updated": r.returncode == 0, "message": out[-1] if out else "Done."}
+    except Exception as e:
+        return {"updated": False, "message": f"Couldn't update yt-dlp: {e}"}
+
+
+def failures():
+    return read_json(FAILURES, {})
+
+
+def set_failure(vid, why):
+    f = failures()
+    if why:
+        f[vid] = why
+    else:
+        f.pop(vid, None)
+    FAILURES.write_text(json.dumps(f, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def safe_name(name):
+    name = re.sub(r"[^\w .\-]", "", str(name or ""), flags=re.UNICODE).strip(" .")
+    return name[:80] or "Signals"
+
+
+def safe_file(label):
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "", str(label or "")).strip(" .")
+    return name[:120] or "Track"
+
+
+PROGRESS_RE = re.compile(r"^CURATOR\s+(\S+)%")
+
+
+def download_one(vid, label, folder):
+    """One song: best audio, kept as .m4a (or converted to it), named after the track."""
+    dest = library() / folder
+    dest.mkdir(parents=True, exist_ok=True)
+    out = str(dest / f"{safe_file(label)} [%(id)s].%(ext)s")
+    cmd = ytdlp_base() + ["--newline", "--no-part", "--no-mtime", "-f", "bestaudio[ext=m4a]/bestaudio/best",
+                          "-x", "--audio-format", "m4a", "--audio-quality", "0", "--embed-metadata",
+                          "--progress-template", "download:CURATOR %(progress._percent_str)s",
+                          "-o", out, f"https://www.youtube.com/watch?v={vid}"]
+    errors = []
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                             errors="replace", creationflags=NO_WINDOW,
+                             env=dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1"))
+        start = time.time()
+        for line in p.stdout:
+            line = line.strip()
+            m = PROGRESS_RE.match(line)
+            if m:
+                try:
+                    pct = float(m.group(1))
+                except ValueError:
+                    continue
+                with job_lock:
+                    active[vid] = pct
+                    job["pct"] = round(pct)
+            elif line.startswith("ERROR"):
+                errors.append(re.sub(r"^ERROR:\s*(\[[^\]]+\]\s*[\w-]{11}:\s*)?", "", line))
+            if time.time() - start > 900:
+                p.kill(); errors.append("Took longer than 15 minutes.")
+                break
+        p.wait(timeout=60)
+        ok = p.returncode == 0 and vid in local_files()
+    except Exception as e:
+        ok, errors = False, errors + [str(e)]
+    return ok, (errors[-1] if errors else "" if ok else "yt-dlp stopped without saying why.")
+
+
+def worker():
+    while True:
+        with job_lock:
+            while not dl_queue:
+                dl_wake.wait()
+            vid, label, folder = dl_queue.pop(0)
+            active[vid] = 0
+            job["current"] = label
+        ok, why = download_one(vid, label, folder)
+        set_failure(vid, "" if ok else why)
+        with job_lock:
+            active.pop(vid, None); queue_ids.discard(vid)
+            if ok:
+                job["done"] += 1; job["last"] = label
+            else:
+                job["failed"].append(label); job["log"] = why
+            if active:
+                job["current"] = job.get("labels", {}).get(next(iter(active)), "")
+            if not dl_queue and not active:
+                n = job["total"] - len(job["failed"])
+                job.update(running=False, current="", pct=0,
+                           message=f"{n} of {job['total']} tracks are now in your library." +
+                           (f" Couldn't get: {', '.join(job['failed'])}." if job["failed"] else ""))
+
+
+def start_workers():
+    for _ in range(WORKERS):
+        threading.Thread(target=worker, daemon=True).start()
+
+
+def start_downloads(data):
+    folder = safe_name(data.get("signal"))
+    have, bad = local_files(), failures()
+    items = [(str(t.get("id")), clean(t.get("label"), 200)) for t in data.get("tracks", [])
+             if re.fullmatch(r"[\w-]{11}", str(t.get("id", ""))) and str(t.get("id")) not in have]
+    if data.get("force"):
+        for vid, _ in items:
+            set_failure(vid, "")
+    else:
+        items = [(v, l) for v, l in items if v not in bad]
+    if not items:
+        with job_lock:
+            return dict(job, message=job["message"] or "Everything here is already in your library.")
+    if not find_ytdlp():
+        return {"running": False, "need": "tools",
+                "message": "The downloader (yt-dlp) is missing from the Curator's bin folder."}
+    with job_lock:
+        new = [(v, l) for v, l in items if v not in queue_ids]
+        if not job["running"]:
+            job.update(running=True, total=0, done=0, current="", pct=0, failed=[], message="", log="", need="", labels={})
+        job["total"] += len(new)
+        for vid, label in new:
+            queue_ids.add(vid); job["labels"][vid] = label
+            dl_queue.append((vid, label, folder))
+        dl_wake.notify_all()
+        return dict(job)
+
+
+def download_state():
+    with job_lock:
+        st = dict(job)
+        st["active"] = {k: round(v) for k, v in active.items()}            # YouTube ID -> percent
+        st["queued"] = len(dl_queue)
+    st.pop("labels", None)
+    return dict(st, local=local_files(), failures=failures())
+
+
+def load_signals():
+    if not SIGNALS.is_dir():
+        return []
+    local = local_files()
+    out = [s for p in sorted(SIGNALS.glob("*.md")) if (s := parse(p))]
+    out.sort(key=lambda s: (s["signal"] or 9999, s["title"].lower()))
+    songs, lists = listening_stats()
+    for s in out:
+        s["sourceLocal"] = local.get(s["sourceId"], "")
+        s["sourceStats"] = songs.get(s["sourceId"], {})
+        s["stats"] = lists.get(s["file"], {})
+        for t in s["tracks"]:
+            t["local"] = local.get(t["id"], "")
+            t["stats"] = songs.get(t["id"], {})
+    return out
+
+
+# ---------------- listening: what you actually do with each song, kept for the taste model
+LISTENS = HERE / "listening.jsonl"     # one line per event; never rewritten, only added to
+LISTEN_EVENTS = {
+    "play",      # listened long enough to count: half the song, or 4 minutes (the Last.fm rule)
+    "complete",  # heard to the end
+    "skip",      # the Skip button
+    "next",      # moved on with Next before it counted as a play
+    "rewind",    # jumped back to hear a part again
+    "replay",    # started it again from the top
+    "leave",     # moved on part-way after it had counted as a play (not a skip)
+    "louder",    # you turned it up while it played
+}
+HOW = {"picked", "auto", "stepped"}   # you chose it / it came on next / Next, Skip or a thumbs down moved to it
+listen_lock = threading.Lock()
+
+
+def listen(data):
+    event = str(data.get("event", ""))
+    if event not in LISTEN_EVENTS:
+        raise ValueError("Unknown event")
+    path = signal_path(data.get("file"))
+    num_or_none = lambda v: round(float(v), 1) if isinstance(v, (int, float)) and v >= 0 else None
+    row = {"ts": datetime.now().isoformat(timespec="seconds"), "event": event, "file": path.name,
+           "id": clean(data.get("id"), 80), "label": clean(data.get("label"), 200),
+           "at": num_or_none(data.get("at")), "from": num_or_none(data.get("from")),
+           "dur": num_or_none(data.get("dur")), "listened": num_or_none(data.get("listened")),
+           "source": bool(data.get("source")),
+           "how": data.get("how") if data.get("how") in HOW else "",
+           "vol": round(float(data["vol"]), 2) if isinstance(data.get("vol"), (int, float)) else None}
+    with listen_lock:
+        with open(LISTENS, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        schedule_taste_update()
+        if event == "play":          # the note's own play count, so it shows in Obsidian too
+            plays = sum(1 for r in read_listens() if r.get("file") == path.name and r.get("event") == "play")
+            try:
+                set_front(path, "plays", plays)
+                set_front(path, "last_played", date.today().isoformat())
+            except Exception:
+                pass
+    return {"ok": True}
+
+
+def read_listens():
+    try:
+        with open(LISTENS, encoding="utf-8") as f:
+            return [json.loads(l) for l in f if l.strip().startswith("{")]
+    except (OSError, ValueError):
+        return []
+
+
+def part_of_day(ts):
+    try:
+        h = int(ts[11:13])
+    except (ValueError, TypeError):
+        return ""
+    return "morning" if 5 <= h < 12 else "afternoon" if h < 17 else "evening" if h < 22 else "night"
+
+
+def skip_phase(r):
+    at, dur = r.get("at"), r.get("dur")
+    if at is None or not dur:
+        return ""
+    return "intro" if at < 30 or at / dur < .2 else "end" if at / dur > .7 else "middle"
+
+
+RETURN_GAP_H = 20     # a play this long after the last one counts as coming back to it
+
+
+def listening_stats():
+    """Per song (by YouTube ID, across playlists) and per playlist."""
+    songs, lists, last_play = {}, {}, {}
+    for r in read_listens():
+        e, ts = r.get("event"), r.get("ts", "")
+        is_return = False
+        if e == "play" and r.get("id"):
+            prev = last_play.get(r["id"])
+            try:
+                is_return = bool(prev) and (datetime.fromisoformat(ts) - datetime.fromisoformat(prev)).total_seconds() >= RETURN_GAP_H * 3600
+            except ValueError:
+                pass
+            last_play[r["id"]] = ts
+        for key, bucket in ((r.get("id"), songs), (r.get("file"), lists)):
+            if not key:
+                continue
+            st = bucket.setdefault(key, {"plays": 0, "complete": 0, "skips": 0, "rewinds": 0, "replays": 0,
+                                         "minutes": 0.0, "last": "", "picked": 0, "auto": 0, "returns": 0,
+                                         "louder": 0, "skipAt": {}, "when": {}})
+            if e == "play":
+                st["plays"] += 1
+                if r.get("how") in ("picked", "auto"):
+                    st[r["how"]] += 1
+                st["returns"] += is_return
+                part = part_of_day(ts)
+                if part:
+                    st["when"][part] = st["when"].get(part, 0) + 1
+            elif e == "complete":
+                st["complete"] += 1
+            elif e == "skip":                    # only the Skip button counts as a skip;
+                st["skips"] += 1                    # moving on any other way says nothing against the song
+                ph = skip_phase(r)
+                if ph:
+                    st["skipAt"][ph] = st["skipAt"].get(ph, 0) + 1
+            elif e == "rewind":
+                st["rewinds"] += 1
+            elif e == "replay":
+                st["replays"] += 1
+            elif e == "louder":
+                st["louder"] += 1
+            if e in ("complete", "skip", "next", "leave") and r.get("listened"):
+                st["minutes"] = round(st["minutes"] + r["listened"] / 60, 1)
+            st["last"] = max(st["last"], ts)
+    return songs, lists
+
+
+# ---------------- what the listening says, written into the taste model note
+TASTE_NOTE = "Taste model (learned).md"
+MARK_A, MARK_B = "<!-- curator:listening -->", "<!-- /curator:listening -->"
+BANDS = (("close", .3, 9), ("middle", -.3, .3), ("far", -9, -.3))
+taste_timer = None
+
+
+def band_of(score):
+    if score is None:
+        return ""
+    return "close" if score >= .3 else "far" if score <= -.3 else "middle"
+
+
+def insights():
+    rows = read_listens()
+    songs, _ = listening_stats()
+    sigs = [x for p in sorted(SIGNALS.glob("*.md")) if (x := parse(p))] if SIGNALS.is_dir() else []
+    # distance bands: does the curator's far end land with you?
+    bands = {b[0]: {"songs": 0, "heard": 0, "plays": 0, "complete": 0, "skips": 0, "loved": 0, "down": 0} for b in BANDS}
+    for sg in sigs:
+        for t in sg["tracks"]:
+            b = band_of(t["curator"])
+            if not b or t["removed"]:
+                continue
+            st, bd = songs.get(t["id"], {}), bands[b]
+            bd["songs"] += 1
+            bd["heard"] += bool(st.get("plays") or st.get("skips") or st.get("complete"))
+            for k in ("plays", "complete", "skips"):
+                bd[k] += st.get(k, 0)
+            bd["loved"] += t["feel"] in ("love", "up")
+            bd["down"] += t["feel"] == "down"
+    plays = [r for r in rows if r.get("event") == "play"]
+    skips = [r for r in rows if r.get("event") == "skip"]
+    phases, parts = {}, {}
+    for r in skips:
+        ph = skip_phase(r)
+        if ph:
+            phases[ph] = phases.get(ph, 0) + 1
+    for r in plays:
+        pt = part_of_day(r.get("ts", ""))
+        if pt:
+            parts[pt] = parts.get(pt, 0) + 1
+    labels = {r.get("id"): r.get("label") for r in rows}
+    returned = sorted(((v["returns"], labels.get(k, k)) for k, v in songs.items() if v["returns"]), reverse=True)[:8]
+    louder = sorted(((v["louder"], labels.get(k, k)) for k, v in songs.items() if v["louder"]), reverse=True)[:8]
+    moments = {}
+    for r in rows:
+        if r.get("event") == "rewind" and r.get("at") is not None:
+            key = (labels.get(r.get("id"), r.get("id")), int(r["at"]) // 5 * 5)
+            moments[key] = moments.get(key, 0) + 1
+    return {
+        "events": len(rows), "plays": len(plays),
+        "picked": sum(r.get("how") == "picked" for r in plays), "auto": sum(r.get("how") == "auto" for r in plays),
+        "minutes": round(sum(v["minutes"] for v in songs.values()), 1),
+        "skipPhases": phases, "partsOfDay": parts, "bands": bands,
+        "returned": [{"label": l, "times": n} for n, l in returned],
+        "louder": [{"label": l, "times": n} for n, l in louder],
+        "moments": [{"label": k[0], "at": k[1], "times": n} for k, n in sorted(moments.items(), key=lambda x: -x[1])[:8]],
+    }
+
+
+def taste_section(i):
+    mmss = lambda s: f"{s // 60}:{s % 60:02d}"
+    order = lambda d, keys: " · ".join(f"{k} {d[k]}" for k in keys if d.get(k)) or "none yet"
+    lines = [MARK_A, "## Your listening (updated automatically)", "",
+             f"*Updated {datetime.now():%Y-%m-%d %H:%M} by the Curator, from {i['events']} listening events. "
+             "Everything between the markers is rewritten; write your own notes above them.*", ""]
+    hours = i["minutes"] / 60
+    lines.append(f"- **Plays:** {i['plays']} ({i['picked']} you picked, {i['auto']} came on next) · "
+                 + (f"{hours:.1f} hours" if hours >= 1 else f"{round(i['minutes'])} minutes"))
+    lines.append("- **Came back to after a day or more:** "
+                 + (", ".join(f"{r['label']} ({r['times']}×)" for r in i["returned"]) or "none yet"))
+    lines.append("- **Where you skip:** " + order(i["skipPhases"], ("intro", "middle", "end")))
+    lines.append("- **When you listen:** " + order(i["partsOfDay"], ("morning", "afternoon", "evening", "night")))
+    lines.append("- **Turned up:** " + (", ".join(f"{r['label']} ({r['times']}×)" for r in i["louder"]) or "none yet"))
+    lines.append("- **Moments you went back to:** "
+                 + (", ".join(f"{m['label']} @{mmss(m['at'])} ({m['times']}×)" for m in i["moments"]) or "none yet"))
+    lines += ["", "**Do the far picks land?** (by the curator's own score: close is 0.3 and up, far is −0.3 and below)", "",
+              "| Distance | Songs | Heard | Plays | Finished | Skipped | ♥ or 👍 | 👎 |", "|---|---|---|---|---|---|---|---|"]
+    for name, *_ in BANDS:
+        b = i["bands"][name]
+        lines.append(f"| {name} | {b['songs']} | {b['heard']} | {b['plays']} | {b['complete']} | {b['skips']} | {b['loved']} | {b['down']} |")
+    lines.append(MARK_B)
+    return "\n".join(lines)
+
+
+def update_taste_note():
+    path = SIGNALS / TASTE_NOTE
+    if not path.is_file():
+        return
+    try:
+        text = path.read_text(encoding="utf-8")
+        section = taste_section(insights())
+        if MARK_A in text and MARK_B in text:
+            a, b = text.index(MARK_A), text.index(MARK_B) + len(MARK_B)
+            new = text[:a] + section + text[b:]
+        else:
+            new = text.rstrip("\n") + "\n\n" + section + "\n"
+        if new != text:
+            path.write_text(new, encoding="utf-8")
+    except Exception as e:
+        print("Couldn't update the taste note:", e)
+
+
+def schedule_taste_update(delay=30):
+    """Rewrite the note 30 s after listening goes quiet, not on every event."""
+    global taste_timer
+    if taste_timer:
+        taste_timer.cancel()
+    taste_timer = threading.Timer(delay, update_taste_note)
+    taste_timer.daemon = True
+    taste_timer.start()
+
+
+def clean(s, n):
+    return re.sub(r"\s+", " ", str(s or "")).replace("|", "/").strip()[:n]
+
+
+def fmt(v):
+    return "" if v is None else f"{v:.2f}"
+
+
+def signal_path(name):
+    name = Path(str(name or "")).name
+    path = SIGNALS / name
+    if not name.endswith(".md") or not path.is_file():
+        raise ValueError("Unknown signal")
+    return path
+
+
+def resolve_track(query, exclude=()):
+    """A YouTube link, or 'Artist — Title' to search for. Returns (id, label)."""
+    query = clean(query, 300)
+    if not query:
+        raise ValueError("Type a song or paste a YouTube link.")
+    m = ID_RE.search(query)
+    typed = re.split(r"\s+[—–-]\s+", query, maxsplit=1)
+    label = f"{typed[0]} — {typed[1]}" if len(typed) == 2 and not m else ""
+    if m and not find_ytdlp():
+        return m.group(1), label or "Unknown — YouTube track"
+    exe = find_ytdlp()
+    if not exe:
+        raise ValueError("Paste a YouTube link: the search needs yt-dlp, which is missing from the Curator's bin folder.")
+    target = f"https://www.youtube.com/watch?v={m.group(1)}" if m else f"ytsearch{6 if exclude else 1}:{query}"
+    try:
+        r = subprocess.run(ytdlp_base() + ["--no-warnings", "--skip-download", "--encoding", "utf-8", "--print",
+                            "%(id)s\t%(artist,creator,uploader)s\t%(track,title)s", target],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        raise ValueError("YouTube took too long to answer. Try again, or paste a link.")
+    line = next((l for l in r.stdout.splitlines() if l.count("\t") >= 2 and l.split("\t")[0] not in exclude), "")
+    if not line:
+        raise ValueError("Nothing found on YouTube for that.")
+    vid, artist, title = line.split("\t")[:3]
+    artist = re.sub(r"\s*-\s*Topic$", "", artist).strip()
+    if not re.fullmatch(r"[\w-]{11}", vid):
+        raise ValueError("Nothing found on YouTube for that.")
+    return vid, label or (f"{artist} — {title}" if artist and artist.lower() not in title.lower() else title)
+
+
+def add_track(data):
+    """Add a track to a signal, optionally in place of another (which is marked removed)."""
+    path = signal_path(data.get("file"))
+    vid, label = resolve_track(data.get("query"))
+    label = label.replace("|", "/").replace("[", "(").replace("]", ")")
+    sig = parse(path)
+    if any(t["id"] == vid for t in sig["tracks"]):
+        raise ValueError("That track is already in this playlist.")
+    old = str(data.get("replace") or "")
+    why = f"Your pick, in place of {next((t['label'] for t in sig['tracks'] if t['id'] == old), 'a removed track')}." if old else "Your pick."
+    text = path.read_text(encoding="utf-8")
+    lines, out, section, inserted = text.split("\n"), [], "", False
+    new_row = f"| + | [{label}](https://www.youtube.com/watch?v={vid}) |  |  |  | {why} |"
+    rows_seen = 0
+    for line in lines:
+        if line.startswith("## "):
+            section = line[3:].strip().lower()
+        if section == "signal" and line.lstrip().startswith("|"):
+            c = cells_of(line)
+            m = ID_RE.search(c[1]) if len(c) > 4 else None
+            if m and old and m.group(1) == old and not inserted:
+                out.append(new_row)
+                inserted = True
+            if m:
+                rows_seen += 1
+            out.append(line)
+            continue
+        if section == "signal" and rows_seen and not inserted and not line.lstrip().startswith("|"):
+            out.append(new_row)
+            inserted = True
+        out.append(line)
+    if not inserted:
+        out.append(new_row)
+    path.write_text("\n".join(out), encoding="utf-8")
+    sig = parse(path)
+    if old:  # mark the replaced track removed, keeping everything else as it was
+        sig = save({"file": path.name, "tracks": [dict(t, removed=t["removed"] or t["id"] == old) for t in sig["tracks"]],
+                    "sourceNotes": sig["sourceNotes"]})
+    dl = start_downloads({"signal": sig["title"], "tracks": [{"id": vid, "label": label}], "force": True})
+    return {"signal": sig, "id": vid, "label": label, "download": dl}
+
+
+def resolve_pending(data):
+    """Find songs listed by name on YouTube (a couple per call, so the page can show progress)."""
+    path = signal_path(data.get("file"))
+    sig = parse(path)
+    pending = [t for t in sig["tracks"] if t["pending"]]
+    skip = set(data.get("skip") or [])
+    done, failed = [], []
+    for t in [t for t in pending if t["id"] not in skip][:2]:
+        try:
+            vid, _ = resolve_track(t["label"])
+        except ValueError as e:
+            failed.append({"id": t["id"], "label": t["label"], "error": str(e)})
+            continue
+        text = path.read_text(encoding="utf-8")
+        url = f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(t['label'])}"
+        new = text.replace(f"[{t['label']}]({url})", f"[{t['label']}](https://www.youtube.com/watch?v={vid})", 1)
+        if new == text:  # link written some other way: replace whatever search link sits on that label
+            new = re.sub(r"\[" + re.escape(t["label"]) + r"\]\(https://www\.youtube\.com/results\?search_query=[^)]*\)",
+                         f"[{t['label']}](https://www.youtube.com/watch?v={vid})", text, count=1)
+        path.write_text(new, encoding="utf-8")
+        done.append({"label": t["label"], "id": vid})
+    sig = parse(path)
+    left = [t for t in sig["tracks"] if t["pending"] and t["id"] not in skip and t["id"] not in {f["id"] for f in failed}]
+    if not left and sig["playlistUrl"]:
+        set_front(path, "youtube_playlist", sig["playlistUrl"])
+        sig = parse(path)
+    return {"signal": sig, "done": done, "failed": failed, "remaining": len(left)}
+
+
+def relink(data):
+    """Point a track at another upload of the same song (or a link you give), keeping its place and ratings."""
+    path = signal_path(data.get("file"))
+    old = str(data.get("id") or "")
+    sig = parse(path)
+    t = next((x for x in sig["tracks"] if x["id"] == old), None)
+    if not t:
+        raise ValueError("That track isn't in this playlist.")
+    query = data.get("query") or t["label"]
+    vid, _ = resolve_track(query, exclude=(old,) if not old.startswith("q:") else ())
+    if vid == old:
+        raise ValueError("That's the same video. Try another link.")
+    text = path.read_text(encoding="utf-8")
+    if old.startswith("q:"):  # a song listed by name: swap its search link for the real one
+        text = re.sub(r"\[" + re.escape(t["label"]) + r"\]\(https://www\.youtube\.com/results\?search_query=[^)]*\)",
+                      f"[{t['label']}](https://www.youtube.com/watch?v={vid})", text, count=1)
+    else:
+        text = text.replace(f"watch?v={old})", f"watch?v={vid})")
+    path.write_text(text, encoding="utf-8")
+    dl = start_downloads({"signal": sig["title"], "tracks": [{"id": vid, "label": t["label"]}], "force": True})
+    return {"signal": parse(path), "id": vid, "old": old, "label": t["label"], "download": dl}
+
+
+def retry(data):
+    sig = parse(signal_path(data.get("file")))
+    t = next((x for x in sig["tracks"] if x["id"] == str(data.get("id"))), None)
+    if not t:
+        raise ValueError("That track isn't in this playlist.")
+    return start_downloads({"signal": sig["title"], "tracks": [{"id": t["id"], "label": t["label"]}], "force": True})
+
+
+def comment(data):
+    """Add a comment on a track to the note's 'Your notes' section."""
+    path = signal_path(data.get("file"))
+    label, text = clean(data.get("label"), 200), clean(data.get("text"), 600)
+    if not text:
+        raise ValueError("Write something first.")
+    at = data.get("at")
+    stamp = f"@{int(at) // 60}:{int(at) % 60:02d} · " if isinstance(at, (int, float)) and at >= 0 else ""
+    body = path.read_text(encoding="utf-8").rstrip("\n")
+    if "\n## Your notes" not in body:
+        body += "\n\n## Your notes\n"
+    body = body.rstrip("\n") + f"\n- {date.today().isoformat()} · {label} · {stamp}{text}\n"
+    path.write_text(body, encoding="utf-8")
+    return parse(path)
+
+
+NUMBER_RE = re.compile(r"\s+\d{3}$")
+
+
+def numbered(title, n):
+    """Playlists are named after their number: 'Running Scared 003'."""
+    base = NUMBER_RE.sub("", clean(title, 80)).strip()
+    if not base:
+        raise ValueError("Give the playlist a name.")
+    return f"{base} {n:03d}"
+
+
+def file_name(title):
+    name = re.sub(r'[<>:"/\\|?*]+', "", title).strip(" .")
+    if not name:
+        raise ValueError("Give the playlist a name.")
+    return name + ".md"
+
+
+def next_number():
+    return max([s["signal"] for s in (parse(p) for p in SIGNALS.glob("*.md")) if s] + [0]) + 1
+
+
+DELETED = "Deleted"
+
+
+def delete_signal(data):
+    """Deleting a playlist moves its note into Signals/Deleted, out of the Curator and your Signals table.
+    Nothing is lost: move it back into Signals (and set type: signal) to restore it."""
+    path = signal_path(data.get("file"))
+    text = path.read_text(encoding="utf-8")
+    text = re.sub(r"^type:\s*signal\s*$", f"type: deleted-signal\ndeleted: {date.today().isoformat()}", text, count=1, flags=re.M)
+    folder = SIGNALS / DELETED
+    folder.mkdir(exist_ok=True)
+    dest, i = folder / path.name, 2
+    while dest.exists():
+        dest, i = folder / f"{path.stem} ({i}).md", i + 1
+    dest.write_text(text, encoding="utf-8")
+    path.unlink()
+    return {"deleted": path.name, "renumbered": renumber()}
+
+
+def renumber(data=None):
+    """Number the playlists 1, 2, 3… in order, closing the gaps a deletion leaves. Renames each note,
+    its title and heading, links to it from other notes, its folder in the library, and the playlist
+    name in the listening log, so nothing about it is lost."""
+    moved = {}
+    sigs = sorted((s for s in all_signals() if s["signal"]), key=lambda s: (s["signal"], s["file"]))
+    for i, s in enumerate(sigs, 1):
+        if s["signal"] == i:
+            continue
+        path = SIGNALS / s["file"]
+        title = numbered(s["title"], i)
+        if (SIGNALS / file_name(title)).exists():
+            continue
+        set_title(path, title, i)
+        text = path.read_text(encoding="utf-8")
+        path.write_text(re.sub(r"^Signal \d{3},", f"Signal {i:03d},", text, count=1, flags=re.M), encoding="utf-8")
+        dest = move_note(path, title)
+        moved[path.name] = dest.name
+        old_dir, new_dir = library() / path.stem, library() / dest.stem
+        try:
+            if old_dir.is_dir() and not new_dir.exists():
+                old_dir.rename(new_dir)
+        except OSError:
+            pass                                    # songs are found by their ID wherever they are
+    if moved:
+        for p in (SIGNALS / DELETED).glob("*.md"):  # links from deleted playlists, too
+            text = p.read_text(encoding="utf-8")
+            new = text
+            for a, b in moved.items():
+                new = new.replace(f"[[{a[:-3]}]]", f"[[{b[:-3]}]]")
+            if new != text:
+                p.write_text(new, encoding="utf-8")
+        with listen_lock:
+            if LISTENS.is_file():
+                lines = LISTENS.read_text(encoding="utf-8").splitlines()
+                out = []
+                for line in lines:
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        out.append(line)
+                        continue
+                    if r.get("file") in moved:
+                        r["file"] = moved[r["file"]]
+                        line = json.dumps(r, ensure_ascii=False)
+                    out.append(line)
+                tmp = LISTENS.with_suffix(".tmp")
+                tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
+                os.replace(tmp, LISTENS)
+    return moved
+
+
+def set_title(path, title, number=None):
+    meta, head, body = split_note(path.read_text(encoding="utf-8"))
+    head = re.sub(r"^title:.*$", f"title: {title}", head, flags=re.M) if re.search(r"^title:", head, re.M) \
+        else head.replace("\n---", f"\ntitle: {title}\n---", 1)
+    if number is not None:
+        head = re.sub(r"^signal:.*$", f"signal: {number}", head, flags=re.M) if re.search(r"^signal:", head, re.M) \
+            else head.replace(f"\ntitle: {title}", f"\ntitle: {title}\nsignal: {number}", 1)
+    body = re.sub(r"^# .*$", f"# {title}", body, count=1, flags=re.M)
+    path.write_text(head + body, encoding="utf-8")
+
+
+def move_note(path, title):
+    """Rename a signal note to match its title, and update [[links]] to it in the other notes."""
+    dest = SIGNALS / file_name(title)
+    if dest == path:
+        return path
+    if dest.exists():
+        raise ValueError("A playlist with that name already exists.")
+    old = path.stem
+    path.rename(dest)
+    link = re.compile(r"\[\[" + re.escape(old) + r"(?=[\]|#])")
+    for p in SIGNALS.glob("*.md"):
+        text = p.read_text(encoding="utf-8")
+        new = link.sub("[[" + dest.stem, text)
+        if new != text:
+            p.write_text(new, encoding="utf-8")
+    return dest
+
+
+def save_as(data):
+    """Copy a signal note as the next numbered playlist, grown from this one."""
+    src = signal_path(data.get("file"))
+    n = next_number()
+    title = numbered(data.get("title"), n)
+    dest = SIGNALS / file_name(title)
+    if dest.exists():
+        raise ValueError("A playlist with that name already exists.")
+    meta, head, body = split_note(src.read_text(encoding="utf-8"))
+    head = re.sub(r"^created:.*$", f"created: {date.today().isoformat()}", head, flags=re.M)
+    head = re.sub(r"^(plays|last_played):.*\n", "", head, flags=re.M)
+    head = re.sub(r"^from:.*$", f'from: "[[{src.stem}]]"', head, flags=re.M) if re.search(r"^from:", head, re.M) \
+        else head.replace("\n---", f'\nfrom: "[[{src.stem}]]"\n---', 1)
+    dest.write_text(head + body, encoding="utf-8")
+    set_title(dest, title, n)
+    return parse(dest)
+
+
+def rename(data):
+    """Rename keeps the playlist's number: 'Rain' on 002 becomes 'Rain 002'."""
+    path = signal_path(data.get("file"))
+    s = parse(path)
+    n = s["signal"] or next_number()
+    title = numbered(data.get("title"), n)
+    set_title(path, title, n)
+    return parse(move_note(path, title))
+
+
+IMG_HOSTS = (".mzstatic.com",)
+
+
+def fetch_image(url):
+    u = urllib.parse.urlparse(url)
+    if u.scheme != "https" or not (u.hostname or "").endswith(IMG_HOSTS):
+        raise ValueError("Not an album-art address")
+    with urllib.request.urlopen(url, timeout=8) as r:
+        return r.read(4_000_000), r.headers.get("Content-Type", "image/jpeg")
+
+
+def save(data):
+    path = signal_path(data.get("file"))
+    old = parse(path)
+    by_id = {t["id"]: t for t in old["tracks"]}
+    text = path.read_text(encoding="utf-8")
+    meta, head, body = split_note(text)
+    today = date.today().isoformat()
+
+    # Table rows in the order you left them; removed tracks go last.
+    rows, kept, gone, new_notes = [], [], [], []
+    for t in data.get("tracks", []):
+        o = by_id.get(str(t.get("id")))
+        if not o:
+            continue
+        (gone if t.get("removed") else kept).append((o, t))
+        note = clean(t.get("note"), 600)
+        if note:
+            new_notes.append(f"- {today} · {o['label']} · {note}")
+    link = lambda o: (f"[{o['label']}](https://www.youtube.com/results?search_query={urllib.parse.quote_plus(o['label'])})"
+                      if o["id"].startswith("q:") else f"[{o['label']}](https://www.youtube.com/watch?v={o['id']})")
+    why = {}
+    for line in body.splitlines():  # keep each row's original Why cell (wikilinks intact)
+        c = cells_of(line) if line.lstrip().startswith("|") else []
+        rid = row_id(c[1])[0] if len(c) > 4 else None
+        if rid:
+            why[rid] = c[-1].replace("|", "\\|")
+    feel = lambda t: t.get("feel") if t.get("feel") in FEELS else ""
+    for i, (o, t) in enumerate(kept, 1):
+        you = num(str(t.get("you"))) if t.get("you") is not None else None
+        rows.append(f"| {i} | {link(o)} | {fmt(o['curator'])} | {fmt(you)} | {feel(t)} | {why.get(o['id'], o['why'])} |")
+    for o, t in gone:
+        rows.append(f"| – | {link(o)} | {fmt(o['curator'])} | removed | {feel(t)} | {why.get(o['id'], o['why'])} |")
+
+    out, section, table_done = [], "", False
+    for line in body.split("\n"):
+        if line.startswith("## "):
+            section = line[3:].strip().lower()
+        if line.startswith(SOURCE_NOTES):
+            line = f"{SOURCE_NOTES} {clean(data.get('sourceNotes'), 800)}".rstrip()
+        if section == "signal" and line.lstrip().startswith("|"):
+            if not table_done:
+                out += TABLE_HEAD + rows
+                table_done = True
+            continue
+        out.append(line)
+    body = "\n".join(out).rstrip("\n")
+    if new_notes:
+        if "\n## Your notes" not in body:
+            body += "\n\n## Your notes\n"
+        body = body.rstrip("\n") + "\n" + "\n".join(new_notes)
+    if re.search(r"^validated:.*$", head, re.M):
+        head = re.sub(r"^validated:.*$", f"validated: {today}", head, flags=re.M)
+    else:
+        head = head.replace("\n---", f"\nvalidated: {today}\n---", 1)
+    path.write_text(head + body + "\n", encoding="utf-8")
+    return parse(path)
+
+
+# ---------------- profiles: each with its own playlists and listening, sharing one music library
+# The first profile is the one that already exists (playlists in the Obsidian vault). New ones keep
+# their playlists inside the app (Curator/profiles/<id>/Signals), or in any folder you choose, such
+# as an Obsidian vault. Music, album art and lyrics are shared, so a song is only downloaded once.
+PROFILES = HERE / "profiles.json"
+DEFAULT_SIGNALS = SIGNALS
+TASTE_STUB = """---
+type: taste-model
+title: Taste model (learned)
+tags:
+  - music
+---
+
+# Taste model (learned)
+
+What the Curator learns from how you listen: your hearts, thumbs, kept lyric lines, comments, skips and plays.
+"""
+
+
+def profiles_data():
+    d = read_json(PROFILES, {})
+    if not d.get("profiles"):
+        d = {"active": "main", "profiles": {"main": {"name": "You", "signals": str(DEFAULT_SIGNALS),
+                                                     "listens": str(HERE / "listening.jsonl")}}}
+        PROFILES.write_text(json.dumps(d, indent=1), encoding="utf-8")
+    return d
+
+
+def activate(pid=None):
+    """Point the curator at one profile's playlists and listening log."""
+    global SIGNALS, LISTENS
+    d = profiles_data()
+    pid = pid if pid in d["profiles"] else d.get("active") if d.get("active") in d["profiles"] else next(iter(d["profiles"]))
+    p = d["profiles"][pid]
+    SIGNALS, LISTENS = Path(p["signals"]), Path(p["listens"])
+    try:
+        SIGNALS.mkdir(parents=True, exist_ok=True)
+        if not (SIGNALS / TASTE_NOTE).is_file():
+            (SIGNALS / TASTE_NOTE).write_text(TASTE_STUB, encoding="utf-8")
+    except OSError:
+        pass
+    if d.get("active") != pid:
+        d["active"] = pid
+        PROFILES.write_text(json.dumps(d, indent=1), encoding="utf-8")
+    return pid
+
+
+def profiles_list():
+    d = profiles_data()
+    out = []
+    for pid, p in d["profiles"].items():
+        folder = Path(p["signals"])
+        n = sum(1 for f in folder.glob("*.md") if f.name != TASTE_NOTE) if folder.is_dir() else 0
+        out.append({"id": pid, "name": p["name"], "signals": p["signals"], "inApp": str(HERE) in p["signals"], "notes": n})
+    return {"active": d.get("active"), "profiles": out}
+
+
+def profile_action(data):
+    act, d = data.get("action"), profiles_data()
+    if act == "new":
+        name = clean(data.get("name"), 40)
+        if not name:
+            raise ValueError("Give the profile a name.")
+        pid = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "profile"
+        base, n = pid, 2
+        while pid in d["profiles"]:
+            pid, n = f"{base}-{n}", n + 1
+        home = HERE / "profiles" / pid
+        folder = Path(data["folder"]) if data.get("folder") else home / "Signals"
+        if data.get("folder") and not folder.is_dir():
+            raise ValueError("That folder doesn't exist.")
+        home.mkdir(parents=True, exist_ok=True)
+        d["profiles"][pid] = {"name": name, "signals": str(folder), "listens": str(home / "listening.jsonl")}
+        PROFILES.write_text(json.dumps(d, indent=1), encoding="utf-8")
+        activate(pid)
+    elif act == "switch":
+        if data.get("id") not in d["profiles"]:
+            raise ValueError("No such profile.")
+        activate(data["id"])
+    elif act == "rename":
+        pid = data.get("id") or d["active"]
+        name = clean(data.get("name"), 40)
+        if pid not in d["profiles"] or not name:
+            raise ValueError("Give the profile a name.")
+        d["profiles"][pid]["name"] = name
+        PROFILES.write_text(json.dumps(d, indent=1), encoding="utf-8")
+    elif act == "folder":
+        pid = data.get("id") or d["active"]
+        folder = Path(clean(data.get("folder"), 400))
+        if pid not in d["profiles"] or not folder.is_dir():
+            raise ValueError("That folder doesn't exist.")
+        d["profiles"][pid]["signals"] = str(folder)
+        PROFILES.write_text(json.dumps(d, indent=1), encoding="utf-8")
+        activate(pid)
+    else:
+        raise ValueError("Unknown action.")
+    return profiles_list()
+
+
+# ---------------- growing signals with the engine
+import sys as _sys
+_sys.path.insert(0, str(HERE))
+import engine as curator_engine          # noqa: E402  (engine.py, beside this file)
+import threads as curator_threads        # noqa: E402  (threads.py: the threads in the songs you love)
+import kb as curator_kb                  # noqa: E402  (kb.py: what the curator has learned, kept in kb.sqlite)
+import sources as curator_sources        # noqa: E402  (sources.py: every source at once, merged)
+import updater as curator_updater        # noqa: E402  (updater.py: new versions from GitHub)
+_kb = []
+
+
+def knowledge():
+    if not _kb:
+        _kb.append(curator_kb.KB(HERE / "kb.sqlite", clean=curator_threads.tag_name))
+    return _kb[0]
+
+gen = {"running": False, "stage": "", "done": 0, "total": 0, "file": "", "error": "", "seed": "", "dry": None}
+gen_lock = threading.Lock()
+
+
+def all_signals():
+    return [x for p in sorted(SIGNALS.glob("*.md")) if (x := parse(p))] if SIGNALS.is_dir() else []
+
+
+def engine_taste(sigs, keep=None):
+    """What the engine takes from this profile: who you liked, who you didn't, and how far to reach."""
+    # Each artist gets a balance: hearts and thumbs count far more than skips, so a song you loved
+    # but skipped past a couple of times never puts its artist on the avoid list.
+    score = {}
+    songs, _ = listening_stats()
+    for s in sigs:
+        for t in s["tracks"]:
+            artist = t["artist"] or t["label"].split(" — ")[0]
+            st = songs.get(t["id"], {})
+            good = (3 if t["feel"] == "love" else 2 if t["feel"] == "up" else 0) \
+                + (1 if t["you"] is not None and t["you"] >= .7 else 0) + (1 if st.get("returns") else 0) \
+                + (1 if st.get("louder") else 0)
+            bad = (3 if t["feel"] == "down" else 0) + (2 if t["removed"] else 0)
+            if not good and (st.get("skipAt") or {}).get("intro", 0) >= 2:
+                bad += 1                            # skipped early again and again, and never liked
+            score[artist] = score.get(artist, 0) + good - bad
+    liked = {a for a, v in score.items() if v > 0}
+    disliked = {a for a, v in score.items() if v < 0} - set(keep or ())
+    reach, why = 1.0, ""
+    try:
+        b = insights()["bands"]
+        rate = lambda x: (x["loved"] + x["complete"]) / x["heard"] if x["heard"] else None
+        far, close = rate(b["far"]), rate(b["close"])
+        if far is not None and close is not None and b["far"]["heard"] >= 3:
+            reach = max(.6, min(1.5, 1 + (far - close)))
+            why = ("Far picks have been landing with you, so this one reaches further." if reach > 1.05 else
+                   "Far picks haven't landed as well as close ones, so this one stays nearer." if reach < .95 else "")
+    except Exception:
+        pass
+    return {"liked_artists": sorted(liked - disliked), "disliked_artists": sorted(disliked), "reach": reach}, why
+
+
+def deleted_signals():
+    """Deleted playlists: gone from view, but what you did with their songs still teaches the curator."""
+    folder = SIGNALS / DELETED
+    return [x for p in sorted(folder.glob("*.md")) if (x := parse(p, deleted=True))] if folder.is_dir() else []
+
+
+def thread_evidence(sigs):
+    """Every song you reacted to, with how much it says you like it, for learning your threads."""
+    songs, _ = listening_stats()
+    out, seen = [], set()
+    for s in sigs:
+        for t in s["tracks"]:
+            if t["id"] in seen or t["pending"]:
+                continue
+            seen.add(t["id"])
+            st = songs.get(t["id"], {})
+            parts = [(3, "which you loved") if t["feel"] == "love" else (2, "which you gave a thumbs up") if t["feel"] == "up" else (0, ""),
+                     (1, "which you moved closer") if (t["you"] or 0) >= .7 else (0, ""),
+                     (min(2, 1.5 * st.get("returns", 0)), "which you keep coming back to"),
+                     (.5 * min(2, st.get("louder", 0)), "which you turned up"),
+                     (.5 * min(2, st.get("rewinds", 0)), "which you went back into"),
+                     (min(1, .5 * st.get("complete", 0)), "which you played through")]
+            w = sum(x for x, _ in parts)
+            why = max(parts, key=lambda x: x[0])[1] if w > 0 else ""
+            w -= (3 if t["feel"] == "down" else 0) + (2 if t["removed"] else 0) + min(2, st.get("skips", 0))
+            if w:
+                out.append({"artist": t["artist"] or t["label"].split(" — ")[0], "label": t["label"], "weight": w, "why": why})
+    return out
+
+
+def seed_suggestions():
+    """Songs to grow the next signal from: the ones you loved most, not yet used as a source."""
+    sigs = all_signals()
+    used = {s["sourceId"] for s in sigs}
+    songs, _ = listening_stats()
+    out, seen = [], set()
+    for s in reversed(sigs):
+        for t in s["tracks"]:
+            if t["id"] in used or t["id"] in seen or t["pending"] or t["removed"]:
+                continue
+            st = songs.get(t["id"], {})
+            w = (3 if t["feel"] == "love" else 2 if t["feel"] == "up" else 0) + st.get("returns", 0) + st.get("louder", 0) * .5 \
+                + (1 if (t["you"] or 0) >= .8 else 0) + min(2, st.get("plays", 0) * .3)
+            if w > 0:
+                seen.add(t["id"])
+                out.append({"id": t["id"], "label": t["label"], "from": s["file"], "weight": round(w, 1),
+                            "reason": "you loved it" if t["feel"] == "love" else "you gave it a thumbs up" if t["feel"] == "up"
+                            else "you keep coming back to it" if st.get("returns") else "you've played it a lot"})
+    return sorted(out, key=lambda x: -x["weight"])[:6]
+
+
+def generate(data):
+    with gen_lock:
+        if gen["running"]:
+            raise ValueError("Already generating a signal. Give it a moment.")
+    query = clean(data.get("query") or data.get("label"), 300)
+    if not query and not data.get("id"):
+        raise ValueError("Pick a song to start from.")
+    with gen_lock:
+        gen.update(running=True, stage="Finding the song", done=0, total=1, file="", error="", seed=query, dry=None)
+    threading.Thread(target=_generate, args=(data,), daemon=True).start()
+    return dict(gen)
+
+
+def _generate(data):
+    try:
+        if data.get("id") and data.get("label"):
+            vid, label = str(data["id"]), clean(data["label"], 200)
+        else:
+            vid, label = resolve_track(data.get("query"))
+        artist, _, title = label.partition(" — ")
+        if not title:
+            artist, title = "", label
+        title = tidy_title(title)
+        artist = curator_engine.clean_artist(artist)
+        sigs = all_signals()
+        taste, reach_why = engine_taste(sigs, keep=[artist])     # never avoid the artist you started from
+        exclude = [t["label"] for s in sigs + deleted_signals() for t in s["tracks"]] + [s["source"] for s in sigs] + [label]
+
+        def progress(stage, done, total):
+            with gen_lock:
+                gen.update(stage=stage, done=done, total=total)
+        r = researcher()
+        eng = curator_engine.Engine(curator_engine.Deezer(HERE / "cache" / "deezer"), progress,
+                                    era_lookup=r.artist_era if r else None, prefetch=r.prefetch if r else None)
+        res, by, ai_note = None, "curator engine", ""
+        ai_st = local_ai.status()
+        if data.get("ai") and not ai_st["ready"]:
+            raise ValueError("The AI curator isn't set up yet: choose a model in Settings → AI curator.")
+        if (ai_st["enabled"] or (data.get("ai") and ai_st["ready"])) and not data.get("engine") and not data.get("threads"):
+            try:
+                res = curator_ai.ai_grow(local_ai, curator_engine, eng, artist, title, ai_brief(sigs), taste, exclude, progress,
+                                         research=r)
+                by = f"curator AI ({curator_ai.MODELS[local_ai.model_key()]['name']}, on this PC)"
+            except Exception as e:
+                ai_note = f"The AI curator couldn't finish this one ({e}), so the engine generated it."
+                res = None
+        if res is None and data.get("threads"):
+            mb = curator_sources.Ensemble(curator_threads.MusicBrainz(HERE / "cache" / "musicbrainz", kb=knowledge()),
+                                          knowledge(), HERE / "cache" / "sources", lastfm_key=settings().get("lastfm_key", ""),
+                                          discogs_token=settings().get("discogs_token", ""))
+            ths = curator_threads.learn(thread_evidence(sigs + deleted_signals()), mb, progress=progress)
+            res = eng.grow_threads(artist, title, ths, mb, taste=taste, exclude=exclude)
+            if mb.failed:
+                res["took"].append(f"MusicBrainz couldn't be reached for {len(mb.failed)} lookups "
+                                   f"({', '.join(mb.failed[:4])}); they'll be tried again next time.")
+            by = "curator engine, with threads"
+        if res is None:
+            res = eng.grow(artist, title, taste=taste, exclude=exclude)
+        if len(res["tracks"]) < 6:
+            raise ValueError("Couldn't find enough music around that song. Try another one.")
+        parent = data.get("from") or next((s["file"] for s in sigs if any(t["id"] == vid for t in s["tracks"])), "")
+        took = list(res.get("took") or [])
+        if ai_note:
+            took.append(ai_note)
+        if res.get("ideas_checked"):
+            took.append(f"Checked the AI's ideas against the music catalogue: {res['ideas_checked']} were real songs.")
+        if not sigs:
+            took.append("This is your first signal: everything grows from this one song.")
+        if taste["liked_artists"]:
+            took.append("Leaning towards artists you've liked: " + ", ".join(taste["liked_artists"][:8]) + ".")
+        if taste["disliked_artists"]:
+            took.append("Steering clear of: " + ", ".join(taste["disliked_artists"][:8]) + ".")
+        if reach_why:
+            took.append(reach_why)
+        if sigs:
+            took.append(f"Leaving out the {len(set(exclude))} songs already in your playlists.")
+        if data.get("dry"):
+            with gen_lock:
+                gen.update(running=False, stage="Done", dry=[{k: t[k] for k in ("artist", "title", "score", "why", "ring")} for t in res["tracks"]])
+            return
+        n = next_number()
+        seed_label = f"{artist} — {title}" if artist else title
+        name = numbered(curator_engine.tidy(title), n)
+        path = SIGNALS / file_name(name)
+        search = lambda l: "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(l)
+        text = curator_engine.note_text(name, n, seed_label, vid, res["carrier"], Path(parent).stem if parent else "",
+                                        took, res["tracks"], date.today().isoformat(), search)
+        text = text.replace("grown_by: curator engine", f"grown_by: {by}", 1).replace(
+            ", generated by the Curator from", f", generated by the {'AI curator' if 'AI' in by else 'Curator'} from", 1)
+        path.write_text(text, encoding="utf-8")
+        with gen_lock:
+            gen.update(running=False, stage="Done", file=path.name)
+    except Exception as e:
+        with gen_lock:
+            gen.update(running=False, error=str(e) or "Something went wrong.", stage="")
+
+
+def norm_eq(a, b):
+    return curator_engine.norm(a) == curator_engine.norm(b)
+
+
+# ---------------- the local AI curator (ai.py): a model on this PC does the curating, the engine checks it
+import ai as curator_ai                  # noqa: E402
+import research as curator_research      # noqa: E402
+local_ai = curator_ai.LocalAI(HERE / "ai", settings, save_settings)
+
+
+def researcher():
+    """Internet research for the AI curator, unless it's been turned off."""
+    s = settings()
+    if not s.get("research_on", True):
+        return None
+    return curator_research.Research(HERE / "cache" / "research", keys={"lastfm": s.get("lastfm_key", ""), "brave": s.get("brave_key", "")})
+
+
+def ai_status():
+    s = settings()
+    return dict(local_ai.status(), research=bool(s.get("research_on", True)),
+                lastfm=bool(s.get("lastfm_key")), brave=bool(s.get("brave_key")), discogs=bool(s.get("discogs_token")))
+
+
+def research_preview(q):
+    r = researcher()
+    if not r:
+        return {"on": False}
+    if q.get("era"):                      # check what era research finds for some artists
+        names = q["era"][0].split("|")[:40]
+        r.prefetch(names)
+        return {"eras": {a: r.artist_era(a) for a in names}, "pages": {a: r.intros.get(a, ("",))[0] for a in names}, "errors": r.errors[:5]}
+    text, sim = r.seed_brief(q.get("artist", [""])[0], q.get("title", [""])[0])
+    return {"on": True, "text": text, "read": r.read, "similar": len(sim), "errors": r.errors[:5]}
+
+
+def ai_action(data):
+    act = data.get("action")
+    if act == "setup":
+        local_ai.setup(data.get("model") or "standard")
+        return ai_status()
+    if act in ("enable", "disable"):
+        save_settings(ai_enabled=act == "enable")
+    elif act == "use":
+        key = data.get("model")
+        if key not in curator_ai.MODELS or not local_ai.ready(key):
+            raise ValueError("That model isn't downloaded yet.")
+        local_ai.stop(); save_settings(ai_model=key)
+    elif act == "remove":
+        return local_ai.remove(data.get("model") or local_ai.model_key())
+    elif act == "stop":
+        local_ai.stop()
+    elif act == "research":
+        save_settings(research_on=bool(data.get("on")))
+    elif act == "keys":                       # kept in settings.json on this PC only, never shown back
+        for k in ("lastfm_key", "brave_key", "discogs_token"):
+            if k in data:
+                save_settings(**{k: clean(data.get(k), 120)})
+    else:
+        raise ValueError("Unknown action.")
+    return ai_status()
+
+
+def ai_brief(sigs):
+    """What the AI curator is told about the listener, in plain words."""
+    if not sigs:
+        return "A new listener: this is their first signal, so all you know is the seed they chose."
+    songs, _ = listening_stats()
+    loved, up, down, have, kept, said = [], [], [], [], [], []
+    for s in sigs:
+        have.append(s["source"])
+        for t in s["tracks"]:
+            have.append(t["label"])
+            if t["removed"] or t["feel"] == "down":
+                down.append(t["label"])
+            elif t["feel"] == "love":
+                loved.append(t["label"])
+            elif t["feel"] == "up" or (t["you"] is not None and t["you"] >= .8):
+                up.append(t["label"])
+        for line in s["notes"]:
+            parts = [p.strip() for p in line.split(" · ")]
+            if len(parts) >= 3:
+                text, label = parts[-1], parts[1]
+                if text.startswith("♪"):
+                    kept.append(f"{text[1:].strip()} ({label})")
+                elif not text.startswith("skipped"):
+                    said.append(f"“{text}” on {label}")
+    labels = {}
+    for s in sigs:
+        labels[s["sourceId"]] = s["source"]
+        for t in s["tracks"]:
+            labels[t["id"]] = t["label"]
+    back = [labels[k] for k, v in songs.items() if v.get("returns") and k in labels]
+    louder = [labels[k] for k, v in songs.items() if v.get("louder") and k in labels]
+    early = [labels[k] for k, v in songs.items() if (v.get("skipAt") or {}).get("intro") and k in labels]
+    out = []
+    for title, xs, n in (("Loved", loved, 20), ("Liked", up, 20), ("Came back to days later", back, 10),
+                         ("Turned up while playing", louder, 10), ("Lyric lines they kept", kept, 12),
+                         ("Their comments", said, 12), ("Didn't like or skipped early", down + early, 15)):
+        if xs:
+            out.append(f"{title}: " + "; ".join(list(dict.fromkeys(xs))[:n]))
+    carriers = [s["carrier"] for s in sigs if s.get("carrier")][-5:]
+    if carriers:
+        out.append("Threads followed in earlier signals: " + "; ".join(carriers))
+    try:
+        b = insights()["bands"]
+        if b["far"]["heard"]:
+            out.append(f"Far picks so far: {b['far']['heard']} heard, {b['far']['complete']} finished, "
+                       f"{b['far']['loved']} liked; close picks: {b['close']['heard']} heard, {b['close']['complete']} finished.")
+    except Exception:
+        pass
+    out.append("Already in their playlists (don't suggest these): " + "; ".join(list(dict.fromkeys(have))[:150]))
+    return "\n".join(out)
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send_json(self, obj, status=200):
+        b = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(b)
+
+    def serve_local(self, kind, rel):
+        PLAYING[0] = time.time()
+        base = root_of(kind)
+        if not base:
+            return self.send_json({"error": "Not found"}, 404)
+        root = base.resolve()
+        path = (root / urllib.parse.unquote(rel)).resolve()
+        if root not in path.parents or not path.is_file():
+            return self.send_json({"error": "Not found"}, 404)
+        size = path.stat().st_size
+        start, end, status = 0, size - 1, 200
+        m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range", "").strip())
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            else:
+                start = max(0, size - int(m.group(2)))
+            if start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.end_headers()
+                return
+            status = 206
+        self.send_response(status)
+        self.send_header("Content-Type", AUDIO_TYPES.get(path.suffix.lower()) or mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        try:
+            with open(path, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    chunk = f.read(min(65536, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+            pass
+
+    def do_GET(self):
+        for kind in ("library", "omniget"):
+            if self.path.startswith(f"/{kind}/"):
+                return self.serve_local(kind, self.path[len(kind) + 2:].split("?")[0])
+        if self.path == "/":
+            self.send_response(302)
+            self.send_header("Location", "/curator.html")
+            self.end_headers()
+        elif self.path.startswith("/api/art"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            self.send_json({"url": album_art(q.get("artist", [""])[0], q.get("title", [""])[0])})
+        elif self.path.startswith("/api/insights"):
+            self.send_json(insights())
+        elif self.path.startswith("/api/update"):
+            self.send_json(curator_updater.status(VERSION))
+        elif self.path.startswith("/api/version"):
+            self.send_json({"version": page_version(), "server": VERSION})
+        elif self.path.startswith("/api/lyrics"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            g = lambda k: q.get(k, [""])[0]
+            try:
+                dur = float(g("dur") or 0)
+            except ValueError:
+                dur = 0
+            self.send_json(lyrics(g("artist"), g("title"), g("id"), dur))
+        elif self.path.startswith("/api/img"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                data, ctype = fetch_image(q.get("u", [""])[0])
+            except Exception:
+                return self.send_json({"error": "Not found"}, 404)
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "max-age=86400")
+            self.end_headers()
+            self.wfile.write(data)
+        elif self.path.startswith(("/api/downloads", "/api/omniget")):
+            self.send_json(download_state())
+        elif self.path.startswith("/api/profiles"):
+            self.send_json(profiles_list())
+        elif self.path.startswith("/api/generate"):
+            with gen_lock:
+                self.send_json(dict(gen))
+        elif self.path.startswith("/api/seeds"):
+            self.send_json(seed_suggestions())
+        elif self.path.startswith("/api/ai"):
+            self.send_json(ai_status())
+        elif self.path.startswith("/api/research"):
+            self.send_json(research_preview(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)))
+        elif self.path.startswith("/api/tools"):
+            self.send_json(tools_status())
+        elif self.path.startswith("/api/signals"):
+            try:
+                self.send_json(load_signals())
+            except Exception as e:
+                self.send_json({"error": str(e)}, 500)
+        else:
+            super().do_GET()
+
+    def do_POST(self):
+        if self.path.startswith(("/api/downloads", "/api/omniget")):
+            try:
+                n = min(int(self.headers.get("Content-Length", 0)), 200000)
+                return self.send_json(start_downloads(json.loads(self.rfile.read(n) or b"{}")))
+            except Exception as e:
+                return self.send_json({"error": str(e)}, 500)
+        if self.path.startswith("/api/update"):
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+                if body.get("action") == "apply":
+                    return self.send_json(curator_updater.apply(HERE, VERSION))
+                curator_updater.latest(force=True)
+                return self.send_json(curator_updater.status(VERSION))
+            except Exception as e:
+                return self.send_json({"error": str(e) or "Couldn't update."}, 400)
+        if self.path.startswith("/api/playing"):
+            PLAYING[0] = time.time()
+            return self.send_json({"ok": True})
+        routes = {"/api/save": save, "/api/add": add_track, "/api/saveas": save_as, "/api/rename": rename, "/api/delete": delete_signal, "/api/renumber": renumber,
+                  "/api/relink": relink, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
+                  "/api/tools/update": lambda d: update_ytdlp(force=True),
+                  "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action}
+        fn = routes.get(self.path.split("?")[0])
+        if not fn:
+            return self.send_json({"error": "Not found"}, 404)
+        try:
+            n = min(int(self.headers.get("Content-Length", 0)), 200000)
+            self.send_json(fn(json.loads(self.rfile.read(n) or b"{}")))
+        except ValueError as e:
+            self.send_json({"error": str(e)}, 400)
+        except Exception as e:
+            self.send_json({"error": str(e)}, 500)
+
+
+def page_version():
+    """The version of the page file that's actually being served, so the page only reloads for a real change."""
+    try:
+        m = re.search(r"const PAGE_VERSION = '([^']+)'", (HERE / "curator.html").read_text(encoding="utf-8"))
+        return m.group(1) if m else VERSION
+    except OSError:
+        return VERSION
+
+
+class QuietServer(ThreadingHTTPServer):
+    """Don't fill the log with requests the page simply abandoned (a reload, a skipped track)."""
+    def handle_error(self, request, client_address):
+        import sys as _s
+        if isinstance(_s.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
+
+def open_browser(url):
+    """Open in Zen; fall back to the default browser."""
+    for exe in (Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Zen Browser" / "zen.exe",
+                Path(os.environ.get("LOCALAPPDATA", "")) / "Zen Browser" / "zen.exe"):
+        if exe.is_file():
+            try:
+                subprocess.Popen([str(exe), url])
+                return
+            except OSError:
+                pass
+    webbrowser.open(url)
+
+
+RESTART = threading.Event()
+
+
+def restart_on_change(server):
+    """When server.py is updated, stop cleanly with exit code 3; Start curator.bat runs it again."""
+    files = [Path(__file__), HERE / "engine.py", HERE / "ai.py", HERE / "research.py", HERE / "threads.py",
+             HERE / "sources.py", HERE / "kb.py", HERE / "updater.py", HERE / "net.py"]
+    stamp = lambda: tuple(f.stat().st_mtime if f.is_file() else 0 for f in files)
+    seen = stamp()
+    while True:
+        time.sleep(2)
+        try:
+            m = stamp()
+            if m == seen:
+                continue
+            time.sleep(1)
+            for f in files:                                               # only restart into code that parses
+                if f.is_file():
+                    compile(f.read_text(encoding="utf-8"), str(f), "exec")
+            seen = m
+        except Exception:
+            continue
+        # let songs that are downloading finish first (up to 10 minutes), then go at once:
+        # open connections, like a song streaming to the player, must not hold the restart up
+        deadline = time.time() + 600
+        # and never cut a song off: wait until the player has been quiet for 30 s (up to 15 minutes)
+        deadline2 = time.time() + 900
+        while time.time() - PLAYING[0] < 30 and time.time() < deadline2:
+            time.sleep(2)
+        while (active or dl_queue) and time.time() < deadline:
+            time.sleep(2)
+        print("The Curator updated: restarting…")
+        try:
+            local_ai.stop()
+        except Exception:
+            pass
+        RESTART.set()                                  # exit code 3 tells Start curator.bat / the app to start it again
+        threading.Thread(target=server.shutdown, daemon=True).start()   # ask it to stop, but never wait on it
+        time.sleep(3)
+        os._exit(3)
+
+
+def main():
+    url = f"http://127.0.0.1:{PORT}/"
+    try:
+        server = QuietServer(("127.0.0.1", PORT), partial(Handler, directory=str(HERE)))
+        server.daemon_threads = True          # never wait on a connection (a song streaming) to stop
+    except OSError:
+        print("The Curator is already running.")
+        if not os.environ.get("CURATOR_APP"):
+            open_browser(url)
+        return
+    print(f"The Curator is running at {url}\nClose this window to stop it.")
+    if not os.environ.get("CURATOR_RESTARTED") and not os.environ.get("CURATOR_APP"):
+        open_browser(url)   # the desktop app shows its own window instead
+    threading.Thread(target=restart_on_change, args=(server,), daemon=True).start()
+    activate()
+    try:
+        curator_updater.migrate(HERE, settings, save_settings)   # data from older versions, brought up to date
+    except Exception as e:
+        print(f"Couldn't bring the data up to date: {e}")
+    ensure_tools()
+    start_workers()
+    threading.Thread(target=update_ytdlp, daemon=True).start()    # weekly, in the background
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    if RESTART.is_set():                               # stopped for an update: whichever thread gets here first
+        os._exit(3)
+
+
+if __name__ == "__main__":
+    main()

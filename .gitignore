@@ -1,0 +1,25 @@
+# The Curator publishes its code only. Everything personal stays on each PC.
+
+# your keys and settings, profiles, playlists and listening
+settings.json
+profiles.json
+listening.jsonl
+playlists/
+# what the curator has learned and downloaded
+kb.sqlite
+kb.sqlite-journal
+cache/
+lyrics/
+art-cache.json
+download-failures.json
+# tools and AI models: fetched on each PC, too big for git
+bin/
+ai/
+# the built app, logs and backups
+app/The Curator/
+app/Curator/
+app/logs/
+backup/
+__pycache__/
+*.pyc
+*.new
