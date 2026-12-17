@@ -57,7 +57,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.17.7"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.17.8"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -1722,13 +1722,16 @@ def seed_suggestions(limit=6):
             if t["id"] in used or t["id"] in seen or t["pending"] or t["removed"]:
                 continue
             st = songs.get(t["id"], {})
+            plays = st.get("plays", 0)
+            # a favourite: hearted, thumbed up, come back to on another day, or played through three times or more
+            if t["feel"] not in ("love", "up") and not st.get("returns") and plays < 3:
+                continue
             w = (3 if t["feel"] == "love" else 2 if t["feel"] == "up" else 0) + st.get("returns", 0) + st.get("louder", 0) * .5 \
-                + (1 if (t["you"] or 0) >= .8 else 0) + min(2, st.get("plays", 0) * .3)
-            if w > 0:
-                seen.add(t["id"])
-                out.append({"id": t["id"], "label": t["label"], "from": s["file"], "weight": round(w, 1),
-                            "reason": "you loved it" if t["feel"] == "love" else "you gave it a thumbs up" if t["feel"] == "up"
-                            else "you keep coming back to it" if st.get("returns") else "you've played it a lot"})
+                + (1 if (t["you"] or 0) >= .8 else 0) + min(2, plays * .3)
+            seen.add(t["id"])
+            out.append({"id": t["id"], "label": t["label"], "from": s["file"], "weight": round(w, 1),
+                        "reason": "you loved it" if t["feel"] == "love" else "you gave it a thumbs up" if t["feel"] == "up"
+                        else "you keep coming back to it" if st.get("returns") else f"you've played it through {plays} times"})
     return sorted(out, key=lambda x: -x["weight"])[:limit]
 
 
