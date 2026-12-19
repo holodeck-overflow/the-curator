@@ -57,7 +57,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.19.2"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.19.3"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -156,32 +156,138 @@ def parse(path, deleted=False):
 
 
 ART_CACHE = DATA / "art-cache.json"
+ART_MISS_DAYS = 3                      # a song with no cover anywhere is looked up again after this many days
+_art = {"cache": None, "lock": threading.Lock(), "itunes_until": 0.0, "itunes_last": 0.0, "dirty": False}
+FEAT = re.compile(r"\s*[\(\[]?\s*(feat\.?|ft\.?|featuring)\s.*$", re.I)
+VIDEO_NOISE = re.compile(r"\s*[\(\[][^)\]]*(official|video|audio|lyrics?|visuali[sz]er|hd|hq|4k)[^)\]]*[\)\]]", re.I)
 
 
-def album_art(artist, title):
-    """Album artwork from the iTunes Search API (no key needed), cached on disk."""
-    key = f"{artist} — {title}".lower()
+def _art_cache():
+    """The cache, read once and kept in memory; saved whole to a temporary file and swapped in, so that many
+    covers loading at once can't overwrite each other or leave a half-written file behind."""
+    if _art["cache"] is None:
+        try:
+            c = json.loads(ART_CACHE.read_text(encoding="utf-8"))
+            _art["cache"] = c if isinstance(c, dict) else {}
+        except Exception:
+            _art["cache"] = {}
+    return _art["cache"]
+
+
+def _art_save():
+    with _art["lock"]:
+        if not _art["dirty"]:
+            return
+        data = json.dumps(_art["cache"], ensure_ascii=False, indent=0)
+        _art["dirty"] = False
     try:
-        cache = json.loads(ART_CACHE.read_text(encoding="utf-8"))
+        tmp = ART_CACHE.with_suffix(".tmp")
+        tmp.write_text(data, encoding="utf-8")
+        os.replace(tmp, ART_CACHE)
     except Exception:
-        cache = {}
-    if key in cache:
-        return cache[key]
-    url = ""
+        _art["dirty"] = True
+
+
+def _same_artist(want, got):
+    w, g = curator_engine.norm(want), curator_engine.norm(got)
+    if not w:
+        return True
+    return w == g or w in g or g in w or w.split(" ")[0] == g.split(" ")[0]
+
+
+def _art_deezer(artist, title):
+    d = curator_engine.Deezer(DATA / "cache" / "deezer")
+    q = f'artist:"{artist}" track:"{title}"' if artist else title
+    hits = d.data("/search", q=q, limit=5) or (d.data("/search", q=f"{artist} {title}", limit=5) if artist else [])
+    for h in hits:
+        if _same_artist(artist, (h.get("artist") or {}).get("name", "")):
+            al = h.get("album") or {}
+            u = al.get("cover_xl") or al.get("cover_big") or ""
+            if u and "/images/cover//" not in u:          # Deezer's blank placeholder
+                return u
+    return ""
+
+
+def _art_itunes(artist, title):
+    now = time.time()
+    if now < _art["itunes_until"]:
+        return ""                                        # told to slow down: let the others answer for a minute
+    wait = _art["itunes_last"] + 1.5 - now               # about 40 a minute at most, under Apple's limit
+    if wait > 0:
+        time.sleep(min(wait, 3))
+    _art["itunes_last"] = time.time()
+    q = urllib.parse.urlencode({"term": f"{artist} {title}".strip(), "entity": "song", "limit": 5})
     try:
-        q = urllib.parse.urlencode({"term": f"{artist} {title}", "entity": "song", "limit": 1})
-        with urllib.request.urlopen(f"https://itunes.apple.com/search?{q}", timeout=6) as r:
+        req = urllib.request.Request(f"https://itunes.apple.com/search?{q}", headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=6) as r:
             hits = json.loads(r.read().decode("utf-8")).get("results", [])
-        if hits and hits[0].get("artworkUrl100"):
-            url = hits[0]["artworkUrl100"].replace("100x100bb", "400x400bb")
-    except Exception:
-        return ""  # offline or rate-limited: don't cache, try again next time
-    cache[key] = url
-    try:
-        ART_CACHE.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
-    except Exception:
-        pass
-    return url
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 429):
+            _art["itunes_until"] = time.time() + 60
+        raise
+    for h in hits:
+        if h.get("artworkUrl100") and _same_artist(artist, h.get("artistName", "")):
+            return h["artworkUrl100"].replace("100x100bb", "400x400bb")
+    return ""
+
+
+def _art_caa(artist, title):
+    """MusicBrainz finds the release, the Cover Art Archive has its front cover."""
+    if not artist:
+        return ""
+    q = f'recording:"{title}" AND artist:"{artist}"'
+    url = "https://musicbrainz.org/ws/2/recording?" + urllib.parse.urlencode({"query": q, "fmt": "json", "limit": 3})
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        recs = json.loads(r.read().decode("utf-8")).get("recordings", [])
+    for rec in recs:
+        for rel in rec.get("releases", [])[:4]:
+            if (rel.get("status") or "Official") != "Official":
+                continue
+            u = f"https://coverartarchive.org/release/{rel['id']}/front-500"
+            try:
+                with urllib.request.urlopen(urllib.request.Request(u, method="HEAD", headers={"User-Agent": UA}), timeout=6):
+                    return u
+            except Exception:
+                continue
+    return ""
+
+
+def album_art(artist, title, vid=""):
+    """A song's cover. Tried in turn: Deezer, Apple (iTunes), the Cover Art Archive; each answer has to be by
+    the same artist. If none has one, the YouTube video's own picture. Found covers are kept; a song with
+    none is looked up again after a few days, and a lookup that failed for a network reason isn't kept at all."""
+    artist = curator_engine.clean_artist(artist)
+    title = FEAT.sub("", VIDEO_NOISE.sub("", curator_engine.tidy(title))).strip() or title
+    key = f"{artist} — {title}".lower()
+    with _art["lock"]:
+        cache = _art_cache()
+        hit = cache.get(key)
+    if isinstance(hit, str) and hit:
+        return hit
+    if isinstance(hit, dict) and time.time() - hit.get("miss", 0) < ART_MISS_DAYS * 86400:
+        return youtube_thumb(vid)
+    url, failed = "", False
+    for source in (_art_deezer, _art_itunes, _art_caa):
+        try:
+            url = source(artist, title)
+        except Exception:
+            failed = True                               # offline, refused or busy: not a real "no cover"
+            url = ""
+        if url:
+            break
+    with _art["lock"]:
+        if url:
+            cache[key] = url; _art["dirty"] = True
+        elif not failed:
+            cache[key] = {"miss": time.time()}; _art["dirty"] = True
+    _art_save()
+    return url or youtube_thumb(vid)
+
+
+def youtube_thumb(vid):
+    vid = str(vid or "")
+    return f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg" if re.fullmatch(r"[\w-]{11}", vid) else ""
 
 
 def read_json(path, default):
@@ -1369,7 +1475,7 @@ def rename(data):
     return parse(move_note(path, title))
 
 
-IMG_HOSTS = (".mzstatic.com",)
+IMG_HOSTS = (".mzstatic.com", ".dzcdn.net", "coverartarchive.org", "i.ytimg.com")
 
 
 def fetch_image(url):
@@ -2332,7 +2438,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
         elif self.path.startswith("/api/art"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            self.send_json({"url": album_art(q.get("artist", [""])[0], q.get("title", [""])[0])})
+            self.send_json({"url": album_art(q.get("artist", [""])[0], q.get("title", [""])[0], q.get("id", [""])[0])})
         elif self.path.startswith("/api/insights"):
             self.send_json(insights())
         elif self.path.startswith("/api/recent"):

@@ -693,8 +693,12 @@ async function api(path, body) {
 const artCache = {};
 function artFor(t) {
   const k = name(t);
-  if (!(k in artCache)) artCache[k] = fetch('/api/art?' + new URLSearchParams({ artist: t.artist || '', title: t.title }))
-    .then(r => r.json()).then(j => (j.url || '').replace('400x400bb', '1000x1000bb')).catch(() => '');
+  if (!(k in artCache)) {
+    artCache[k] = fetch('/api/art?' + new URLSearchParams({ artist: t.artist || '', title: t.title, id: /^[\w-]{11}$/.test(t.id || '') ? t.id : '' }))
+      .then(r => r.json()).then(j => (j.url || '').replace('400x400bb', '1000x1000bb')).catch(() => '');
+    // no cover this time (offline, or every source busy): ask again in a minute rather than for the whole session
+    artCache[k].then(u => { if (!u || /ytimg/.test(u)) setTimeout(() => { if (artCache[k]) delete artCache[k]; }, 60000); });
+  }
   return artCache[k];
 }
 
@@ -1716,7 +1720,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-19.2';
+const PAGE_VERSION = '2026-12-19.3';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2290,7 +2294,8 @@ addEventListener('pagehide', leaveTrack);
 /* ---------------- home: all playlists */
 const pad3 = n => n ? String(n).padStart(3, '0') : '';
 const sourceTrack = s => { const [a, b] = s.source.split(' — '); return { title: b || s.source, artist: b ? a : '' }; };
-const sized = (u, px) => u.replace(/\d+x\d+bb/, `${px}x${px}bb`);
+const sized = (u, px) => u.replace(/\d+x\d+bb/, `${px}x${px}bb`)
+  .replace(/\/(\d+)x\1-000000-80-0-0\.jpg$/, `/${px <= 120 ? 120 : px <= 250 ? 250 : px <= 500 ? 500 : 1000}x${px <= 120 ? 120 : px <= 250 ? 250 : px <= 500 ? 500 : 1000}-000000-80-0-0.jpg`);   // Deezer's covers come in fixed sizes
 function openPlaylist(s) {
   if (!s) return;
   if (!sig || s.file !== sig.file) { leaveTrack(); aud.pause(); aud.removeAttribute('src'); delete aud.dataset.id; loadSignal(s); }
