@@ -129,29 +129,33 @@
   .first input{flex:1;background:rgba(255,255,255,.06);border:1px solid var(--faint);border-radius:8px;padding:12px 14px;color:var(--ink);font:inherit;outline:none}
   .first input:focus{border-color:rgba(244,241,236,.45)}
   .first button,.growbox .go{all:unset;cursor:pointer;padding:12px 18px;border-radius:8px;background:var(--ink);color:#111}
-  .growing{margin:16px 0 30px}
+  /* generating a signal: a small card floating in the corner, over every page */
+  .growing{position:fixed;left:20px;bottom:20px;z-index:12;width:340px;max-width:calc(100vw - 40px)}
   .growing:empty{display:none}
-  .gp{display:flex;gap:20px;align-items:center;padding:16px 20px 16px 16px;border:1px solid var(--faint);border-radius:12px;
-      background:rgba(20,18,16,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-  .gp .cov{width:76px;height:76px;flex:none;border-radius:3px;background:#14110f center/cover;box-shadow:0 12px 28px -12px #000}
-  .gp .body{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
-  .gp .kick{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);display:flex;justify-content:space-between;gap:12px}
-  .gp .kick b{font-weight:400;color:var(--ink);font-variant-numeric:tabular-nums}
-  .gp .seed{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .gp .seed small{font-size:13px;color:var(--mute)}
-  .gp ol{list-style:none;margin:2px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:rgba(244,241,236,.42)}
-  .gp li{display:flex;align-items:center;gap:6px}
-  .gp li::before{content:'';width:6px;height:6px;border-radius:50%;border:1px solid currentColor}
-  .gp li.done{color:rgba(244,241,236,.66)}
-  .gp li.done::before{background:currentColor}
-  .gp li.now{color:var(--ink)}
-  .gp li.now::before{background:#E2A54E;border-color:#E2A54E;box-shadow:0 0 0 3px rgba(226,165,78,.22)}
-  .gp li small{color:var(--mute);font-variant-numeric:tabular-nums}
-  .gp .bar{height:3px;margin-top:6px;border-radius:2px;background:rgba(244,241,236,.12);position:relative;overflow:hidden}
-  .gp .bar b{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--ink);transition:width .6s ease;overflow:hidden}
-  .gp .bar b::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:gpsheen 1.6s linear infinite}
+  @media (max-width:900px){.growing{bottom:88px}}
+  .gp{display:flex;gap:14px;align-items:flex-start;padding:12px 12px 14px;border:1px solid var(--faint);border-radius:12px;
+      background:rgba(20,18,16,.94);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 18px 44px -14px #000}
+  .gp .cov{width:52px;height:52px;flex:none;border-radius:3px;background:#14110f center/cover}
+  .gp .body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+  .gp .kick{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);display:flex;align-items:center;gap:8px}
+  .gp .kick span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gp .kick b{font-weight:400;letter-spacing:.04em;color:var(--ink);font-variant-numeric:tabular-nums}
+  .gp .min{all:unset;cursor:pointer;width:22px;height:22px;display:grid;place-items:center;border-radius:6px;color:var(--mute);font-size:14px;line-height:1}
+  .gp .min:hover,.gp .min:focus-visible{background:rgba(255,255,255,.08);color:var(--ink)}
+  .gp .seed{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gp .step{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gp .step b{font-weight:400;color:var(--ink)}
+  .gp .segs{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:7px}
+  .gp .segs i{height:3px;border-radius:2px;background:rgba(244,241,236,.14);position:relative;overflow:hidden}
+  .gp .segs i b{position:absolute;left:0;top:0;bottom:0;background:var(--ink);border-radius:2px;transition:width .6s ease}
+  .gp .segs i.now b{background:#E2A54E}
+  .gp .segs i.now b::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);animation:gpsheen 1.6s linear infinite}
   @keyframes gpsheen{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
-  @media (prefers-reduced-motion:reduce){.gp .bar b::after{animation:none;display:none}.gp .bar b{transition:none}}
+  .gpill{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:8px;padding:8px 14px 8px 12px;border-radius:999px;font-size:12px;
+         background:rgba(20,18,16,.94);border:1px solid var(--faint);box-shadow:0 12px 30px -12px #000;font-variant-numeric:tabular-nums}
+  .gpill::before{content:'';width:7px;height:7px;border-radius:50%;background:#E2A54E;box-shadow:0 0 0 3px rgba(226,165,78,.22)}
+  .gpill:hover,.gpill:focus-visible{border-color:rgba(244,241,236,.4)}
+  @media (prefers-reduced-motion:reduce){.gp .segs i.now b::after{animation:none;display:none}.gp .segs i b{transition:none}}
   .card.grow.busy .cv{border-style:solid;border-color:rgba(226,165,78,.5);color:var(--ink)}
   .card.grow .cv{background:transparent;border:1px dashed rgba(244,241,236,.25);box-shadow:none;display:grid;place-items:center;color:var(--mute);font-size:14px}
   .card.grow:hover .cv{border-color:rgba(244,241,236,.6);color:var(--ink)}
@@ -1712,7 +1716,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-19.1';
+const PAGE_VERSION = '2026-12-19.2';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2037,48 +2041,61 @@ const GROW_STEPS = [
   ['Going further out', /further out|candidates/i],
   ['Choosing the songs', /choos|writing|done/i],
 ];
-let growMax = 0;
+let growMax = 0, growSmall = false;
+try { growSmall = localStorage.getItem('curator-grow-small') === '1'; } catch {}
+document.body.appendChild($('growing'));       // floats over the home page and the player alike
 function growStep(stage) {
   const i = GROW_STEPS.findIndex(([, re]) => re.test(stage || ''));
   return i < 0 ? growMax : i;
 }
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function setGrowSmall(v) {
+  growSmall = v; try { localStorage.setItem('curator-grow-small', v ? '1' : '0'); } catch {}
+  $('growing').innerHTML = ''; if (lastGrow) growPanel(lastGrow);
+  $('growing').querySelector(v ? '.gpill' : '.min')?.focus();
+}
+let lastGrow = null;
 function growPanel(g) {
+  lastGrow = g;
   const el = $('growing');
-  let p = el.querySelector('.gp');
-  if (!p) {
-    el.innerHTML = '<div class="gp"><span class="cov" aria-hidden="true"></span><div class="body"><div class="kick"><span>Generating a new signal</span><b class="pct"></b></div>'
-      + '<div class="seed"></div><ol></ol><div class="bar" role="progressbar" aria-label="Generating a new signal" aria-valuemin="0" aria-valuemax="100"><b></b></div></div></div>';
-    p = el.querySelector('.gp'); p.dataset.seed = '\u0000';
-  }
   // steps only move forward, even when a later stage reuses an earlier one's name ("Finding the song" twice)
-  const i = Math.max(growMax, growStep(g.stage)); growMax = i;
-  const frac = i === growStep(g.stage) && g.total ? Math.min(1, g.done / g.total) : 0;
+  const cur = growStep(g.stage), i = Math.max(growMax, cur); growMax = i;
+  const frac = i === cur && g.total ? Math.min(1, g.done / g.total) : 0;
   const pct = Math.min(99, Math.round((i + frac) / GROW_STEPS.length * 100));
   const secs = g.started ? Math.max(0, Date.now() / 1000 - g.started) : 0;
-  p.querySelector('.pct').textContent = `${pct}%${secs >= 2 ? ' · ' + clock(secs) : ''}`;
-  p.querySelector('.bar').setAttribute('aria-valuenow', pct);
-  p.querySelector('.bar b').style.width = Math.max(3, pct) + '%';
+  const when = `${pct}%${secs >= 2 ? ' · ' + clock(secs) : ''}`;
+  if (growSmall) {
+    let b = el.querySelector('.gpill');
+    if (!b) { el.innerHTML = '<button class="gpill" aria-label="Show the progress of the new signal"></button>'; b = el.querySelector('.gpill'); b.onclick = () => setGrowSmall(false); }
+    b.textContent = `Generating a signal · ${when}`;
+    return;
+  }
+  let p = el.querySelector('.gp');
+  if (!p) {
+    el.innerHTML = '<div class="gp" role="group" aria-label="Generating a new signal"><span class="cov" aria-hidden="true"></span><div class="body">'
+      + '<div class="kick"><span>Generating a signal</span><b class="pct"></b><button class="min" aria-label="Make smaller" title="Make smaller">–</button></div>'
+      + '<div class="seed"></div><div class="step"></div>'
+      + '<div class="segs" role="progressbar" aria-label="Generating a new signal" aria-valuemin="0" aria-valuemax="100"></div></div></div>';
+    p = el.querySelector('.gp'); p.dataset.seed = '\u0000';
+    p.querySelector('.min').onclick = () => setGrowSmall(true);
+    const segs = p.querySelector('.segs'); GROW_STEPS.forEach(() => { const x = document.createElement('i'); x.appendChild(document.createElement('b')); segs.appendChild(x); });
+  }
+  p.querySelector('.pct').textContent = when;
   const seedTxt = /^https?:|youtu/.test(g.seed || '') ? '' : (g.seed || '');
   if (p.dataset.seed !== seedTxt) {
     p.dataset.seed = seedTxt;
-    const sd = p.querySelector('.seed');
-    sd.textContent = seedTxt ? 'From ' + seedTxt : 'Looking up your link…';
-    if (g.lean?.length && !seedTxt.startsWith('how you feel')) { const sm = document.createElement('small'); sm.textContent = ' · leaning into ' + g.lean.join(', '); sd.appendChild(sm); }
+    const sd = p.querySelector('.seed'); sd.textContent = seedTxt ? 'From ' + seedTxt : 'Looking up your link…'; sd.title = sd.textContent;
     const [ar, ...rest] = seedTxt.split(' — ');
     const cov = p.querySelector('.cov'); cov.style.backgroundImage = '';
     if (rest.length) artFor({ artist: ar, title: rest.join(' — ') }).then(u => { if (u && p.dataset.seed === seedTxt) cov.style.backgroundImage = `url("${u}")`; });
   }
-  const ol = p.querySelector('ol'); ol.innerHTML = '';
-  GROW_STEPS.forEach(([label], k) => {
-    const li = document.createElement('li'); li.textContent = label;
-    li.className = k < i ? 'done' : k === i ? 'now' : '';
-    if (k === i) {
-      li.setAttribute('aria-current', 'step');
-      if (g.total > 1 && i === growStep(g.stage)) { const sm = document.createElement('small'); sm.textContent = `${Math.min(g.done, g.total)}/${g.total}`; li.appendChild(sm); }
-    }
-    ol.appendChild(li);
-  });
+  const st = p.querySelector('.step'); st.innerHTML = '';
+  const nb = document.createElement('b'); nb.textContent = GROW_STEPS[i][0]; st.appendChild(nb);
+  st.append(` · step ${i + 1} of ${GROW_STEPS.length}` + (i === cur && g.total > 1 ? ` · ${Math.min(g.done, g.total)}/${g.total}` : ''));
+  if (g.lean?.length) st.append(' · leaning ' + g.lean.slice(0, 2).join(', '));
+  st.title = st.textContent;
+  const segs = p.querySelector('.segs'); segs.setAttribute('aria-valuenow', pct); segs.setAttribute('aria-valuetext', `${pct}%, ${GROW_STEPS[i][0]}`);
+  [...segs.children].forEach((x, k) => { x.className = k === i ? 'now' : ''; x.firstChild.style.width = (k < i ? 100 : k === i ? Math.max(6, frac * 100) : 0) + '%'; });
 }
 async function watchGrow() {
   let g; try { g = await api('/api/generate'); } catch { return; }
@@ -2092,7 +2109,7 @@ async function watchGrow() {
     growSeen = true; growPanel(g);
     growPoll = setTimeout(watchGrow, 600); return;
   }
-  el.innerHTML = ''; growMax = 0;
+  el.innerHTML = ''; growMax = 0; lastGrow = null;
   if (!growSeen) return;
   growSeen = false;
   if (g.error) { toast(g.error); return; }
