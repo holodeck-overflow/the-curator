@@ -1154,7 +1154,7 @@ function loadSignal(s, keepId) {
   document.body.classList.remove('virtual');
   tracks = s.tracks.map(t => ({ ...t }));
   const [a, b] = s.source.split(' — ');
-  const source = { id: s.sourceId, title: b || s.source, artist: b ? a : '', local: s.sourceLocal, isSource: true };
+  const source = { id: s.sourceId, title: b || s.source, artist: b ? a : '', local: s.sourceLocal, isSource: true, feel: s.sourceFeel || '' };
   list = [source, ...tracks.filter(t => !t.removed)];
   $('pltitle').textContent = s.title;
   document.querySelectorAll('#pllist button').forEach(b => b.classList.toggle('cur', b.dataset.file === s.file));
@@ -1273,7 +1273,8 @@ function show(t) {
 }
 function syncFeel() {
   const src = !now || now.isSource;
-  ['bLove', 'bUp', 'bDown', 'bMore'].forEach(id => $(id).disabled = src);
+  ['bLove', 'bUp'].forEach(id => $(id).disabled = !now);          // a playlist's own song can be loved too
+  ['bDown', 'bMore'].forEach(id => $(id).disabled = src);
   $('bNote').disabled = !now;
   $('bLove').setAttribute('aria-pressed', now?.feel === 'love');
   $('bUp').setAttribute('aria-pressed', now?.feel === 'up');
@@ -1317,7 +1318,7 @@ function nextFrom(d, auto) {
 const toggle = () => { hookAudio(); aud.dataset.id === now?.id ? (aud.paused ? aud.play() : aud.pause()) : play(now); };
 
 function setFeel(f) {
-  if (!now || now.isSource) return;
+  if (!now || (now.isSource && f === 'down')) return;
   applyFeel(now, f);
 }
 
@@ -1748,7 +1749,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-19.4';
+const PAGE_VERSION = '2026-12-19.5';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2508,10 +2509,24 @@ function onMenu(el, build) {
   el.addEventListener('click', e => { if (fired) { e.preventDefault(); e.stopImmediatePropagation(); fired = false; } }, true);
 }
 
+/* a heart or thumbs up on the song a playlist grew from: kept in that playlist's note */
+async function applySourceFeel(t, f) {
+  if (f === 'down') return;
+  const file = fileOf(t), v = t.feel === f ? '' : f;
+  if (!file) return;
+  try { await api('/api/feel', { file, id: t.id, feel: v }); } catch (e) { toast('Not saved: ' + e.message); return; }
+  const s = signals.find(x => x.file === file); if (s) s.sourceFeel = v;
+  if (sig && sig.file === file) sig.sourceFeel = v;
+  [t, ...list, ...tracks].forEach(x => { if (x && x.isSource && x.id === t.id) x.feel = v; });
+  syncFeel();
+  if (document.body.classList.contains('athome')) renderHome(); else renderShelf();
+  if (t !== now && v) toast((v === 'love' ? 'Loved ' : 'Liked ') + t.title);
+}
 /* hearts and thumbs on any song, wherever it's shown, saved in the playlist it lives in */
 const fileOf = t => t.file || (sig && !sig.virtual ? sig.file : '');
 async function applyFeel(t, f) {
-  if (!t || t.isSource) return;
+  if (!t) return;
+  if (t.isSource) return applySourceFeel(t, f);
   if (t.album && !fileOf(t)) { toast('Hearts on album songs aren’t kept yet'); return; }
   const v = t.feel === f ? '' : f, file = fileOf(t);
   const same = x => x && x.id === t.id && fileOf(x) === file;
@@ -2529,8 +2544,8 @@ function songMenu(t) {
   const file = fileOf(t), inList = list.includes(t);
   const playing = t === now && aud.dataset.id === t.id && !aud.paused;
   return { head: name(t), items: [
-    !t.isSource && file && { label: 'Love', icon: '♥', on: t.feel === 'love', act: () => applyFeel(t, 'love') },
-    !t.isSource && file && { label: 'Thumbs up', icon: '↑', on: t.feel === 'up', act: () => applyFeel(t, 'up') },
+    file && { label: 'Love', icon: '♥', on: t.feel === 'love', act: () => applyFeel(t, 'love') },
+    file && { label: 'Thumbs up', icon: '↑', on: t.feel === 'up', act: () => applyFeel(t, 'up') },
     !t.isSource && file && { label: 'Thumbs down', icon: '↓', on: t.feel === 'down', act: () => applyFeel(t, 'down') },
     '-',
     t.local && { label: playing ? 'Pause' : 'Play', icon: playing ? '❙❙' : '▶',
@@ -2572,10 +2587,17 @@ let homeView = 'signals';
 try { if (localStorage.getItem('curator-view') === 'liked') homeView = 'liked'; } catch {}
 function likedTracks() {
   const out = [], seen = new Set();
-  [...signals].reverse().forEach(s => s.tracks.forEach(t => {          // newest playlists first
-    if (t.removed || (t.feel !== 'love' && t.feel !== 'up') || seen.has(t.id)) return;
-    seen.add(t.id); out.push({ ...t, file: s.file, from: s.title });
-  }));
+  [...signals].reverse().forEach(s => {          // newest playlists first
+    if ((s.sourceFeel === 'love' || s.sourceFeel === 'up') && s.sourceId && !seen.has(s.sourceId)) {   // the song it grew from
+      const [a, b] = s.source.split(' — '); seen.add(s.sourceId);
+      out.push({ id: s.sourceId, title: b || s.source, artist: b ? a : '', label: s.source, local: s.sourceLocal, isSource: true,
+                 feel: s.sourceFeel, file: s.file, from: s.title, stats: s.sourceStats || {} });
+    }
+    s.tracks.forEach(t => {
+      if (t.removed || (t.feel !== 'love' && t.feel !== 'up') || seen.has(t.id)) return;
+      seen.add(t.id); out.push({ ...t, file: s.file, from: s.title });
+    });
+  });
   return out.sort((a, b) => (a.feel === 'love' ? 0 : 1) - (b.feel === 'love' ? 0 : 1));
 }
 function applyView() {
@@ -2847,7 +2869,7 @@ function allSongs() {
   const out = [], seen = new Set();
   [...signals].reverse().forEach(s => {
     const [a, b] = s.source.split(' — ');
-    const src = { id: s.sourceId, title: b || s.source, artist: b ? a : '', local: s.sourceLocal, isSource: true, file: s.file, from: s.title, label: s.source };
+    const src = { id: s.sourceId, title: b || s.source, artist: b ? a : '', local: s.sourceLocal, isSource: true, file: s.file, from: s.title, label: s.source, feel: s.sourceFeel || '' };
     [src, ...s.tracks.filter(t => !t.removed)].forEach(t => {
       if (!t.id || seen.has(t.id)) return; seen.add(t.id);
       out.push(t.isSource ? src : { ...t, file: s.file, from: s.title });

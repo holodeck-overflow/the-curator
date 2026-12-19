@@ -57,7 +57,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.19.4"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.19.5"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -149,6 +149,7 @@ def parse(path, deleted=False):
         "file": rel_name(path), "title": meta.get("title") or path.stem,
         "signal": number, "from": parent.group(1) if parent else "", "created": str(meta.get("created", "")),
         "source": src, "sourceId": meta.get("source_id", ""),
+        "sourceFeel": meta.get("source_feel", "") if meta.get("source_feel", "") in ("love", "up") else "",
         "carrier": meta.get("carrier", ""), "validated": meta.get("validated", ""),
         "sourceNotes": source_notes, "tracks": tracks, "notes": notes,
         "playlistUrl": playlist_url(meta.get("source_id", ""), tracks),
@@ -1599,6 +1600,11 @@ def set_feel(data):
     vid, feel = str(data.get("id") or ""), str(data.get("feel") or "")
     if feel not in FEELS + ("",):
         raise ValueError("Unknown feeling.")
+    if vid and vid == s.get("sourceId") and not any(t["id"] == vid for t in s["tracks"]):
+        if feel == "down":                       # the song a playlist grew from can be loved, not marked down
+            raise ValueError("A signal's own song can be loved or given a thumbs up.")
+        set_front(path, "source_feel", feel)     # kept in the note's header, beside source and source_id
+        return parse(path)
     if not any(t["id"] == vid for t in s["tracks"]):
         raise ValueError("That song isn't in this playlist.")
     rows = [t for t in s["tracks"] if not t["removed"]] + [t for t in s["tracks"] if t["removed"]]
@@ -2117,6 +2123,11 @@ def thread_evidence(sigs):
     songs, _ = listening_stats()
     out, seen = [], set()
     for s in sigs:
+        if s.get("sourceFeel") and s.get("sourceId") and s["sourceId"] not in seen:
+            seen.add(s["sourceId"])
+            out.append({"artist": s["source"].split(" — ")[0], "label": s["source"],
+                        "weight": 3 if s["sourceFeel"] == "love" else 2,
+                        "why": "which you loved" if s["sourceFeel"] == "love" else "which you gave a thumbs up"})
         for t in s["tracks"]:
             if t["id"] in seen or t["pending"]:
                 continue
@@ -2145,6 +2156,12 @@ def seed_suggestions(limit=6):
     grew = {s["sourceId"]: Path(s["file"]).stem for s in sigs}
     songs, _ = listening_stats()
     out, seen = [], set()
+    for s in sigs:                                   # the songs your playlists grew from, when you loved them
+        if s.get("sourceFeel") and s.get("sourceId") and s["sourceId"] not in seen:
+            seen.add(s["sourceId"])
+            out.append({"id": s["sourceId"], "label": s["source"], "from": s["file"], "group": "fav",
+                        "weight": 100 + (3 if s["sourceFeel"] == "love" else 2),
+                        "reason": ("you loved it" if s["sourceFeel"] == "love" else "you gave it a thumbs up") + f" · grew {Path(s['file']).stem}"})
     for s in reversed(sigs):
         for t in s["tracks"]:
             if t["id"] in seen or t["pending"] or t["removed"]:
