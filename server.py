@@ -57,7 +57,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.19.6"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.19.7"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -2066,12 +2066,42 @@ def local_of(data):
 
 
 
+import leo as curator_leo        # noqa: E402
+
+
+def leo_card():
+    """Leo for the signal being generated: drawn in the style of the decade its song comes from (the song's
+    first release, as MusicBrainz knows it); with no year, in a style picked at random from the others.
+    Until the song has been looked up, the app's own Leo stands in."""
+    with gen_lock:
+        g = dict(gen)
+    if g.get("leo"):
+        return dict(curator_leo.card(g["leo"]), provisional=False)
+    label = g.get("seed") or ""
+    artist, _, title = label.partition(" — ")
+    year, settled = None, False
+    if title:
+        try:
+            hit = knowledge().get(f"song:{curator_threads.norm(artist)}|{curator_threads.norm(title)}", fresh=False)
+            year = int(hit["era"]) if hit and hit.get("era") else None
+        except Exception:
+            year = None
+        settled = bool(year) or not re.match(r"^(finding (the|a) song|reading the songs you love)", g.get("stage", ""), re.I)
+    key = curator_leo.for_year(year, label) if year else (curator_leo.any_style(label) if settled else None)
+    if key:
+        with gen_lock:
+            if gen.get("seed") == label:
+                gen["leo"] = key
+        return dict(curator_leo.card(key), provisional=False, year=year)
+    return dict(curator_leo.card("app"), provisional=True)
+
+
 def knowledge():
     if not _kb:
         _kb.append(curator_kb.KB(DATA / "kb.sqlite", clean=curator_threads.tag_name))
     return _kb[0]
 
-gen = {"running": False, "stage": "", "done": 0, "total": 0, "file": "", "error": "", "seed": "", "dry": None}
+gen = {"running": False, "stage": "", "done": 0, "total": 0, "file": "", "error": "", "seed": "", "dry": None, "leo": None}
 gen_lock = threading.Lock()
 
 
@@ -2258,7 +2288,7 @@ def generate(data):
     if not query and not data.get("id"):
         query = "how you feel: " + ", ".join(lean)
     with gen_lock:
-        gen.update(running=True, stage="Finding the song", done=0, total=1, file="", error="", seed=query, dry=None,
+        gen.update(running=True, stage="Finding the song", done=0, total=1, file="", error="", seed=query, dry=None, leo=None,
                    started=time.time(), lean=lean, feeling_text=clean(data.get("feeling_text"), 200))
     threading.Thread(target=_generate, args=(data,), daemon=True).start()
     return dict(gen)
@@ -2558,6 +2588,10 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/curator.html")
             self.end_headers()
+        elif self.path.startswith("/api/leo-assets"):
+            self.send_json({"css": curator_leo.KEYFRAMES, "defs": curator_leo.DEFS})
+        elif self.path.startswith("/api/leo"):
+            self.send_json(leo_card() if gen.get("running") else curator_leo.card(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("style", ["app"])[0]))
         elif self.path.startswith("/api/art-options"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             self.send_json(art_options(q.get("artist", [""])[0], q.get("title", [""])[0], q.get("id", [""])[0]))

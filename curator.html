@@ -136,22 +136,11 @@
   .gp{display:flex;gap:14px;align-items:flex-start;padding:12px 12px 14px;border:1px solid var(--faint);border-radius:12px;
       background:rgba(20,18,16,.94);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 18px 44px -14px #000}
   .gp .cov{width:56px;height:56px;flex:none;border-radius:8px;background:rgba(255,255,255,.03);display:grid;place-items:center;overflow:hidden}
-  /* Leo, the Curator's record, while a signal is generating */
-  .leo{width:56px;height:56px;display:block}
-  .leo .bob{animation:leobob 2.4s ease-in-out infinite}
-  .leo .spin{transform-box:fill-box;transform-origin:center;animation:leospin 2.8s linear infinite}
-  .leo .note{opacity:0;animation:leonote 2.6s ease-out infinite}
-  .leo .note.n2{animation-delay:1.3s}
-  .leo .found,.leo .spark{display:none}
-  .cov.found .leo .hum,.cov.found .leo .note{display:none}
-  .cov.found .leo .found,.cov.found .leo .spark{display:inline}
-  .leo .spark{transform-box:fill-box;transform-origin:center;animation:leotw 1.4s ease-in-out infinite}
-  .leo .spark.s2{animation-delay:.7s}
-  @keyframes leobob{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.5px)}}
-  @keyframes leospin{to{transform:rotate(360deg)}}
-  @keyframes leonote{0%{opacity:0;transform:translate(0,4px)}25%{opacity:1}100%{opacity:0;transform:translate(5px,-16px)}}
-  @keyframes leotw{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.6)}}
-  @media (prefers-reduced-motion:reduce){.leo .bob,.leo .spin,.leo .spark{animation:none}.leo .note{animation:none;opacity:.8}.leo .note.n2{display:none}}
+  /* Leo, the Curator's record, while a signal is generating: drawn in a style picked for the song */
+  .gp .cov .lf{display:none}
+  .gp .cov.found .lw{display:none}
+  .gp .cov.found .lf{display:block}
+  .gp .cov svg{display:block}
   .gp .body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
   .gp .kick{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);display:flex;align-items:center;gap:8px}
   .gp .kick span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1765,7 +1754,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-19.6';
+const PAGE_VERSION = '2026-12-19.7';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2121,7 +2110,7 @@ function growPanel(g) {
   }
   let p = el.querySelector('.gp');
   if (!p) {
-    el.innerHTML = '<div class="gp" role="group" aria-label="Generating a new signal"><span class="cov" aria-hidden="true"><svg class="leo" viewBox="-64 -64 128 128" aria-hidden="true"><g class="bob"><g class="spin"><circle r="47" fill="#121010" stroke="#3A3438" stroke-width="2"/><g fill="none" stroke="#2A2626" stroke-width=".7"><circle r="26"/><circle r="30"/><circle r="34"/><circle r="38"/><circle r="42"/></g><path d="M-33 -30A44 44 0 0 1 -8 -43" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="3" stroke-linecap="round"/><path d="M30 33A44 44 0 0 1 12 42" fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="2.5" stroke-linecap="round"/></g><circle r="20" fill="#E2A54E"/><g transform="scale(.435)"><circle cx="-22" cy="5" r="4.5" fill="#C98C45"/><circle cx="22" cy="5" r="4.5" fill="#C98C45"/><g class="hum"><path d="M-26 -9q8.5 7 17 0M9 -9q8.5 7 17 0" stroke="#1A1210" stroke-width="3.4" stroke-linecap="round" fill="none"/></g><g class="found"><circle cx="-17" cy="-6" r="4.6" fill="#1A1210"/><circle cx="17" cy="-6" r="4.6" fill="#1A1210"/><circle cx="-15.4" cy="-7.6" r="1.5" fill="#fff"/><circle cx="18.6" cy="-7.6" r="1.5" fill="#fff"/></g><ellipse cy="14" rx="5" ry="7" fill="#1A1210"/></g></g><g class="note"><g transform="translate(38 -22)" fill="#F4F1EC"><ellipse rx="3.6" ry="2.8" transform="rotate(-20)"/><rect x="2.4" y="-13" width="1.3" height="13"/><path d="M3.7 -13q5.5 3 4 8q-1 -3.4 -4 -4.4z"/></g></g><g class="note n2"><g transform="translate(27 -30) scale(.75)" fill="#F4F1EC"><ellipse rx="3.6" ry="2.8" transform="rotate(-20)"/><rect x="2.4" y="-13" width="1.3" height="13"/><path d="M3.7 -13q5.5 3 4 8q-1 -3.4 -4 -4.4z"/></g></g><path class="spark" d="M44 -50Q44 -44 50 -44Q44 -44 44 -38Q44 -44 38 -44Q44 -44 44 -50z" fill="#fff"/><path class="spark s2" d="M-46 40Q-46 44 -42 44Q-46 44 -46 48Q-46 44 -50 44Q-46 44 -46 40z" fill="#fff"/></svg></span><div class="body">'
+    el.innerHTML = '<div class="gp" role="group" aria-label="Generating a new signal"><span class="cov" aria-hidden="true"><span class="lw"></span><span class="lf"></span></span><div class="body">'
       + '<div class="kick"><span>Generating a signal</span><b class="pct"></b><button class="min" aria-label="Make smaller" title="Make smaller">–</button></div>'
       + '<div class="seed"></div><div class="step"></div>'
       + '<div class="segs" role="progressbar" aria-label="Generating a new signal" aria-valuemin="0" aria-valuemax="100"></div></div></div>';
@@ -2136,6 +2125,7 @@ function growPanel(g) {
     const sd = p.querySelector('.seed'); sd.textContent = seedTxt ? 'From ' + seedTxt : 'Looking up your link…'; sd.title = sd.textContent;
   }
   p.querySelector('.cov').classList.toggle('found', i === GROW_STEPS.length - 1);   // Leo looks up when the songs are being chosen
+  leoFor(p);
   const st = p.querySelector('.step'); st.innerHTML = '';
   const nb = document.createElement('b'); nb.textContent = GROW_STEPS[i][0]; st.appendChild(nb);
   st.append(` · step ${i + 1} of ${GROW_STEPS.length}` + (i === cur && g.total > 1 ? ` · ${Math.min(g.done, g.total)}/${g.total}` : ''));
@@ -2143,6 +2133,29 @@ function growPanel(g) {
   st.title = st.textContent;
   const segs = p.querySelector('.segs'); segs.setAttribute('aria-valuenow', pct); segs.setAttribute('aria-valuetext', `${pct}%, ${GROW_STEPS[i][0]}`);
   [...segs.children].forEach((x, k) => { x.className = k === i ? 'now' : ''; x.firstChild.style.width = (k < i ? 100 : k === i ? Math.max(6, frac * 100) : 0) + '%'; });
+}
+/* Leo in the progress card: the server picks his style (the song's decade, or a random one) and draws him */
+let leoAssets = null, leoKey = '', leoAsked = 0;
+async function leoFor(p) {
+  const cov = p.querySelector('.cov');
+  if (leoKey && cov.dataset.key === leoKey && !cov.dataset.provisional) return;
+  if (Date.now() - leoAsked < 1500) return;
+  leoAsked = Date.now();
+  try {
+    if (!leoAssets) {
+      leoAssets = await api('/api/leo-assets');
+      const st = document.createElement('style'); st.textContent = leoAssets.css; document.head.appendChild(st);
+      const d = document.createElement('div'); d.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+      d.innerHTML = `<svg width="0" height="0" aria-hidden="true">${leoAssets.defs}</svg>`; document.body.appendChild(d);
+    }
+    const c = await api('/api/leo');
+    if (cov.dataset.key === c.key && !!cov.dataset.provisional === !!c.provisional) return;
+    leoKey = c.key; cov.dataset.key = c.key;
+    if (c.provisional) cov.dataset.provisional = '1'; else delete cov.dataset.provisional;
+    cov.style.background = c.bg;
+    cov.querySelector('.lw').innerHTML = c.work; cov.querySelector('.lf').innerHTML = c.found;
+    cov.title = c.provisional ? '' : `Leo, ${c.name}${c.era ? ' · ' + c.era : ''}${c.year ? ' (the song is from ' + c.year + ')' : ''}`;
+  } catch {}
 }
 async function watchGrow() {
   let g; try { g = await api('/api/generate'); } catch { return; }
@@ -2156,7 +2169,7 @@ async function watchGrow() {
     growSeen = true; growPanel(g);
     growPoll = setTimeout(watchGrow, 600); return;
   }
-  el.innerHTML = ''; growMax = 0; lastGrow = null;
+  el.innerHTML = ''; growMax = 0; lastGrow = null; leoKey = '';
   if (!growSeen) return;
   growSeen = false;
   if (g.error) { toast(g.error); return; }
