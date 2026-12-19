@@ -33,7 +33,9 @@
   .status i b{position:absolute;left:0;top:0;bottom:0;background:var(--ink);transition:width .6s}
   .panel{display:none;margin-top:8px;width:280px;padding:8px;background:rgba(20,18,16,.95);
          border:1px solid var(--faint);border-radius:10px}
-  header.open .panel{display:block}
+  header.open .panel{display:flex;flex-direction:column;max-height:calc(100vh - 130px);box-sizing:border-box}
+  #panel>*:not(#pllist){flex-shrink:0}
+  #pllist{flex:0 1 auto;min-height:72px;overflow-y:auto;overscroll-behavior:contain}   /* a long list scrolls; the actions below always fit */
   .panel button{all:unset;display:block;width:100%;box-sizing:border-box;padding:8px 10px;border-radius:6px;cursor:pointer;
                 white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .panel button:hover,.panel button:focus-visible{background:rgba(255,255,255,.07)}
@@ -1754,7 +1756,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-19.8';
+const PAGE_VERSION = '2026-12-19.9';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2599,6 +2601,7 @@ function playlistMenu(s) {
     { label: 'Grow a new signal from its song', icon: '✦', act: () => grow({ id: s.sourceId, label: s.source, from: s.file }) },
     { label: 'Change cover…', icon: '▣', act: () => openCover(sourceTrack(s)) },
     s.playlistUrl && { label: 'Open as a YouTube playlist', icon: '', act: () => window.open(s.playlistUrl, '_blank', 'noopener') },
+    s.playlistUrl && { label: 'Copy YouTube playlist link', icon: '', act: () => copy(s.playlistUrl, 'YouTube playlist link') },
     '-',
     { label: 'Rename…', icon: '', act: () => ask(`Rename this playlist (it keeps its number, ${pad3(s.signal) || 'new'})`, bare(s.title), 'Rename', async v => {
         const r = await api('/api/rename', { file: s.file, title: v }); await refresh(sig?.file === s.file ? r.file : undefined); }) },
