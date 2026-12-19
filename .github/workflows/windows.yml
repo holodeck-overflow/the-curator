@@ -42,8 +42,8 @@ jobs:
       - name: The app window (launcher)
         run: |
           python -m pip install --quiet pywebview pyinstaller
-          python -m PyInstaller --noconfirm --clean --windowed --name "The Curator" --icon app/curator.ico `
-            --distpath build/stage/app --workpath build/pyi --specpath build/pyi app/launcher.py
+          python -m PyInstaller --noconfirm --clean --windowed --name "The Curator" --icon "$PWD/app/curator.ico" `
+            --distpath build/stage/app --workpath build/pyi --specpath build/pyi "$PWD/app/launcher.py"
           if (!(Test-Path "build/stage/app/The Curator/The Curator.exe")) { throw "launcher didn't build" }
 
       - name: Python for the curator
