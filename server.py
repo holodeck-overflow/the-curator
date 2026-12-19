@@ -57,7 +57,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.17.11"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.19.1"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -2030,7 +2030,8 @@ def generate(data):
     if not query and not data.get("id"):
         query = "how you feel: " + ", ".join(lean)
     with gen_lock:
-        gen.update(running=True, stage="Finding the song", done=0, total=1, file="", error="", seed=query, dry=None)
+        gen.update(running=True, stage="Finding the song", done=0, total=1, file="", error="", seed=query, dry=None,
+                   started=time.time(), lean=lean, feeling_text=clean(data.get("feeling_text"), 200))
     threading.Thread(target=_generate, args=(data,), daemon=True).start()
     return dict(gen)
 
@@ -2063,6 +2064,8 @@ def _generate(data):
                 pick = f"{hit['artist']['name']} — {curator_engine.tidy(hit['title'])}"
             vid, label = resolve_track(pick)
             label = pick
+        with gen_lock:
+            gen.update(seed=label)              # the song's name, not the link or words it was found from
         artist, _, title = label.partition(" — ")
         if not title:
             artist, title = "", label

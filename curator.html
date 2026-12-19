@@ -129,9 +129,30 @@
   .first input{flex:1;background:rgba(255,255,255,.06);border:1px solid var(--faint);border-radius:8px;padding:12px 14px;color:var(--ink);font:inherit;outline:none}
   .first input:focus{border-color:rgba(244,241,236,.45)}
   .first button,.growbox .go{all:unset;cursor:pointer;padding:12px 18px;border-radius:8px;background:var(--ink);color:#111}
-  .growing{margin-top:16px;font-size:13px;color:var(--mute);min-height:20px}
-  .growing i{display:block;height:1px;margin-top:8px;background:var(--faint);position:relative;overflow:hidden}
-  .growing i b{position:absolute;left:0;top:0;bottom:0;background:var(--ink);transition:width .4s}
+  .growing{margin:16px 0 30px}
+  .growing:empty{display:none}
+  .gp{display:flex;gap:20px;align-items:center;padding:16px 20px 16px 16px;border:1px solid var(--faint);border-radius:12px;
+      background:rgba(20,18,16,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+  .gp .cov{width:76px;height:76px;flex:none;border-radius:3px;background:#14110f center/cover;box-shadow:0 12px 28px -12px #000}
+  .gp .body{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+  .gp .kick{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);display:flex;justify-content:space-between;gap:12px}
+  .gp .kick b{font-weight:400;color:var(--ink);font-variant-numeric:tabular-nums}
+  .gp .seed{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gp .seed small{font-size:13px;color:var(--mute)}
+  .gp ol{list-style:none;margin:2px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:rgba(244,241,236,.42)}
+  .gp li{display:flex;align-items:center;gap:6px}
+  .gp li::before{content:'';width:6px;height:6px;border-radius:50%;border:1px solid currentColor}
+  .gp li.done{color:rgba(244,241,236,.66)}
+  .gp li.done::before{background:currentColor}
+  .gp li.now{color:var(--ink)}
+  .gp li.now::before{background:#E2A54E;border-color:#E2A54E;box-shadow:0 0 0 3px rgba(226,165,78,.22)}
+  .gp li small{color:var(--mute);font-variant-numeric:tabular-nums}
+  .gp .bar{height:3px;margin-top:6px;border-radius:2px;background:rgba(244,241,236,.12);position:relative;overflow:hidden}
+  .gp .bar b{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--ink);transition:width .6s ease;overflow:hidden}
+  .gp .bar b::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:gpsheen 1.6s linear infinite}
+  @keyframes gpsheen{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+  @media (prefers-reduced-motion:reduce){.gp .bar b::after{animation:none;display:none}.gp .bar b{transition:none}}
+  .card.grow.busy .cv{border-style:solid;border-color:rgba(226,165,78,.5);color:var(--ink)}
   .card.grow .cv{background:transparent;border:1px dashed rgba(244,241,236,.25);box-shadow:none;display:grid;place-items:center;color:var(--mute);font-size:14px}
   .card.grow:hover .cv{border-color:rgba(244,241,236,.6);color:var(--ink)}
   .growbox{position:fixed;inset:0;z-index:20;display:none;place-items:center;background:rgba(0,0,0,.45)}
@@ -1691,7 +1712,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-17.11';
+const PAGE_VERSION = '2026-12-19.1';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2008,18 +2029,70 @@ async function grow(body) {
   if (!document.body.classList.contains('athome')) goHome();
   growSeen = true; clearTimeout(growPoll); watchGrow();
 }
+/* the steps a signal goes through, as the server names them */
+const GROW_STEPS = [
+  ['Finding the song', /^finding (the|a) song/i],
+  ['Reading your taste', /songs you love/i],
+  ['Exploring its neighbours', /source|neighbour/i],
+  ['Going further out', /further out|candidates/i],
+  ['Choosing the songs', /choos|writing|done/i],
+];
+let growMax = 0;
+function growStep(stage) {
+  const i = GROW_STEPS.findIndex(([, re]) => re.test(stage || ''));
+  return i < 0 ? growMax : i;
+}
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function growPanel(g) {
+  const el = $('growing');
+  let p = el.querySelector('.gp');
+  if (!p) {
+    el.innerHTML = '<div class="gp"><span class="cov" aria-hidden="true"></span><div class="body"><div class="kick"><span>Generating a new signal</span><b class="pct"></b></div>'
+      + '<div class="seed"></div><ol></ol><div class="bar" role="progressbar" aria-label="Generating a new signal" aria-valuemin="0" aria-valuemax="100"><b></b></div></div></div>';
+    p = el.querySelector('.gp'); p.dataset.seed = '\u0000';
+  }
+  // steps only move forward, even when a later stage reuses an earlier one's name ("Finding the song" twice)
+  const i = Math.max(growMax, growStep(g.stage)); growMax = i;
+  const frac = i === growStep(g.stage) && g.total ? Math.min(1, g.done / g.total) : 0;
+  const pct = Math.min(99, Math.round((i + frac) / GROW_STEPS.length * 100));
+  const secs = g.started ? Math.max(0, Date.now() / 1000 - g.started) : 0;
+  p.querySelector('.pct').textContent = `${pct}%${secs >= 2 ? ' · ' + clock(secs) : ''}`;
+  p.querySelector('.bar').setAttribute('aria-valuenow', pct);
+  p.querySelector('.bar b').style.width = Math.max(3, pct) + '%';
+  const seedTxt = /^https?:|youtu/.test(g.seed || '') ? '' : (g.seed || '');
+  if (p.dataset.seed !== seedTxt) {
+    p.dataset.seed = seedTxt;
+    const sd = p.querySelector('.seed');
+    sd.textContent = seedTxt ? 'From ' + seedTxt : 'Looking up your link…';
+    if (g.lean?.length && !seedTxt.startsWith('how you feel')) { const sm = document.createElement('small'); sm.textContent = ' · leaning into ' + g.lean.join(', '); sd.appendChild(sm); }
+    const [ar, ...rest] = seedTxt.split(' — ');
+    const cov = p.querySelector('.cov'); cov.style.backgroundImage = '';
+    if (rest.length) artFor({ artist: ar, title: rest.join(' — ') }).then(u => { if (u && p.dataset.seed === seedTxt) cov.style.backgroundImage = `url("${u}")`; });
+  }
+  const ol = p.querySelector('ol'); ol.innerHTML = '';
+  GROW_STEPS.forEach(([label], k) => {
+    const li = document.createElement('li'); li.textContent = label;
+    li.className = k < i ? 'done' : k === i ? 'now' : '';
+    if (k === i) {
+      li.setAttribute('aria-current', 'step');
+      if (g.total > 1 && i === growStep(g.stage)) { const sm = document.createElement('small'); sm.textContent = `${Math.min(g.done, g.total)}/${g.total}`; li.appendChild(sm); }
+    }
+    ol.appendChild(li);
+  });
+}
 async function watchGrow() {
   let g; try { g = await api('/api/generate'); } catch { return; }
   const el = $('growing');
   $('newSig').disabled = !!g.running;
+  document.querySelectorAll('.card.grow').forEach(c => {
+    c.classList.toggle('busy', !!g.running); c.disabled = !!g.running;
+    c.querySelector('.cv').textContent = g.running ? 'Generating…' : '+ Generate a new signal';
+  });
   if (g.running) {
-    growSeen = true;
-    const pct = g.total ? Math.min(100, Math.round(g.done / g.total * 100)) : 0;
-    el.innerHTML = ''; el.append(`Generating a signal from ${g.seed} · ${g.stage.toLowerCase()}…`);
-    const bar = document.createElement('i'), b = document.createElement('b'); b.style.width = pct + '%'; bar.appendChild(b); el.appendChild(bar);
+    growSeen = true; growPanel(g);
     growPoll = setTimeout(watchGrow, 600); return;
   }
-  el.textContent = '';
+  el.innerHTML = ''; growMax = 0;
   if (!growSeen) return;
   growSeen = false;
   if (g.error) { toast(g.error); return; }
