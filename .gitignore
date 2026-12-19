@@ -30,3 +30,6 @@ android/app/build/
 android/local.properties
 signing/
 *.jks
+art-picks.json
+covers/
+art-cache.json

@@ -161,6 +161,26 @@
   .card.grow:hover .cv{border-color:rgba(244,241,236,.6);color:var(--ink)}
   .growbox{position:fixed;inset:0;z-index:20;display:none;place-items:center;background:rgba(0,0,0,.45)}
   .growbox.on{display:grid}
+  .coverbox{position:fixed;inset:0;z-index:21;display:none;place-items:center;background:rgba(0,0,0,.5)}
+  .coverbox.on{display:grid}
+  .coverbox .in{width:min(620px,94vw);max-height:88vh;overflow:auto;background:rgba(22,20,18,.98);border:1px solid var(--faint);border-radius:12px;padding:20px}
+  .coverbox h3{margin:0;font-weight:400;font-size:20px}
+  .coverbox .sub{margin:4px 0 16px;font-size:13px;color:var(--mute)}
+  .coverbox .x{all:unset;cursor:pointer;color:var(--mute);float:right;font-size:13px}
+  .cbgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:12px}
+  .cbgrid button{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:5px;min-width:0}
+  .cbgrid .im{aspect-ratio:1;border-radius:3px;background:#14110f center/cover;outline:1px solid transparent;outline-offset:3px;transition:outline-color .15s}
+  .cbgrid button:hover .im,.cbgrid button:focus-visible .im{outline-color:rgba(244,241,236,.5)}
+  .cbgrid button.on .im{outline:2px solid #E2A54E}
+  .cbgrid small{font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cbgrid .wait{grid-column:1/-1;color:var(--mute);font-size:13px;margin:0}
+  .cbmore{display:flex;gap:10px;margin-top:18px}
+  .cbmore input{flex:1;background:rgba(255,255,255,.06);border:1px solid var(--faint);border-radius:8px;padding:10px 12px;color:var(--ink);font:inherit;outline:none;min-width:0}
+  .cbmore input:focus{border-color:rgba(244,241,236,.45)}
+  .cbmore button,.cbrow button,.cbrow label{all:unset;cursor:pointer;padding:9px 14px;border-radius:8px;border:1px solid var(--faint);font-size:13px;white-space:nowrap}
+  .cbmore button:hover,.cbrow button:hover,.cbrow label:hover,.cbmore button:focus-visible,.cbrow button:focus-visible,.cbrow label:focus-within{border-color:rgba(244,241,236,.5)}
+  .cbrow{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+  .cbrow .msg{margin-left:auto;font-size:12px;color:var(--mute)}
   .growbox .in{width:min(520px,92vw);background:rgba(22,20,18,.98);border:1px solid var(--faint);border-radius:12px;padding:20px}
   .growbox h3{margin:0 0 4px;font-weight:400;font-size:18px} .growbox .sub{color:var(--mute);font-size:13px;margin:0 0 14px}
   .growbox .sug{all:unset;display:block;width:100%;box-sizing:border-box;padding:9px 10px;border-radius:6px;cursor:pointer}
@@ -556,6 +576,14 @@
     <div class="results" id="results" aria-live="polite"></div>
   </div>
 </section>
+<div class="coverbox" id="coverbox" role="dialog" aria-modal="true" aria-labelledby="cbTitle"><div class="in">
+  <button class="x" id="cbX">Close</button>
+  <h3 id="cbTitle">Change cover</h3><p class="sub" id="cbSong"></p>
+  <div class="cbgrid" id="cbGrid" aria-label="Covers to choose from"></div>
+  <form class="cbmore" id="cbLink"><input id="cbUrl" type="url" placeholder="Or paste an image link" aria-label="Image link" autocomplete="off"><button type="submit">Use link</button></form>
+  <div class="cbrow"><label>Choose a picture…<input type="file" id="cbFile" accept="image/jpeg,image/png,image/webp,image/gif" hidden></label>
+    <button type="button" id="cbReset">Back to automatic</button><span class="msg" id="cbMsg" role="status"></span></div>
+</div></div>
 <div class="growbox" id="growbox" role="dialog" aria-label="Generate a new signal"><div class="in">
   <button class="x" id="growX">Close</button>
   <h3>Generate a new signal</h3><p class="sub">From a song you love, any song, or how you feel right now.</p>
@@ -681,7 +709,7 @@ let signals = [], sig = null, tracks = [], list = [], now = null, flip = false;
 const name = t => (t.artist ? t.artist + ' — ' : '') + t.title;
 const fmt = s => isFinite(s) ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '';
 const initials = t => (t.title || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
-const proxied = u => u ? '/api/img?u=' + encodeURIComponent(u) : '';
+const proxied = u => !u ? '' : u.startsWith('/') ? u : '/api/img?u=' + encodeURIComponent(u);   // your own covers are served here already
 async function api(path, body) {
   const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
   const j = await r.json();
@@ -1720,7 +1748,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-19.3';
+const PAGE_VERSION = '2026-12-19.4';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2512,6 +2540,8 @@ function songMenu(t) {
     { label: 'Grow a new signal from it', icon: '✦', act: () => grow({ id: t.id, label: t.isSource ? sig.source : (t.label || name(t)), from: file }) },
     sig?.virtual && t.file && { label: 'Open its playlist', icon: '↗', act: () => { const s = signals.find(x => x.file === t.file); if (s) { openPlaylist(s); const m = list.find(x => x.id === t.id); if (m) show(m); } } },
     '-',
+    { label: 'Change cover…', icon: '▣', act: () => openCover(t) },
+    '-',
     { label: 'Open on YouTube', icon: '', act: () => window.open(ytLink(t), '_blank', 'noopener') },
     { label: 'Copy YouTube link', icon: '', act: () => copy(ytLink(t), 'YouTube link') },
     !t.isSource && !sig?.virtual && inList && { label: 'Remove from playlist', icon: '✕', act: () => removeTrack(t) },
@@ -2525,6 +2555,7 @@ function playlistMenu(s) {
     { label: 'Play', icon: '▶', act: playFirst },
     '-',
     { label: 'Grow a new signal from its song', icon: '✦', act: () => grow({ id: s.sourceId, label: s.source, from: s.file }) },
+    { label: 'Change cover…', icon: '▣', act: () => openCover(sourceTrack(s)) },
     s.playlistUrl && { label: 'Open as a YouTube playlist', icon: '', act: () => window.open(s.playlistUrl, '_blank', 'noopener') },
     '-',
     { label: 'Rename…', icon: '', act: () => ask(`Rename this playlist (it keeps its number, ${pad3(s.signal) || 'new'})`, bare(s.title), 'Rename', async v => {
@@ -2932,6 +2963,63 @@ applyView = function () {
 const _setView = setView;
 setView = function (v) { if (v === 'recent') $('recent').innerHTML = ''; _setView(v); };
 try { if (localStorage.getItem('curator-view') === 'recent') homeView = 'recent'; } catch {}
+
+/* ================= change a song's cover: from the catalogues, a link, or a picture of your own ================= */
+let coverFor = null;
+function coverDone(t, url) {
+  artCache[name(t)] = Promise.resolve(url || '');
+  if (document.body.classList.contains('athome')) renderHome();
+  if (sig) renderShelf();
+  if (now && name(now) === name(t)) paint(now);
+  const mi = $('miniArt'); if (mi && now && name(now) === name(t)) mi.src = url ? proxied(sized(url, 100)) : '';
+}
+async function setCover(body, msg) {
+  const t = coverFor; if (!t) return;
+  $('cbMsg').textContent = msg || 'Saving…';
+  try {
+    const r = await api('/api/art-set', { artist: t.artist || '', title: t.title, id: t.id || '', ...body });
+    coverDone(t, r.url); $('coverbox').classList.remove('on');
+    toast(body.reset ? 'Cover set back to automatic' : 'Cover changed');
+  } catch (e) { $('cbMsg').textContent = e.message; }
+}
+async function openCover(t) {
+  coverFor = t; $('cbSong').textContent = name(t); $('cbMsg').textContent = ''; $('cbUrl').value = '';
+  const g = $('cbGrid'); g.innerHTML = '<p class="wait">Looking for covers…</p>';
+  $('coverbox').classList.add('on'); setTimeout(() => $('cbX').focus(), 30);
+  let r; try { r = await api('/api/art-options?' + new URLSearchParams({ artist: t.artist || '', title: t.title, id: /^[\w-]{11}$/.test(t.id || '') ? t.id : '' })); }
+  catch (e) { g.innerHTML = ''; const p = document.createElement('p'); p.className = 'wait'; p.textContent = 'Couldn’t look for covers: ' + e.message; g.appendChild(p); return; }
+  if (coverFor !== t) return;
+  g.innerHTML = '';
+  $('cbReset').hidden = !r.picked;
+  const opts = r.options || [];
+  if (r.current && !opts.some(o => o.url === r.current)) opts.unshift({ url: r.current, from: r.picked ? 'Your choice' : 'Now', note: '' });
+  if (!opts.length) { const p = document.createElement('p'); p.className = 'wait'; p.textContent = 'No covers found. Paste an image link or choose a picture.'; g.appendChild(p); }
+  opts.forEach(o => {
+    const b = document.createElement('button'); b.type = 'button'; if (o.url === r.current) { b.classList.add('on'); b.setAttribute('aria-current', 'true'); }
+    b.setAttribute('aria-label', `Use this cover, from ${o.from}${o.note ? ': ' + o.note : ''}`);
+    const im = document.createElement('span'); im.className = 'im'; im.style.backgroundImage = `url("${proxied(sized(o.url, 250))}")`;
+    const sm = document.createElement('small'); sm.textContent = o.note ? `${o.from} · ${o.note}` : o.from; sm.title = sm.textContent;
+    b.append(im, sm); b.onclick = () => setCover({ url: o.url }); g.appendChild(b);
+  });
+}
+$('cbX').onclick = () => $('coverbox').classList.remove('on');
+$('coverbox').onclick = e => { if (e.target === $('coverbox')) $('coverbox').classList.remove('on'); };
+$('coverbox').addEventListener('keydown', e => { if (e.key === 'Escape') $('coverbox').classList.remove('on'); });
+$('cbLink').onsubmit = e => { e.preventDefault(); const u = $('cbUrl').value.trim(); if (u) setCover({ url: u }, 'Fetching the picture…'); };
+$('cbReset').onclick = () => setCover({ reset: true });
+$('cbFile').onchange = () => {
+  const f = $('cbFile').files[0]; $('cbFile').value = ''; if (!f) return;
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(f.type)) { $('cbMsg').textContent = 'That file isn’t a picture the Curator can use.'; return; }
+  const img = new Image(), url = URL.createObjectURL(f);
+  img.onload = () => {                     // made square-friendly and no bigger than it needs to be
+    const k = Math.min(1, 1200 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    setCover({ data: c.toDataURL('image/jpeg', .9) }, 'Saving your picture…');
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); $('cbMsg').textContent = 'Couldn’t read that picture.'; };
+  img.src = url;
+};
 
 /* ================= Albums: whole albums by an artist, downloaded into the library ================= */
 let myAlbums = [], albumPoll = null, albumArtist = null;

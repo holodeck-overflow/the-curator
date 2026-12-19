@@ -57,7 +57,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.19.3"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.19.4"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -260,6 +260,9 @@ def album_art(artist, title, vid=""):
     artist = curator_engine.clean_artist(artist)
     title = FEAT.sub("", VIDEO_NOISE.sub("", curator_engine.tidy(title))).strip() or title
     key = f"{artist} — {title}".lower()
+    picked = art_picks().get(key)
+    if picked:
+        return picked
     with _art["lock"]:
         cache = _art_cache()
         hit = cache.get(key)
@@ -283,6 +286,108 @@ def album_art(artist, title, vid=""):
             cache[key] = {"miss": time.time()}; _art["dirty"] = True
     _art_save()
     return url or youtube_thumb(vid)
+
+
+ART_PICKS = DATA / "art-picks.json"          # covers you chose yourself; they always win
+COVERS = DATA / "covers"                      # pictures you uploaded or linked, kept here
+IMG_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}
+
+
+def art_key(artist, title):
+    artist = curator_engine.clean_artist(artist)
+    title = FEAT.sub("", VIDEO_NOISE.sub("", curator_engine.tidy(title))).strip() or title
+    return f"{artist} — {title}".lower()
+
+
+def art_picks():
+    return read_json(ART_PICKS, {})
+
+
+def art_options(artist, title, vid=""):
+    """Covers to choose from for one song: several from Deezer and Apple, the Cover Art Archive's, the video's."""
+    artist = curator_engine.clean_artist(artist)
+    title = FEAT.sub("", VIDEO_NOISE.sub("", curator_engine.tidy(title))).strip() or title
+    out, seen = [], set()
+
+    def add(url, where, note=""):
+        if url and url not in seen:
+            seen.add(url); out.append({"url": url, "from": where, "note": note})
+    try:
+        d = curator_engine.Deezer(DATA / "cache" / "deezer")
+        for h in d.data("/search", q=f"{artist} {title}".strip(), limit=12):
+            al = h.get("album") or {}
+            if _same_artist(artist, (h.get("artist") or {}).get("name", "")) and "/images/cover//" not in (al.get("cover_xl") or "/images/cover//"):
+                add(al.get("cover_xl"), "Deezer", al.get("title", ""))
+    except Exception:
+        pass
+    try:
+        q = urllib.parse.urlencode({"term": f"{artist} {title}".strip(), "entity": "song", "limit": 12})
+        req = urllib.request.Request(f"https://itunes.apple.com/search?{q}", headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=6) as r:
+            for h in json.loads(r.read().decode("utf-8")).get("results", []):
+                if h.get("artworkUrl100") and _same_artist(artist, h.get("artistName", "")):
+                    add(h["artworkUrl100"].replace("100x100bb", "600x600bb"), "Apple", h.get("collectionName", ""))
+    except Exception:
+        pass
+    try:
+        add(_art_caa(artist, title), "Cover Art Archive")
+    except Exception:
+        pass
+    add(youtube_thumb(vid), "YouTube", "the video's picture")
+    return {"options": out[:16], "current": album_art(artist, title, vid), "picked": art_key(artist, title) in art_picks()}
+
+
+def set_art(data):
+    """Use this cover for this song from now on: a catalogue cover, an image link, or a picture you uploaded."""
+    artist, title = clean(data.get("artist"), 200), clean(data.get("title"), 300)
+    if not title:
+        raise ValueError("Which song?")
+    key = art_key(artist, title)
+    picks = art_picks()
+    if data.get("reset"):
+        picks.pop(key, None)
+        with _art["lock"]:
+            _art_cache().pop(key, None); _art["dirty"] = True
+        _art_save()
+        ART_PICKS.write_text(json.dumps(picks, ensure_ascii=False, indent=0), encoding="utf-8")
+        return {"url": album_art(artist, title, data.get("id", ""))}
+    url = str(data.get("url") or "").strip()
+    raw = None
+    if data.get("data"):                                  # an uploaded picture, as a data: URL
+        head, _, b64 = str(data["data"]).partition(",")
+        ctype = head[5:].split(";")[0] if head.startswith("data:") else ""
+        if ctype not in IMG_TYPES:
+            raise ValueError("That file isn't a picture the Curator can use (JPEG, PNG, WebP or GIF).")
+        import base64
+        raw = base64.b64decode(b64)
+    elif url:
+        u = urllib.parse.urlparse(url)
+        if u.scheme not in ("https", "http"):
+            raise ValueError("That isn't a web address.")
+        if not (u.hostname or "").endswith(IMG_HOSTS):     # any other site: fetch it once and keep a copy here
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": UA})
+                with urllib.request.urlopen(req, timeout=12) as r:
+                    ctype = (r.headers.get("Content-Type") or "").split(";")[0]
+                    raw = r.read(8_000_001)
+            except Exception:
+                raise ValueError("Couldn't fetch that link. Check it opens in a browser, or save the picture and choose it instead.")
+            if ctype not in IMG_TYPES:
+                raise ValueError("That link isn't a picture. Right-click the picture on the page and copy the image address.")
+    else:
+        raise ValueError("Choose a cover, paste an image link, or pick a picture.")
+    if raw is not None:
+        if len(raw) > 8_000_000:
+            raise ValueError("That picture is too big (over 8 MB).")
+        ext = IMG_TYPES.get(ctype, ".jpg")
+        COVERS.mkdir(parents=True, exist_ok=True)
+        import hashlib
+        name = hashlib.sha1(raw).hexdigest()[:16] + ext
+        (COVERS / name).write_bytes(raw)
+        url = "/api/cover?f=" + name
+    picks[key] = url
+    ART_PICKS.write_text(json.dumps(picks, ensure_ascii=False, indent=0), encoding="utf-8")
+    return {"url": url}
 
 
 def youtube_thumb(vid):
@@ -2436,6 +2541,21 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/curator.html")
             self.end_headers()
+        elif self.path.startswith("/api/art-options"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            self.send_json(art_options(q.get("artist", [""])[0], q.get("title", [""])[0], q.get("id", [""])[0]))
+        elif self.path.startswith("/api/cover?"):
+            f = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("f", [""])[0]
+            path = COVERS / f
+            if not re.fullmatch(r"[0-9a-f]{16}\.(jpg|png|webp|gif)", f) or not path.is_file():
+                return self.send_json({"error": "Not found"}, 404)
+            data = path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", mimetypes.guess_type(f)[0] or "image/jpeg")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "max-age=31536000, immutable")
+            self.end_headers()
+            self.wfile.write(data)
         elif self.path.startswith("/api/art"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             self.send_json({"url": album_art(q.get("artist", [""])[0], q.get("title", [""])[0], q.get("id", [""])[0])})
@@ -2543,12 +2663,12 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/relink": relink, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
                   "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action, "/api/feeling": read_feeling,
-                  "/api/album": get_album, "/api/album-retry": retry_album}
+                  "/api/album": get_album, "/api/album-retry": retry_album, "/api/art-set": set_art}
         fn = routes.get(self.path.split("?")[0])
         if not fn:
             return self.send_json({"error": "Not found"}, 404)
         try:
-            n = min(int(self.headers.get("Content-Length", 0)), 200000)
+            n = min(int(self.headers.get("Content-Length", 0)), 12_000_000 if self.path.startswith("/api/art-set") else 200000)
             self.send_json(fn(json.loads(self.rfile.read(n) or b"{}")))
         except ValueError as e:
             self.send_json({"error": str(e)}, 400)
