@@ -37,7 +37,11 @@ def alive():
 
 
 def python_cmd():
-    """The curator runs on the PC's own Python (it already has everything the curator needs)."""
+    """The Python that came with the installer (Curator/runtime) first; otherwise the PC's own Python."""
+    for name in ("pythonw.exe", "python.exe"):
+        bundled = CURATOR / "runtime" / name
+        if bundled.is_file():
+            return [str(bundled)]
     for exe, args in (("pyw", ["-3"]), ("py", ["-3"]), ("pythonw", []), ("python", []), ("python3", [])):
         path = shutil.which(exe)
         if path:

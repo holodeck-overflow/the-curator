@@ -1,0 +1,102 @@
+# Builds TheCurator-Setup.exe: one installer with everything The Curator needs on Windows
+# (its own Python, the app window, yt-dlp, ffmpeg and Deno), so nothing has to be installed first.
+# Every published release gets it attached; README links to the latest one.
+name: Windows installer
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Version
+        id: v
+        run: |
+          if ("${{ github.event_name }}" -eq "release") { $v = "${{ github.event.release.tag_name }}".TrimStart("v") }
+          else { $v = (Select-String -Path server.py -Pattern '^VERSION = "([^"]*)"').Matches[0].Groups[1].Value }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: The curator's own files
+        run: |
+          $s = "build/stage"
+          New-Item -ItemType Directory -Force "$s/app", "$s/certs", "$s/bin", "$s/runtime" | Out-Null
+          Copy-Item *.py, curator.html, "Start curator.bat", README.md, LICENSE $s
+          Copy-Item certs/* "$s/certs"
+          Copy-Item app/launcher.py, app/curator.ico "$s/app"
+
+      - name: The app window (launcher)
+        run: |
+          python -m pip install --quiet pywebview pyinstaller
+          python -m PyInstaller --noconfirm --clean --windowed --name "The Curator" --icon app/curator.ico `
+            --distpath build/stage/app --workpath build/pyi --specpath build/pyi app/launcher.py
+          if (!(Test-Path "build/stage/app/The Curator/The Curator.exe")) { throw "launcher didn't build" }
+
+      - name: Python for the curator
+        run: |
+          $py = "3.12.10"
+          Invoke-WebRequest "https://www.python.org/ftp/python/$py/python-$py-embed-amd64.zip" -OutFile build/py.zip
+          Expand-Archive build/py.zip build/stage/runtime -Force
+          # let it import site packages and the curator's own files in the folder above
+          $pth = Get-ChildItem build/stage/runtime -Filter "python*._pth" | Select-Object -First 1
+          (Get-Content $pth.FullName) -replace '^#\s*import site', 'import site' | Set-Content $pth.FullName
+          Add-Content $pth.FullName ".."
+          build/stage/runtime/python.exe -c "import sqlite3, ctypes, ssl, json; print('python ok')"
+
+      - name: yt-dlp, ffmpeg and Deno
+        run: |
+          $b = "build/stage/bin"
+          Invoke-WebRequest "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile "$b/yt-dlp.exe"
+          Invoke-WebRequest "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile build/ff.zip
+          Expand-Archive build/ff.zip build/ff -Force
+          Get-ChildItem build/ff -Recurse -Include ffmpeg.exe, ffprobe.exe | Copy-Item -Destination $b
+          Invoke-WebRequest "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip" -OutFile build/deno.zip
+          Expand-Archive build/deno.zip $b -Force
+          Get-ChildItem $b | Format-Table Name, Length
+
+      - name: Check the curator starts with its own Python
+        run: |
+          $env:CURATOR_DATA = "$env:RUNNER_TEMP/cdata"
+          $p = Start-Process build/stage/runtime/python.exe -ArgumentList "server.py" -WorkingDirectory build/stage -PassThru -NoNewWindow
+          $ok = $false
+          foreach ($i in 1..40) {
+            Start-Sleep 1
+            try { $r = Invoke-RestMethod http://127.0.0.1:8778/api/version -TimeoutSec 2; if ($r.version) { $ok = $true; break } } catch {}
+          }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if (!$ok) { throw "the curator didn't answer" }
+          "curator answered: $($r.version)"
+          Remove-Item build/stage/__pycache__ -Recurse -Force -ErrorAction SilentlyContinue
+
+      - name: Build the installer
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc "/DAppVersion=${{ steps.v.outputs.version }}" "/DStage=..\build\stage" app/installer.iss
+          if (!(Test-Path build/TheCurator-Setup.exe)) { throw "installer didn't build" }
+          "{0:N0} MB" -f ((Get-Item build/TheCurator-Setup.exe).Length / 1MB)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TheCurator-Setup-${{ steps.v.outputs.version }}
+          path: build/TheCurator-Setup.exe
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" build/TheCurator-Setup.exe --clobber

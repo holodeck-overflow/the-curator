@@ -13,9 +13,16 @@ move outwards, close picks first, then further discoveries that still share some
 
 ## Install (Windows)
 
-1. Install [Python](https://www.python.org/downloads/) 3.11 or newer, ticking **Add python.exe to PATH**.
-2. Download this repository (Code → Download ZIP) and unzip it into your Music folder as `Curator`.
-3. Double-click **Start curator.bat**. To get a Start-menu app, run `app\Build Curator app.bat` once.
+Download **[TheCurator-Setup.exe](https://github.com/holodeck-overflow/the-curator/releases/latest/download/TheCurator-Setup.exe)** and run it. That's all: it brings its own Python and download tools, needs no admin rights, and puts The Curator in your Start menu (and on the desktop if you like). After that it keeps itself up to date.
+
+Windows may say it "protected your PC", because the installer isn't signed: click **More info → Run anyway**.
+
+It installs into `Music\Curator`. Installing over an older copy keeps your music, signals and settings, and so does uninstalling.
+
+<details><summary>Running it from the source instead</summary>
+
+Install [Python](https://www.python.org/downloads/) 3.11 or newer (tick **Add python.exe to PATH**), download this repository into your Music folder as `Curator`, and double-click **Start curator.bat**.
+</details>
 
 ## Android
 
