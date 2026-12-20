@@ -489,6 +489,11 @@
          background:rgba(20,18,16,.92);border:1px solid var(--faint);display:flex;gap:14px;align-items:center;opacity:0;
          pointer-events:none;transition:opacity .25s,transform .25s}
   .toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+  .toast .tl{width:50px;height:50px;flex:none;border-radius:9px;overflow:hidden;display:block}
+  .toast .tl svg,.lempty .tl svg,.rhead .tl svg{width:100%;height:100%;display:block}
+  .lempty .tl{display:block;width:84px;height:84px;margin:0 0 10px;border-radius:14px;overflow:hidden}
+  .rhead{display:flex;align-items:center;gap:10px}
+  .rhead .tl{width:34px;height:34px;border-radius:8px;overflow:hidden;flex:none}
   .toast button{all:unset;cursor:pointer;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 </style>
 </head>
@@ -694,7 +699,7 @@
   <button id="pRetry">Try again</button>
   <button id="pCopy">Copy YouTube link</button>
 </div>
-<div class="toast" id="toast" role="status"><span id="toastMsg"></span><button id="toastBtn">Undo</button></div>
+<div class="toast" id="toast" role="status"><span class="tl" id="toastLeo" hidden></span><span id="toastMsg"></span><button id="toastBtn">Undo</button></div>
 
 <div class="ask" id="ask">
   <form id="askForm">
@@ -1344,7 +1349,9 @@ function removeTrack(t) {
   toast('Removed ' + t.title, 'Undo');
 }
 let toastTimer;
-function toast(msg, btn, sticky) {
+function toast(msg, btn, sticky, pose) {
+  const tl = $('toastLeo'); tl.hidden = true; tl.innerHTML = '';
+  if (pose) leoSpot(pose).then(h => { if (h && $('toastMsg').textContent === msg) { tl.innerHTML = h.svg; tl.style.background = h.bg; tl.hidden = false; } });
   $('toastMsg').textContent = msg; $('toastBtn').hidden = !btn; $('toastBtn').textContent = btn || '';
   $('toast').classList.add('on'); clearTimeout(toastTimer);
   if (!sticky) toastTimer = setTimeout(() => $('toast').classList.remove('on'), 5000);
@@ -1377,7 +1384,7 @@ $('mReplace').onclick = () => {
     $('askMsg').textContent = 'Finding it on YouTube…';
     const r = await api('/api/add', { file: sig.file, query: q, replace: old.id });
     enqueued.add(r.id); await refresh(sig.file, old === now ? r.id : now.id);
-    if (handleDl(r)) toast('Added ' + r.label + '. Downloading');
+    if (handleDl(r)) toast('Added ' + r.label + '. Downloading', null, false, 'dlstack');
   });
 };
 $('mRemove').onclick = () => { closeMenus(); removeTrack(now); };
@@ -1385,7 +1392,7 @@ $('aAdd').onclick = () => ask('Add a track — ' + findHint, '', 'Add', async q 
   $('askMsg').textContent = 'Finding it on YouTube…';
   const r = await api('/api/add', { file: sig.file, query: q });
   enqueued.add(r.id); await refresh(sig.file);
-  if (handleDl(r)) toast('Added ' + r.label + '. Downloading');
+  if (handleDl(r)) toast('Added ' + r.label + '. Downloading', null, false, 'dlstack');
 });
 const bare = t => t.replace(/\s+\d{3}$/, '');
 $('aDelete').onclick = () => ask(`Delete “${sig.title}”? It moves to the Deleted folder beside your signals, so you can bring it back.`, null, 'Delete', async () => {
@@ -1500,7 +1507,7 @@ $('pLink').onclick = () => {
   const t = popFor;
   ask(`A YouTube link for “${t.title}”`, '', 'Use this', async q => {
     const r = await api('/api/relink', { file: sig.file, id: t.id, query: q }); healed.add(r.id); enqueued.add(r.id); await refresh(sig.file);
-    if (handleDl(r)) toast('Downloading ' + t.title);
+    if (handleDl(r)) toast('Downloading ' + t.title, null, false, 'download');
   });
 };
 $('pRetry').onclick = async () => {
@@ -1771,7 +1778,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-20.1';
+const PAGE_VERSION = '2026-12-20.2';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2153,18 +2160,35 @@ function growPanel(g) {
 }
 /* Leo in the progress card: the server picks his style (the song's decade, or a random one) and draws him */
 let leoAssets = null, leoKey = '', leoAsked = 0;
+async function leoAssetsReady() {
+  if (leoAssets) return;
+  const a = await api('/api/leo-assets'); leoAssets = a;
+  const st = document.createElement('style'); st.textContent = a.css; document.head.appendChild(st);
+  const d = document.createElement('div'); d.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+  d.innerHTML = `<svg width="0" height="0" aria-hidden="true">${a.defs}</svg>`; document.body.appendChild(d);
+}
+/* Leo in small spots (toasts, empty pages): one style, chosen in Settings */
+let leoSpots = null, leoSpotsFor = '';
+const leoStyleKey = () => { try { return localStorage.getItem('curator-leo') || 'app'; } catch { return 'app'; } };
+async function leoSpot(pose) {
+  try {
+    const k = leoStyleKey();
+    if (!leoSpots || leoSpotsFor !== k) { await leoAssetsReady(); leoSpots = await api('/api/leo-poses?style=' + encodeURIComponent(k)); leoSpotsFor = k; }
+    const v = leoSpots.poses[pose]; return v ? { svg: v, bg: leoSpots.bg } : null;
+  } catch { return null; }
+}
+function leoInto(el, pose, prepend) {
+  const sp = document.createElement('span'); sp.className = 'tl'; sp.hidden = true;
+  prepend ? el.prepend(sp) : el.append(sp);
+  leoSpot(pose).then(h => { if (h) { sp.innerHTML = h.svg; sp.style.background = h.bg; sp.hidden = false; } });
+}
 async function leoFor(p) {
   const cov = p.querySelector('.cov');
   if (leoKey && cov.dataset.key === leoKey && !cov.dataset.provisional) return;
   if (Date.now() - leoAsked < 1500) return;
   leoAsked = Date.now();
   try {
-    if (!leoAssets) {
-      leoAssets = await api('/api/leo-assets');
-      const st = document.createElement('style'); st.textContent = leoAssets.css; document.head.appendChild(st);
-      const d = document.createElement('div'); d.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
-      d.innerHTML = `<svg width="0" height="0" aria-hidden="true">${leoAssets.defs}</svg>`; document.body.appendChild(d);
-    }
+    await leoAssetsReady();
     const c = await api('/api/leo');
     if (cov.dataset.key === c.key && !!cov.dataset.provisional === !!c.provisional) return;
     leoKey = c.key; cov.dataset.key = c.key;
@@ -2564,7 +2588,7 @@ async function applySourceFeel(t, f) {
   [t, ...list, ...tracks].forEach(x => { if (x && x.isSource && x.id === t.id) x.feel = v; });
   syncFeel();
   if (document.body.classList.contains('athome')) renderHome(); else renderShelf();
-  if (t !== now && v) toast((v === 'love' ? 'Loved ' : 'Liked ') + t.title);
+  if (t !== now && v) toast((v === 'love' ? 'Loved ' : 'Liked ') + t.title, null, false, 'kiss');
 }
 /* hearts and thumbs on any song, wherever it's shown, saved in the playlist it lives in */
 const fileOf = t => t.file || (sig && !sig.virtual ? sig.file : '');
@@ -2581,7 +2605,7 @@ async function applyFeel(t, f) {
   syncFeel();
   if (document.body.classList.contains('athome')) renderHome(); else renderShelf();
   if (v === 'down') { toast('Noted: less like this'); if (t === now) step(1); }
-  else if (t !== now && v) toast((v === 'love' ? 'Loved ' : 'Liked ') + t.title);
+  else if (t !== now && v) toast((v === 'love' ? 'Loved ' : 'Liked ') + t.title, null, false, 'kiss');
 }
 
 function songMenu(t) {
@@ -2662,7 +2686,7 @@ function renderLiked() {
   if (!L.length) {
     const p = document.createElement('p'); p.className = 'lempty';
     p.textContent = 'Songs you heart or give a thumbs up gather here. Right-click any song to do it without opening it.';
-    box.appendChild(p); applyView(); return;
+    leoInto(p, 'kiss', true); box.appendChild(p); applyView(); return;
   }
   const head = document.createElement('div'); head.className = 'lhead';
   const pa = document.createElement('button'); pa.textContent = 'Play all'; pa.onclick = () => openLiked(null, false);
@@ -2750,7 +2774,7 @@ function setRepeat(r, quiet) {
   if (!quiet) toast(label);
   renderQueue();
 }
-$('bShuf').onclick = () => { setShuffle(!shuffle); toast(shuffle ? 'Shuffle on' : 'Shuffle off'); };
+$('bShuf').onclick = () => { setShuffle(!shuffle); toast(shuffle ? 'Shuffle on' : 'Shuffle off', null, false, shuffle ? 'shuffle' : undefined); };
 setShuffle(shuffle); setRepeat(repeat, true);
 
 /* the volume, in one place: your volume × this song's level (even volume) × the sleep fade */
@@ -3010,7 +3034,7 @@ async function renderRecent() {
   };
   card.append(top('Top artists', sm.topArtists.map(a => [a.name, a.plays])), top('Top songs', sm.topSongs.map(a => [a.label, a.plays])));
   box.appendChild(card);
-  const h = document.createElement('div'); h.className = 'rhead'; h.textContent = 'Recently played'; box.appendChild(h);
+  const h = document.createElement('div'); h.className = 'rhead'; h.textContent = 'Recently played'; leoInto(h, 'hpfoam', true); box.appendChild(h);
   const byId = new Map(allSongs().map(t => [t.id, t]));
   const rows = rc.map(r => byId.get(r.id)).filter(Boolean);
   if (!rows.length) { const p = document.createElement('p'); p.className = 'lempty'; p.textContent = 'Songs you play show up here.'; box.appendChild(p); }
@@ -3256,6 +3280,11 @@ async function showPlayback() {
   const wc = document.createElement('input'); wc.type = 'checkbox'; wc.checked = wander;
   wc.onchange = () => { wander = wc.checked; try { localStorage.setItem('curator-wander', wander ? '1' : '0'); } catch {} };
   wd.appendChild(wc); box.appendChild(wd);
+  const lg = document.createElement('label'); lg.append('Leo’s style (toasts and empty pages)');
+  const ls = document.createElement('select'); ls.style.cssText = 'margin-left:8px;max-width:200px';
+  lg.appendChild(ls); box.appendChild(lg);
+  leoSpot('kiss').then(() => { const list = (leoSpots && leoSpots.styles) || []; ['Eras', 'Clean', '1930s', 'Anime', 'Pixel', 'Paper', 'Riso', 'New'].forEach(f => { const og = document.createElement('optgroup'); og.label = f; list.filter(x => x.family === f).forEach(x => { const o = document.createElement('option'); o.value = x.key; o.textContent = x.name; og.appendChild(o); }); if (og.children.length) ls.appendChild(og); }); ls.value = leoStyleKey(); });
+  ls.onchange = () => { try { localStorage.setItem('curator-leo', ls.value); } catch {} leoSpots = null; toast('Leo’s style changed', null, false, 'kiss'); };
   const h2 = document.createElement('h3'); h2.textContent = 'Last.fm scrobbling'; box.appendChild(h2);
   try { lf = await api('/api/lastfm'); } catch { return; }
   const p = document.createElement('div');
@@ -3325,7 +3354,7 @@ function setEndless(on, quiet) {
   endless = on; try { localStorage.setItem('curator-endless', on ? '1' : '0'); } catch {}
   $('bEndless').setAttribute('aria-pressed', on);
   $('bEndless').title = on ? 'Endless play on: when the playlist ends, it carries on with songs like the ones you loved' : 'Endless play off';
-  if (!quiet) toast(on ? 'Endless play on' : 'Endless play off');
+  if (!quiet) toast(on ? 'Endless play on' : 'Endless play off', null, false, on ? 'cool' : undefined);
   if (on) maybeRadio();
 }
 $('bEndless').onclick = () => setEndless(!endless);
@@ -3349,7 +3378,7 @@ async function fetchRadio() {
     list.push(...fresh);
     if (shuffled) shuffled.push(...fresh.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(x => x[1]));
     renderShelf(); renderQueue(); $('aKeepRadio').hidden = false;
-    if (r.how === 'offline') toast('Offline: carrying on with songs already on this device');
+    if (r.how === 'offline') toast('Offline: carrying on with songs already on this device', null, false, 'offline');
     pollRadio(fresh);
     if (radioWait) resumeRadio();
   } catch (e) { toast('Endless play: ' + e.message); setTimeout(() => { radioBusy = false; }, 60000); return; }

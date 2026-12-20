@@ -17,6 +17,23 @@ MOODS = [
     ("deck",       "On the deck", "closed", "o",      "tonearm"),
     ("leo",        "Leo",         "up",     "o",      "constellation"),
 ]
+MOODS_NEW = [
+    ("hpclassic",  "Classic cans",  "closed",    "smile", "hpclassic"),
+    ("hpstudio",   "Studio",        "closed",    "smile", "hpstudio"),
+    ("hpfoam",     "Foam pads",     "closed",    "smile", "hpfoam"),
+    ("hpfoam2",    "Foam straight", "closed",    "smile", "hpfoam2"),
+    ("hpfoam3",    "Foam mirrored", "closed",    "smile", "hpfoam3"),
+    ("hpfoam4",    "Foam coiled",   "closed",    "smile", "hpfoam4"),
+    ("hppop",      "Two-tone",      "closed",    "smile", "hppop"),
+    ("kiss",       "Kiss",          "closed",    "kiss",  "kiss"),
+    ("cool",       "Cool",          "shades",    "smirk", "coolx"),
+    ("download",   "Downloading",   "up",        "o",     "dl"),
+    ("dlring",     "Progress ring", "up",        "o",     "dlring"),
+    ("dlcloud",    "From the cloud","up",        "o",     "dlcloud"),
+    ("dlstack",    "Into the sleeve","closed",   "smile", "dlstack"),
+    ("shuffle",    "Shuffle",       "wink",      "smile", "shuf"),
+    ("offline",    "Offline",       "flat",      "flat",  "off"),
+]
 GEN = ("generating", "Generating", "closed", "o", "notes")      # the progress-card animation
 
 # ---------------------------------------------------------------- styles
@@ -26,7 +43,7 @@ B = dict(mode="fill", bg="#141210", rec="#121010", rec_line="#3A3438", rec_w=2, 
          lab="#E2A54E", lab_line=None, lab_w=0, lab_shade=None, lab_pat=None, lab_offset=False, lab_rings=None,
          ink="#1A1210", lw=1.6, cheek="#C98C45", cheek_kind="dot", eye="dot", grin=False,
          extra="#F4F1EC", heart="#E8636B", filt=None, overlay=None,
-         spin=(8, 1.33), bob="step", bob_s=.5, fps="12 fps", flat_shadow=None, gloss=False)
+         spin=(8, 1.33), bob="step", bob_s=.5, fps="12 fps", flat_shadow=None, gloss=False, halo=None, halo_w=5, tron=False, aero=False)
 
 def S(key, name, family, desc, era=None, years=None, **kw):
     d = dict(B); d.update(kw); d.update(key=key, name=name, family=family, desc=desc, era=era, years=years)
@@ -62,19 +79,20 @@ STYLES = [
       era="1970s", years=(1970, 1979), bg="repeating-conic-gradient(from 0deg,#e9a23b 0 10deg,#d9822b 10deg 20deg)", rec="#3b2314", rec_line="#24140b", rec_w=3,
       grooves="#5a3820", groove_n=3, shine="#f6d38a", shine_op=.9, lab="#f2c14e", lab_line="#24140b", lab_w=2.4, lab_rings=["#e07b39", "#b5562a"],
       ink="#24140b", cheek="#e07b39", eye="dot", extra="#fff3d6", heart="#c0392b", spin=(8, 1.2), bob="step"),
-    S("neon", "Neon eighties", "Eras", "1980s: neon outlines that glow, a magenta-cyan grid, VHS scanlines. Drawn in light, not ink.",
-      era="1980s", years=(1980, 1989), mode="neon",
-      bg="linear-gradient(#1a0633 0%,#2d0b4e 55%,#0b0220 56%),repeating-linear-gradient(90deg,rgba(255,62,200,.35) 0 1px,transparent 1px 22px)",
-      rec="#0b0220", rec_line="#29f0ff", rec_w=2, grooves="#29f0ff", groove_n=2, shine="#29f0ff", shine_op=.9, lab="#ff3ec8", ink="#ff3ec8",
-      cheek="#ff3ec8", cheek_kind="hatch", eye="ring", extra="#29f0ff", heart="#ff3ec8", filt="glow", overlay="scan", spin=(8, 1)),
+    S("memphis", "Memphis eighties", "Eras", "1980s Memphis design: a pink backdrop with confetti dots and a teal stripe, a black record with a thick outline, a yellow label and a teal glint.",
+      era="1980s", years=(1980, 1989),
+      bg="radial-gradient(circle at 14% 18%,#19c5c0 0 7px,transparent 8px),radial-gradient(circle at 86% 82%,#ffd83a 0 9px,transparent 10px),radial-gradient(circle at 82% 14%,#7a4cff 0 5px,transparent 6px),linear-gradient(135deg,transparent 0 76%,#19c5c0 76% 83%,transparent 83%),#ffb3d5",
+      rec="#1b1030", rec_line="#000", rec_w=3, grooves="#3a2a5c", groove_n=3, shine="#19c5c0", shine_op=.9,
+      lab="#ffd83a", lab_line="#000", lab_w=2.4, ink="#1b1030", cheek="#ff4fa3", eye="dot", extra="#19c5c0", heart="#ff4fa3", spin=(8, 1), bob="step", bob_s=.5),
     S("toon90", "Nineties cartoon", "Eras", "1990s TV cartoon: lopsided eyes, wobbly boiling outlines, loud colours, a bit gross in a good way.",
       era="1990s", years=(1990, 1999), bg="#8ee04f", rec="#2a1840", rec_line="#120a1c", rec_w=3.5, boil=True, grooves="#3e2760", groove_n=3,
       shine="#ff7ad9", shine_op=1, lab="#ff9a1f", lab_line="#120a1c", lab_w=2.6, lab_shade="#c4590c", ink="#120a1c", cheek="#ff4f8b",
       eye="lopsided", extra="#120a1c", heart="#ff2e6e", spin=(8, 1), bob="squash", bob_s=.5),
-    S("y2k", "Y2K gloss", "Eras", "2000s: chrome, glossy bubble highlights, lens-flare sparkles, aqua and silver like an early-2000s music player.",
-      era="2000s", years=(2000, 2009), bg="radial-gradient(circle at 50% 30%,#e9f6ff 0%,#9fd3f2 60%,#4d9cd3 100%)", rec="url(#chrome)", rec_line="#5d7f9a", rec_w=1.6,
-      grooves="#8fb4cc", groove_n=3, shine="#fff", shine_op=.9, lab="url(#aqua)", lab_line="#2a7fb5", lab_w=1.2, ink="#0d3b5c", cheek="#ff8fc7",
-      eye="gloss", extra="#fff", heart="#ff5fa8", spin=(12, 1.5), gloss=True),
+    S("y2k", "Y2K gloss", "Eras", "2000s, kept minimal: a clean white-to-sky backdrop, one navy glass record with a single gel highlight and an aqua orb for the label, the way an iPod ad or a Web 2.0 button looked.",
+      era="2000s", years=(2000, 2009), aero=True,
+      bg="radial-gradient(circle at 50% 38%,#ffffff 0,#e6f5fc 60%,#cbe9f7 100%)",
+      rec="#0d3a5a", rec_line="#bfe6f7", rec_w=1.6, grooves="#4b8fb5", groove_n=2, shine="#fff", shine_op=.55, lab="url(#aqua)", lab_line="#2a8fd0", lab_w=1.2,
+      ink="#0d3b5c", cheek="#ff9ccb", eye="gloss", extra="#1aa3e0", heart="#ff5fa8", spin=(12, 1.5), gloss=True),
     S("flat", "Flat design", "Eras", "2010s: flat colours, no outlines, a long shadow falling to the corner.",
       era="2010s", years=(2010, 2019), bg="#3fb39a", rec="#26323c", rec_line=None, rec_w=0, grooves="#2f3d48", groove_n=3, shine="#3c4b57", shine_op=1,
       lab="#f2b84b", ink="#26323c", cheek="#e8873a", extra="#fff", heart="#e8505b", flat_shadow="#2f8c78", spin=(12, 1.5)),
@@ -134,20 +152,17 @@ STYLES = [
     S("riso-teal", "Risograph, teal and yellow", "Riso", "The same print in teal and sunflower yellow.", mode="riso", bg="#f6f1e4", ink1="#00838A", ink2="#FFC21A", spin=(6, 1)),
     S("riso-red", "Risograph, navy and red", "Riso", "Navy and bright red, like a gig poster.", mode="riso", bg="#f3ede2", ink1="#1f2a5a", ink2="#FF4C3B", spin=(6, 1)),
     # ---- new inspirations
-    S("ukiyo", "Woodblock print", "New", "Japanese woodblock print: wave pattern on an indigo record, soft graded sky, fine black line work.",
-      bg="linear-gradient(#f3d9a6 0%,#f0e6cf 45%,#cfe0e0 100%)", rec="#1f3a5f", rec_pat="waves", rec_line="#14243c", rec_w=1.6, grooves=None, groove_n=0,
-      shine="#f0e6cf", shine_op=.7, lab="#f1e3c2", lab_line="#2b1d14", lab_w=1.2, ink="#2b1d14", cheek="#d9534f", cheek_kind="oval", eye="almond",
-      extra="#c0392b", heart="#c0392b", spin=(6, 1.5), bob="none", fps="6 fps"),
+
     S("clay", "Claymation", "New", "Modelled in clay: rounded, softly lit, a fingerprint shine, shapes that shift a touch between frames.",
       bg="radial-gradient(circle at 50% 40%,#fbe3c8 0%,#e7b98f 100%)", rec="url(#clayrec)", rec_line=None, rec_w=0, rough=1.2, boil=True, grooves="#2a2526", groove_n=3,
       shine="#ffffff", shine_op=.35, lab="url(#claylab)", ink="#2a1a12", cheek="#e8826a", eye="button", extra="#fff", heart="#e8505b",
       filt="shadow", spin=(6, 1), bob="jitter", fps="stop-motion, 8 fps", gloss=True),
     S("glass", "Stained glass", "New", "Leaded glass: jewel-coloured panes, dark leading between them, light glowing through.", mode="glass",
       bg="radial-gradient(circle,#2a2018 0%,#0d0a08 80%)", spin=(4, 2), fps="4 frames, held"),
-    S("chalk", "Chalkboard", "New", "Drawn in chalk on a classroom board, smudgy lines redrawn every frame.", mode="neon",
-      bg="radial-gradient(circle,#2f4a3c 0%,#1d3328 100%)", rec="none", rec_line="#f1f1ea", rec_w=2.2, grooves="#f1f1ea", groove_n=2,
-      shine="#ffe9a8", shine_op=.9, lab="#ffe9a8", ink="#f1f1ea", cheek="#ff9fb0", cheek_kind="hatch", eye="ring", extra="#a8d8ff", heart="#ff9fb0",
-      filt="chalk", boil=True, spin=(6, 1), bob="step"),
+
+
+
+
 ]
 ERA_STYLES = [s for s in STYLES if s["family"] == "Eras"] + [s for s in STYLES if s["key"] == "app"]
 
@@ -166,6 +181,9 @@ DEFS = """<defs>
 <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2f6fa"/><stop offset=".45" stop-color="#8ea6ba"/><stop offset=".5" stop-color="#4f6b82"/><stop offset="1" stop-color="#c9d7e3"/></linearGradient>
 <radialGradient id="clayrec" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#5a5050"/><stop offset=".55" stop-color="#2e2829"/><stop offset="1" stop-color="#171314"/></radialGradient>
 <radialGradient id="claylab" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#ffd48f"/><stop offset=".6" stop-color="#eaa24a"/><stop offset="1" stop-color="#c47a2a"/></radialGradient>
+<radialGradient id="aerorec" cx=".5" cy=".42" r=".75"><stop offset="0" stop-color="#1f7aa8"/><stop offset=".65" stop-color="#0b3a58"/><stop offset="1" stop-color="#06233a"/></radialGradient>
+<linearGradient id="aerogloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></linearGradient>
+<radialGradient id="aerobub" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".5" stop-color="#bfeaff" stop-opacity=".25"/><stop offset="1" stop-color="#6fc7ef" stop-opacity=".45"/></radialGradient>
 </defs>"""
 
 KEYFRAMES = """
@@ -182,6 +200,19 @@ KEYFRAMES = """
 @keyframes lvf4{0%,24.9%{visibility:visible}25%,100%{visibility:hidden}}
 @keyframes lvblinkc{0%,92%{visibility:hidden}93%,97%{visibility:visible}98%{visibility:hidden}}
 @keyframes lvblinko{0%,92%{visibility:visible}93%,97%{visibility:hidden}98%{visibility:visible}}
+@keyframes lvb2{0%,49.9%{visibility:visible}50%,100%{visibility:hidden}}
+@keyframes lvshk{0%{transform:translate(0,0)}25%{transform:translate(1px,-.8px)}50%{transform:translate(-.8px,.6px)}75%{transform:translate(.6px,.8px)}}
+@keyframes lvbang{0%{transform:rotate(12deg) translateY(-2px)}25%{transform:rotate(-16deg) translateY(4px)}50%{transform:rotate(12deg) translateY(-2px)}75%{transform:rotate(-16deg) translateY(4px)}}
+@keyframes lvdrop{0%{transform:translateY(0);opacity:0}12%{opacity:1}80%{transform:translateY(26px);opacity:1}100%{transform:translateY(30px);opacity:0}}
+@keyframes lvbop{0%{transform:rotate(-8deg)}25%{transform:rotate(0) translateY(-2px)}50%{transform:rotate(8deg)}75%{transform:rotate(0) translateY(-2px)}}
+@keyframes lvswing{0%{transform:rotate(-70deg)}12%{transform:rotate(-30deg)}24%{transform:rotate(12deg)}36%{transform:rotate(-5deg)}48%,100%{transform:none}}
+@keyframes lvleap{0%{transform:none}12%{transform:translateY(3px) scale(1.1,.86)}24%{transform:translateY(-9px) scale(.9,1.12)}36%{transform:translateY(-13px)}48%{transform:translateY(-5px)}60%{transform:translateY(2px) scale(1.1,.9)}72%,100%{transform:none}}
+@keyframes lvshade{0%{transform:none;opacity:.32}24%{transform:scale(.7);opacity:.22}36%{transform:scale(.55);opacity:.14}48%{transform:scale(.8);opacity:.22}60%{transform:scale(1.15);opacity:.36}72%,100%{transform:none;opacity:.32}}
+@keyframes lvbeat{0%{transform:scale(1)}15%{transform:scale(1.18)}30%{transform:scale(.96)}45%,100%{transform:scale(1)}}
+@keyframes lvfill{0%{stroke-dashoffset:100}20%{stroke-dashoffset:80}40%{stroke-dashoffset:60}60%{stroke-dashoffset:40}80%{stroke-dashoffset:20}100%{stroke-dashoffset:0}}
+@keyframes lvend{0%,79.9%{visibility:hidden}80%,100%{visibility:visible}}
+@keyframes lvfall{0%{transform:translateY(0);opacity:0}20%{opacity:1}80%{transform:translateY(20px);opacity:1}100%{transform:translateY(24px);opacity:0}}
+@keyframes lvfloat2{0%{transform:translate(0,0)}25%{transform:translate(1px,-3px)}50%{transform:translate(-1px,-5px)}75%{transform:translate(1px,-2px)}}
 .lv-bf{visibility:hidden}
 @media (prefers-reduced-motion: reduce){.lv *{animation:none!important}.lv .lv-bf0{visibility:visible}.lv .lv-shut{visibility:hidden}}
 """
@@ -239,6 +270,19 @@ def eyes(st, kind, neon=False):
         if e == "button":
             return f'<circle cx="{x}" cy="{y}" r="{2.6*big}" fill="{ink}"/><circle cx="{x-.9}" cy="{y-1}" r=".9" fill="#fff" fill-opacity=".85"/>'
         return f'<circle cx="{x}" cy="{y}" r="{2.3*big}" fill="{ink}"/>'
+    if kind == "hearteyes":
+        return "".join(f'<g{A("lvpop", 1.1, None, d, True)}>{heart(x, -2.4, .62, st["heart"])}</g>' for x, d in ((-8, 0), (8, .2)))
+    if kind == "shades":
+        return (f'<path d="M-14 -6.5H-2.5V-1.5Q-2.5 3 -7 3H-9.5Q-14 3 -14 -1.5Z" fill="{ink}"/><path d="M14 -6.5H2.5V-1.5Q2.5 3 7 3H9.5Q14 3 14 -1.5Z" fill="{ink}"/>'
+                f'<path d="M-2.5 -5H2.5" stroke="{ink}" stroke-width="{lw}"/><path d="M-12 -4.4h3.4M4.6 -4.4h3.4" stroke="#fff" stroke-opacity=".7" stroke-width="1" stroke-linecap="round"/>')
+    if kind == "shy":
+        bl = st["cheek"] or "#e8736a"
+        return (opened(-9.5, -1.5, .85) + opened(6.5, -1.5, .85)
+                + f'<ellipse cx="-12" cy="4.4" rx="4" ry="2.2" fill="{bl}" fill-opacity=".6"/><ellipse cx="12" cy="4.4" rx="4" ry="2.2" fill="{bl}" fill-opacity=".6"/>')
+    if kind == "sad":
+        return (opened(-8, -1.2, 1.0) + opened(8, -1.2, 1.0)
+                + f'<path d="M-13 -6.5l8 -3.2M13 -6.5l-8 -3.2" stroke="{ink}" stroke-width="{lw*.8:.1f}" stroke-linecap="round"/>'
+                + f'<path d="M-12.5 3.4q2 3 0 4.6q-2 -1.6 0 -4.6z" fill="#8fd8ff" stroke="{ink}" stroke-width=".7"/>')
     if kind == "closed":
         return closed(-8) + closed(8)
     if kind == "flat":
@@ -269,6 +313,9 @@ def mouth(st, kind, neon=False):
     if kind == "big": return e(3, 4.2)
     if kind == "small": return e(1.5, 1.8)
     if kind == "smile": return f("M-3 5q3 2.8 6 0")
+    if kind == "smirk": return f("M-3 6q4 3 6.4 -1.2")
+    if kind == "frown": return f("M-3.4 8q3.4 -3.6 6.8 0")
+    if kind == "kiss": return f'<ellipse cx="1" cy="6.6" rx="1.6" ry="2" fill="{ink}"/>'
     if kind == "flat": return f("M-2 6.5h4")
     if kind == "wobble": return f("M-3.6 7q1.8 -2 3.6 0q1.8 2 3.6 0")
     return ""
@@ -292,6 +339,96 @@ def extras(st, kind):
     spin_note = lambda inner, d=0: f'<g{A("lvrise", 2, 5, d)}>{inner}</g>'
     pop = lambda inner, d=0: f'<g{A("lvpop", 1.2, None, d, True)}>{inner}</g>'
     tw = lambda inner, d=0: f'<g{A("lvtw", .8, None, d)}>{inner}</g>'
+    ink = st["ink"]
+    lab = st["lab"] if not str(st["lab"]).startswith("url") else "#E2A54E"
+    ln_w = 1.5
+    rise = lambda inner, d=0, dur=2: f'<g{A("lvrise", dur, 5, d)}>{inner}</g>'
+    two = lambda a_, b_, dur=.4: (f'<g style="animation:lvb2 {dur}s steps(1,end) infinite">{a_}</g><g style="animation:lvb2 {dur}s steps(1,end) infinite {-dur/2:.2f}s">{b_}</g>')
+    pulse = lambda inner, d=0, dur=1.0: f'<g style="animation:lvbeat {dur}s steps(1,end) infinite {-d:.2f}s;transform-box:fill-box;transform-origin:center">{inner}</g>'
+    drop = lambda x, y: f'<g{A("lvshk", .6)}><path d="M{x} {y}q4 6 0 9q-4 -3 0 -9z" fill="#8fd8ff" stroke="{ink}" stroke-width=".8"/></g>'
+    arm_arc = lambda cls_: ""
+    if kind in ("headphones", "hpclassic", "hpstudio", "hpfoam", "hpfoam2", "hpfoam3", "hpfoam4", "hppop"):
+        nts = rise(note(34, -28, .5, c), 0, 2) + rise(note(-36, -32, .4, c), 1, 2)
+        arc = lambda w, col, y=-2, r=55: f'<path d="M{-r} {y}A{r} {r} 0 0 1 {r} {y}" fill="none" stroke="{col}" stroke-width="{w}" stroke-linecap="round"/>'
+        shine = lambda x, hh=9: f'<path d="M{x-2} {-hh}v{hh}" stroke="#fff" stroke-opacity=".7" stroke-width="1.4" stroke-linecap="round"/>'
+        if kind == "hpstudio":
+            cup = lambda x: f'<rect x="{x-8}" y="-18" width="16" height="36" rx="8" fill="{h}" stroke="{ink}" stroke-width="1.8"/><rect x="{x-3.5}" y="-12" width="7" height="24" rx="3.5" fill="{ink}" fill-opacity=".28"/>'
+            return arc(9, ink, -2, 54) + arc(5.6, h, -2, 54) + cup(-53.5) + cup(53.5) + nts
+        if kind.startswith("hpfoam"):
+            pad = lambda x: f'<circle cx="{x}" cy="0" r="9" fill="{lab}" stroke="{ink}" stroke-width="1.6"/><circle cx="{x}" cy="0" r="4.2" fill="{ink}" fill-opacity=".25"/>'
+            def cab(d, col): return f'<path d="{d}" fill="none" stroke="{ink}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="{d}" fill="none" stroke="{col}" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>'
+            reel = lambda x, y, a: f'<g transform="translate({x} {y}) rotate({a})"><circle r="3" fill="{lab}" stroke="{ink}" stroke-width=".8"/><path d="M-3 0H3" stroke="{ink}" stroke-width=".9"/></g>'
+            def player(x0, y0, w, body):
+                cx = x0 + w / 2
+                return (f'<rect x="{x0}" y="{y0}" width="{w}" height="23" rx="3.2" fill="{body}" stroke="{ink}" stroke-width="1.5"/>'
+                        f'<rect x="{x0+3}" y="{y0+3}" width="{w-6}" height="11" rx="2" fill="{ink}" fill-opacity=".88"/>'
+                        + two(reel(cx-6, y0+8.5, 0) + reel(cx+6, y0+8.5, 0), reel(cx-6, y0+8.5, 60) + reel(cx+6, y0+8.5, 60), .4)
+                        + f'<rect x="{x0+4}" y="{y0+17}" width="5" height="3.4" rx=".8" fill="{ink}"/><rect x="{x0+11}" y="{y0+17}" width="5" height="3.4" rx=".8" fill="{ink}"/><rect x="{x0+w-12}" y="{y0+17}" width="8" height="3.4" rx=".8" fill="{lab}" stroke="{ink}" stroke-width=".6"/>')
+            coil = "M54 9" + "".join(f"q{5 if k % 2 == 0 else -5} 2.2 0 4.4" for k in range(6))
+            if kind == "hpfoam2":      # both cords straight down, meeting at a player under the record
+                g = cab("M-54 9C-60 38 -26 50 -8 45", h) + cab("M54 9C60 38 26 50 8 45", h) + player(-15, 41, 30, h)
+            elif kind == "hpfoam3":    # mirrored: player bottom-left, white cord
+                g = '<g transform="scale(-1 1)">' + cab("M-54 9C-58 44 -14 66 18 51", "#fff") + cab("M54 9C60 22 52 30 44 36", "#fff") + player(18, 36, 30, lab) + '</g>'
+            elif kind == "hpfoam4":    # curly cord on one side
+                g = cab("M-54 9C-58 44 -14 66 18 51", c) + cab(coil + "L44 36", c) + player(18, 36, 30, h)
+            else:                      # round the back
+                g = cab("M-54 9C-58 44 -14 66 18 51", lab) + cab("M54 9C60 22 52 30 44 36", lab) + player(18, 36, 30, c)
+            return arc(3.4, ink) + arc(1.4, c) + g + pad(-54) + pad(54) + nts
+        if kind == "hppop":
+            cup = lambda x, col: f'<rect x="{x-5.5}" y="-13" width="11" height="26" rx="5.5" fill="{col}" stroke="{ink}" stroke-width="1.6"/>' + shine(x)
+            return arc(5.4, ink) + arc(2.6, c) + cup(-55, h) + cup(55, c) + nts
+        cup = lambda x: f'<rect x="{x-5.5}" y="-13" width="11" height="26" rx="5.5" fill="{c}" stroke="{ink}" stroke-width="1.6"/>'
+        return arc(5.4, ink) + arc(2.6, c) + cup(-55) + cup(55) + nts
+    if kind == "earbuds":
+        bud = lambda x, sx: f'<circle cx="{x}" cy="6" r="5.4" fill="{lab}" stroke="{ink}" stroke-width="1.2"/><circle cx="{x-sx*1.5}" cy="4.4" r="1.4" fill="#fff" fill-opacity=".8"/>'
+        cab = "".join(f'<path d="M{sx*47} 11C{sx*52} 30 {sx*40} 48 {sx*22} 52S{sx*6} 62 {-sx*6} 58" fill="none" stroke="{ink}" stroke-width="2.6" stroke-linecap="round"/><path d="M{sx*47} 11C{sx*52} 30 {sx*40} 48 {sx*22} 52S{sx*6} 62 {-sx*6} 58" fill="none" stroke="{lab}" stroke-width="1.2" stroke-linecap="round"/>' for sx in (-1, 1))
+        return cab + bud(-47, -1) + bud(47, 1) + rise(note(30, -26, .5, c), 0) + rise(note(-30, -34, .4, c), 1)
+    if kind == "bop":
+        arcs = lambda o: "".join(f'<path d="M{sx*(55+o)} -12Q{sx*(61+o)} 0 {sx*(55+o)} 12"/>' for sx in (-1, 1))
+        return f'<g fill="none" stroke="{c}" stroke-width="1.8" stroke-linecap="round">' + two(arcs(0), arcs(5), .3) + '</g>' + rise(note(32, -26, .55, c), 0) + rise(note(-34, 20, .42, c), 1)
+    if kind == "hearts":
+        return (pulse(heart(31, -31, 1.0, h)) + rise(heart(-30, 20, .5, h), .2, 1.8) + rise(heart(-37, -6, .34, h), 1.0, 1.8) + rise(heart(40, 22, .4, h), 1.4, 1.8))
+    if kind == "hearts2":
+        return rise(heart(30, -20, .8, h), 0, 1.6) + rise(heart(-32, -14, .6, h), .5, 1.6) + rise(heart(20, -34, .42, h), 1.1, 1.6) + tw(star(-33, 30, 3, c))
+    if kind == "kiss":
+        return rise(heart(20, 8, .95, h), 0, 1.5) + rise(heart(27, 0, .62, h), .75, 1.5) + tw(star(-33, -26, 4, c))
+    if kind == "hug":
+        return tw(star(-35, -30, 4.5, c)) + tw(star(38, 30, 3.5, c), .3) + rise(note(38, -12, .42, c), .4)
+    if kind == "coolx":
+        return pop(star(-10, -8, 4.5, "#fff"), .4) + tw(star(31, -33, 5, c)) + tw(star(-34, 26, 3, c), .4)
+    if kind == "shyx":
+        return (f'<g stroke="{c}" stroke-width="1.3" stroke-linecap="round" style="animation:lvb2 .5s steps(1,end) infinite"><path d="M-27 -10l-3 7M-22 -12l-3 7M27 -10l3 7M22 -12l3 7"/></g>'
+                + drop(7, -16) + rise(heart(-36, -14, .32, h), .3, 2.2))
+    if kind == "sorryx":
+        return (f'<g stroke="{ink if ink != st["rec"] else c}" stroke-opacity=".8" stroke-width="1.4" stroke-linecap="round" style="animation:lvb2 .6s steps(1,end) infinite"><path d="M-22 -54v11M-11 -58v14M0 -59v15M11 -58v14M22 -54v11"/></g>' + drop(7, -16))
+    if kind == "jump":
+        return tw(star(31, -33, 5, c)) + tw(star(-35, -22, 4, c), .2) + tw(star(-32, 30, 3.4, c), .6) + f'<g stroke="{c}" stroke-width="1.3" stroke-linecap="round" style="animation:lvb2 .35s steps(1,end) infinite"><path d="M-30 56l-4 5M-14 58l-2 6M2 58v6M18 58l2 6M34 56l4 5"/></g>'
+    if kind == "dl":
+        ar = lambda y: f'<g transform="translate(34 {y})"><path d="M-5 -12H5V-3H11L0 11L-11 -3H-5Z" fill="{c}" stroke="{ink}" stroke-width="1.2" stroke-linejoin="round"/></g>'
+        return f'<g{A("lvspin", 2.4, 8, 0, True)}><circle r="53" fill="none" stroke="{c}" stroke-width="1.8" stroke-dasharray="8 6"/></g>' + two(ar(-34), ar(-30), .5) + rise(note(-36, 14, .4, c), .3)
+    if kind == "dlring":
+        return (f'<g transform="rotate(-90)"><circle r="52" fill="none" stroke="{c}" stroke-opacity=".25" stroke-width="2.4"/>'
+                f'<circle r="52" fill="none" stroke="{c}" stroke-width="3" stroke-linecap="round" pathLength="100" stroke-dasharray="100" style="animation:lvfill 3s steps(1,end) infinite"/></g>'
+                + f'<g style="animation:lvend 3s steps(1,end) infinite"><circle cx="36" cy="-36" r="9" fill="{c}"/><path d="M31 -36l4 4l7 -8" fill="none" stroke="{st["rec"]}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>'
+                + rise(note(-36, 14, .4, c), .3))
+    if kind == "dlcloud":
+        cl = f'<path d="M-14 6H12Q22 6 22 -2Q22 -9 14 -9Q13 -18 3 -18Q-6 -18 -8 -10Q-18 -10 -18 -2Q-18 6 -14 6Z" fill="{c}" stroke="{ink}" stroke-width="1.2" stroke-linejoin="round"/>'
+        arr = lambda y: f'<path transform="translate(0 {y})" d="M-3 -2H3V5H7L0 12L-7 5H-3Z" fill="{h}" stroke="{ink}" stroke-width="1" stroke-linejoin="round"/>'
+        return f'<g transform="translate(34 -38)">' + cl + two(arr(2), arr(7), .5) + '</g>' + tw(star(-34, 28, 3.2, c), .2)
+    if kind == "dlstack":
+        disc = lambda d: f'<g transform="translate(38 -57)"><g style="animation:lvdrop 1.5s steps(5,end) infinite {-d:.2f}s"><circle r="8" fill="{st["rec"]}" stroke="{c}" stroke-width="1.3"/><circle r="3" fill="{lab}"/></g></g>'
+        front = (f'<g transform="translate(38 -22)"><rect x="-16" y="-21" width="32" height="5" rx="1.5" fill="{ink}"/>'
+                 f'<rect x="-16" y="-16" width="32" height="27" rx="2.5" fill="{c}" stroke="{ink}" stroke-width="1.3"/>'
+                 f'<circle cx="0" cy="-3" r="7" fill="none" stroke="{ink}" stroke-opacity=".45" stroke-width="1.2"/><circle cx="0" cy="-3" r="2" fill="{ink}" fill-opacity=".6"/></g>')
+        return disc(0) + disc(.5) + disc(1.0) + f'<g{A("lvshk", .5)}>{front}</g>' + tw(star(40, 14, 3.4, c), .2) + rise(note(-36, 14, .4, c), .3)
+    if kind == "shuf":
+        p = "M-12 6H-5L5 -6H11M7 -10L12 -6L7 -2M-12 -6H-5L5 6H11M7 2L12 6L7 10"
+        return (f'<g transform="translate(36 -36)">' + pop(f'<circle r="14" fill="{st["bg"] if not str(st["bg"]).startswith(("linear","radial","repeat")) else "#222"}" stroke="{c}" stroke-width="1.4"/><path d="{p}" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>') + '</g>'
+                + rise(note(-36, 10, .45, c), .2))
+    if kind == "off":
+        arcs = "".join(f'<path d="M{-r*.75:.1f} {-r*.55:.1f}Q0 {-r*1.3:.1f} {r*.75:.1f} {-r*.55:.1f}"/>' for r in (8, 15, 22))
+        return (f'<g transform="translate(36 -32)"><g fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" style="animation:lvb2 .8s steps(1,end) infinite">{arcs}</g><circle cy="6" r="2.4" fill="{c}"/>'
+                f'<path d="M-18 -26L20 18" stroke="{h}" stroke-width="2.6" stroke-linecap="round"/></g>' + drop(-9, -16))
     if kind in ("sparkles", "headphones", "tonearm"):
         out = tw(star(31, -33, 4.5, c)) + f'<circle cx="37" cy="-18" r=".9" fill="{c}" opacity=".6"/>' + tw(star(-29, 31, 2.4, c), .4)
         if kind == "headphones":
@@ -389,7 +526,19 @@ def label_fill(st, mood):
     out += cheeks(st) + eyes(st, ek) + mouth(st, mk)
     return out
 
-def bob_wrap(st, inner):
+def back(st, mood):
+    k, ink, c, h = mood[0], st["ink"], st["extra"], st["heart"]
+    lab = st["lab"] if not str(st["lab"]).startswith("url") else "#E2A54E"
+    if k == "hug":
+        return f'<g style="animation:lvbeat .8s steps(1,end) infinite;transform-box:fill-box;transform-origin:center"><g transform="translate(0 8) scale(5.8)"><path d="M0 6C-9 0 -11 -6 -6.5 -9C-3.5 -11 -1 -9 0 -7C1 -9 3.5 -11 6.5 -9C11 -6 9 0 0 6z" fill="{h}" stroke="{ink}" stroke-width=".35"/></g></g>'
+    if k == "excited":
+        return f'<ellipse cx="0" cy="58" rx="36" ry="5" fill="#000" style="animation:lvshade 1.1s steps(1,end) infinite;transform-box:fill-box;transform-origin:center"/>'
+    return ""
+
+def bob_wrap(st, inner, mood=None):
+    k = mood[0] if mood else ""
+    if k == "bopping": return f'<g style="animation:lvbop .6s steps(1,end) infinite;transform-box:fill-box;transform-origin:50% 100%">{inner}</g>'
+    if k == "excited": return f'<g style="animation:lvleap 1.1s steps(1,end) infinite;transform-box:fill-box;transform-origin:50% 100%">{inner}</g>'
     b = st["bob"]
     if b == "step": return f'<g{A("lvbob", st["bob_s"])}>{inner}</g>'
     if b == "squash": return f'<g style="animation:lvsquash {st["bob_s"]}s steps(1,end) infinite;transform-box:fill-box;transform-origin:50% 100%">{inner}</g>'
@@ -404,7 +553,17 @@ def draw_fill(st, mood):
     if st["flat_shadow"]:
         body = f'<path d="M32.5 -32.5L80 15L80 80L15 80L-32.5 32.5Z" fill="{st["flat_shadow"]}"/>' + body
     flt = f' filter="url(#lv-{st["filt"]})"' if st["filt"] else ''
-    return bob_wrap(st, f'<g{flt}>{body}</g>') + f'<g{flt}>{extras(st, ek)}</g>'
+    if st["aero"]:
+        body += '<path d="M-39 -23A46 46 0 0 1 39 -23Q0 -33 -39 -23Z" fill="url(#aerogloss)"/>'
+    if st["halo"]:
+        body = f'<circle r="{46 + st["halo_w"]}" fill="{st["halo"]}"/>' + body
+    bub = ""
+    if st["aero"]:
+        bub = "".join(f'<g style="animation:lvfloat2 {1.4+i*.3:.1f}s steps(1,end) infinite {-i*.4:.1f}s"><circle cx="{x}" cy="{y}" r="{r}" fill="url(#aerobub)" stroke="#fff" stroke-opacity=".8" stroke-width=".7"/><circle cx="{x-r*.35:.1f}" cy="{y-r*.4:.1f}" r="{r*.22:.1f}" fill="#fff"/></g>' for i, (x, y, r) in enumerate(((-37, 34, 5), (41, 30, 3.4), (-44, -26, 3), (46, -6, 2.4))))
+    ex = f'<g{flt}>{extras(st, ek)}</g>'
+    if ek.startswith("hp"):
+        return f'<g{flt}>{back(st, mood)}</g>' + bob_wrap(st, f'<g{flt}>{body}</g>' + ex, mood)
+    return f'<g{flt}>{back(st, mood)}</g>' + bob_wrap(st, f'<g{flt}>{body}</g>', mood) + ex
 
 def draw_neon(st, mood):
     _, _, ek, mk, xk = mood
@@ -414,14 +573,20 @@ def draw_neon(st, mood):
         d = rough_circle(46, 1.2, 40, seed=50 + i) if st["boil"] else None
         return (f'<path d="{d}"' if d else '<circle r="46"') + f' fill="{st["rec"]}" stroke="{L}" stroke-width="{st["rec_w"]}"/>'
     out = boil_frames(rec) if st["boil"] else rec()
-    out += f'<g fill="none" stroke="{st["grooves"]}" stroke-width=".7" stroke-opacity=".5"><circle r="30"/><circle r="38"/></g>'
+    if st["tron"]:
+        out += f'<circle r="31" fill="none" stroke="{L}" stroke-width="1.2" stroke-opacity=".75" stroke-linecap="round" pathLength="100" stroke-dasharray="86 14" transform="rotate(-24)"/>'
+    else:
+        out += f'<g fill="none" stroke="{st["grooves"]}" stroke-width=".7" stroke-opacity=".5"><circle r="30"/><circle r="38"/></g>'
     out += spinner(st, shine_shape(st))
     def lb(i=0):
         d = rough_circle(20, .9, 26, seed=70 + i) if st["boil"] else None
         return (f'<path d="{d}"' if d else '<circle r="20"') + f' fill="none" stroke="{lab}" stroke-width="1.8"/>'
     out += boil_frames(lb) if st["boil"] else lb()
     out += cheeks(st) + eyes(st, ek, True) + mouth(st, mk, True)
-    return bob_wrap(st, f'<g{flt}>{out}</g>') + f'<g{flt}>{extras(st, xk)}</g>'
+    ex = f'<g{flt}>{extras(st, xk)}</g>'
+    if xk.startswith("hp"):
+        return f'<g{flt}>{back(st, mood)}</g>' + bob_wrap(st, f'<g{flt}>{out}</g>' + ex, mood)
+    return f'<g{flt}>{back(st, mood)}</g>' + bob_wrap(st, f'<g{flt}>{out}</g>', mood) + ex
 
 def draw_riso(st, mood):
     _, _, ek, mk, xk = mood
@@ -499,8 +664,12 @@ def draw_pixel(st, mood):
         ex += "".join(f'<rect x="{x*P-64}" y="{y*P-64}" width="{P}" height="{P}" fill="{p["extra"]}"/>' for x, y in [(0, 6), (0, 7), (0, 8), (15, 6), (15, 7), (15, 8), (1, 5), (14, 5)])
     return '<g shape-rendering="crispEdges">' + "".join(out) + frames + ex + '</g>'
 
+FALLBACK = {"hpfoam2": "headphones", "hpfoam3": "headphones", "hpfoam4": "headphones", "hpclassic": "headphones", "hpstudio": "headphones", "hpfoam": "headphones", "hppop": "headphones", "earbuds": "headphones", "bopping": "humming", "heartseyes": "inlove", "kiss": "inlove", "hug": "inlove", "needle": "deck", "platter": "deck",
+            "cool": "content", "shy": "content", "sorry": "puzzled", "excited": "discovery", "download": "thinking", "dlring": "thinking", "dlcloud": "thinking", "dlstack": "thinking", "shuffle": "wink", "offline": "puzzled"}
 def draw(st, mood):
     m = st["mode"]
+    if m in ("pixel", "glass") and mood[0] in FALLBACK:      # the sprite and the leaded glass only have the original twelve poses
+        mood = next(x for x in MOODS if x[0] == FALLBACK[mood[0]])
     inner = {"fill": draw_fill, "neon": draw_neon, "riso": draw_riso, "glass": draw_glass, "pixel": draw_pixel}[m](st, mood)
     over = ""
     if st["overlay"] == "grain":
@@ -546,3 +715,15 @@ def card(key, size=56):
     st = BY_KEY.get(key) or BY_KEY["app"]
     return {"key": st["key"], "name": st["name"], "era": st["era"] or "", "bg": st["bg"],
             "work": svg(st, GEN, size), "found": svg(st, MOODS[6], size)}
+
+
+# ---- single poses, for toasts, empty states and small spots in the page
+POSE_ALL = {m[0]: m for m in MOODS + MOODS_NEW}
+SPOT_POSES = ("kiss", "cool", "shuffle", "offline", "dlstack", "download", "dlring", "dlcloud", "hpclassic", "hpstudio", "hpfoam", "hpfoam2", "hpfoam3", "hpfoam4", "hppop")
+
+def pose_set(key, size=48):
+    st = BY_KEY.get(key) or BY_KEY["app"]
+    return {"style": st["key"], "bg": st["bg"], "poses": {p: svg(st, POSE_ALL[p], size) for p in SPOT_POSES}}
+
+def style_list():
+    return [{"key": s["key"], "name": s["name"], "family": s["family"]} for s in STYLES]

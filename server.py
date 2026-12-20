@@ -57,7 +57,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.20.1"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.20.2"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -2588,6 +2588,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/curator.html")
             self.end_headers()
+        elif self.path.startswith("/api/leo-poses"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            self.send_json(dict(curator_leo.pose_set(q.get("style", ["app"])[0]), styles=curator_leo.style_list()))
         elif self.path.startswith("/api/leo-assets"):
             self.send_json({"css": curator_leo.KEYFRAMES, "defs": curator_leo.DEFS})
         elif self.path.startswith("/api/leo"):
