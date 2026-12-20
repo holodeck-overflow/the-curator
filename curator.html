@@ -491,7 +491,7 @@
   .fxhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
   .fxhead button{all:unset;cursor:pointer;font-size:11px;letter-spacing:.04em;text-transform:none;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
   .fxhead button:hover{color:var(--ink)}
-  .fx h3{margin:14px 0 4px;font-size:10px;font-weight:500;letter-spacing:.18em;text-transform:uppercase;color:var(--mute)}
+  .fx h3{cursor:pointer;user-select:none;display:flex;justify-content:space-between;align-items:center;margin:14px 0 4px;font-size:10px;font-weight:500;letter-spacing:.18em;text-transform:uppercase;color:var(--mute)}
   .fx label{display:grid;grid-template-columns:1fr 44px;gap:2px 10px;align-items:center;font-size:12px;padding:5px 0;color:var(--ink)}
   .fx label output{font-size:11px;color:var(--mute);text-align:right;font-variant-numeric:tabular-nums}
   .fx input[type=range]{grid-column:1 / -1;width:100%;accent-color:#e9e2d6;margin:2px 0 0}
@@ -522,6 +522,11 @@
   .apvList button[disabled]{opacity:.35;cursor:default}.apvList i{font-style:normal;color:var(--mute);font-size:12px;text-align:center}.apvList small{color:var(--mute)}
   .apvGo{all:unset;cursor:pointer;display:block;width:100%;box-sizing:border-box;text-align:center;margin-top:14px;padding:9px;border:1px solid var(--faint);border-radius:999px;font-size:13px}
   .apvGo:hover{background:rgba(255,255,255,.08)}.apvGo[disabled]{opacity:.4;cursor:default}
+  .fx h3::after{content:'+';font-size:14px;letter-spacing:0}
+  .fx h3.open::after{content:'\2212'}
+  .fxhid{display:none!important}
+  .fx label:has(select){display:block}
+  .fx label select{display:block;margin-top:6px;width:100%;background:#161412;color:var(--ink);border:1px solid var(--faint);border-radius:6px;padding:3px 6px;font-size:12px}
   .toast button{all:unset;cursor:pointer;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 </style>
 </head>
@@ -1808,7 +1813,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-20.7';
+const PAGE_VERSION = '2026-12-20.8';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -1877,6 +1882,19 @@ $('fxReset').onclick = () => { FX_SPEC.forEach(([, items]) => items.forEach(([k,
 $('gear').onclick = e => { e.stopPropagation(); const o = !$('fx').classList.contains('on'); $('fx').classList.toggle('on', o); $('gear').setAttribute('aria-expanded', o); };
 document.addEventListener('click', e => { if (!e.target.closest('.fx,.gear')) { $('fx').classList.remove('on'); $('gear').setAttribute('aria-expanded', 'false'); } });
 buildFx();
+/* settings sections fold away (closed by default); the ones you open are remembered */
+let fxOpen = new Set(); try { fxOpen = new Set(JSON.parse(localStorage.getItem('curator-fxopen') || '[]')); } catch {}
+function fxApply() {
+  document.querySelectorAll('#fx h3').forEach(h => {
+    const open = fxOpen.has(h.textContent.trim()); h.classList.toggle('open', open); h.setAttribute('aria-expanded', open); h.tabIndex = 0;
+    for (let n = h.nextElementSibling; n && n.tagName !== 'H3'; n = n.nextElementSibling) n.classList.toggle('fxhid', !open);
+  });
+}
+function fxToggle(h) { const k = h.textContent.trim(); fxOpen.has(k) ? fxOpen.delete(k) : fxOpen.add(k); try { localStorage.setItem('curator-fxopen', JSON.stringify([...fxOpen])); } catch {} fxApply(); }
+$('fx').addEventListener('click', e => { const h = e.target.closest('h3'); if (h) fxToggle(h); });
+$('fx').addEventListener('keydown', e => { const h = e.target.closest?.('h3'); if (h && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); fxToggle(h); } });
+let fxQ = false; new MutationObserver(() => { if (fxQ) return; fxQ = true; queueMicrotask(() => { fxQ = false; fxApply(); }); }).observe($('fx'), { childList: true, subtree: true });
+fxApply();
 
 
 
