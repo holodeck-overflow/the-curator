@@ -18,6 +18,9 @@ MOODS = [
     ("leo",        "Leo",         "up",     "o",      "constellation"),
 ]
 MOODS_NEW = [
+    ("shufoff",    "Shuffle off",   "flat",      "small", "shufoff"),
+    ("endoff",     "Endless off",   "closed",    "flat",  "endoff"),
+    ("heartoff",   "Heart removed", "closed",    "flat",  "heartoff"),
     ("hpclassic",  "Classic cans",  "closed",    "smile", "hpclassic"),
     ("hpstudio",   "Studio",        "closed",    "smile", "hpstudio"),
     ("hpfoam",     "Foam pads",     "closed",    "smile", "hpfoam"),
@@ -421,6 +424,18 @@ def extras(st, kind):
                  f'<rect x="-16" y="-16" width="32" height="27" rx="2.5" fill="{c}" stroke="{ink}" stroke-width="1.3"/>'
                  f'<circle cx="0" cy="-3" r="7" fill="none" stroke="{ink}" stroke-opacity=".45" stroke-width="1.2"/><circle cx="0" cy="-3" r="2" fill="{ink}" fill-opacity=".6"/></g>')
         return disc(0) + disc(.5) + disc(1.0) + f'<g{A("lvshk", .5)}>{front}</g>' + tw(star(40, 14, 3.4, c), .2) + rise(note(-36, 14, .4, c), .3)
+    if kind in ("shufoff", "endoff", "heartoff"):
+        bgc = st["bg"] if not str(st["bg"]).startswith(("linear", "radial", "repeat")) else "#222"
+        slash = f'<path d="M-13 -13L13 13" stroke="{h}" stroke-width="3" stroke-linecap="round"/><path d="M-13 -13L13 13" stroke="{ink}" stroke-width=".7" stroke-linecap="round" stroke-opacity=".6" transform="translate(1 1)"/>'
+        if kind == "shufoff":
+            p = "M-12 6H-5L5 -6H11M7 -10L12 -6L7 -2M-12 -6H-5L5 6H11M7 2L12 6L7 10"
+            return f'<g transform="translate(36 -36)"><g{A("lvshk", .8)}><circle r="14" fill="{bgc}" stroke="{c}" stroke-width="1.4" stroke-opacity=".6"/><path d="{p}" fill="none" stroke="{c}" stroke-opacity=".55" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>{slash}</g></g>' + rise(note(-36, 12, .4, c), .2, 3)
+        if kind == "endoff":
+            inf = "M-9 0C-9 -7 -3 -7 0 0C3 7 9 7 9 0C9 -7 3 -7 0 0C-3 7 -9 7 -9 0Z"
+            return (f'<g transform="translate(36 -36)"><g{A("lvshk", .8)}><circle r="14" fill="{bgc}" stroke="{c}" stroke-width="1.4" stroke-opacity=".6"/><path d="{inf}" fill="none" stroke="{c}" stroke-opacity=".55" stroke-width="2" stroke-linejoin="round"/>{slash}</g></g>'
+                    f'<g fill="{c}" font-family="Space Grotesk, sans-serif" font-weight="700"{A("lvrise", 2.4, 4)}><text x="-34" y="-20" font-size="7">z</text><text x="-40" y="-28" font-size="10">z</text></g>')
+        return (f'<g transform="translate(36 -34)"><g{A("lvshk", .8)}><g opacity=".5">{heart(0, -2, 1.3, h)}</g>{slash}</g></g>'
+                + rise(f'<path d="M-36 -2q4 6 0 9q-4 -3 0 -9z" fill="#8fd8ff" stroke="{ink}" stroke-width=".8"/>', .2, 2.2))
     if kind == "shuf":
         p = "M-12 6H-5L5 -6H11M7 -10L12 -6L7 -2M-12 -6H-5L5 6H11M7 2L12 6L7 10"
         return (f'<g transform="translate(36 -36)">' + pop(f'<circle r="14" fill="{st["bg"] if not str(st["bg"]).startswith(("linear","radial","repeat")) else "#222"}" stroke="{c}" stroke-width="1.4"/><path d="{p}" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>') + '</g>'
@@ -664,7 +679,7 @@ def draw_pixel(st, mood):
         ex += "".join(f'<rect x="{x*P-64}" y="{y*P-64}" width="{P}" height="{P}" fill="{p["extra"]}"/>' for x, y in [(0, 6), (0, 7), (0, 8), (15, 6), (15, 7), (15, 8), (1, 5), (14, 5)])
     return '<g shape-rendering="crispEdges">' + "".join(out) + frames + ex + '</g>'
 
-FALLBACK = {"hpfoam2": "headphones", "hpfoam3": "headphones", "hpfoam4": "headphones", "hpclassic": "headphones", "hpstudio": "headphones", "hpfoam": "headphones", "hppop": "headphones", "earbuds": "headphones", "bopping": "humming", "heartseyes": "inlove", "kiss": "inlove", "hug": "inlove", "needle": "deck", "platter": "deck",
+FALLBACK = {"shufoff": "puzzled", "endoff": "sleepy", "heartoff": "puzzled", "hpfoam2": "headphones", "hpfoam3": "headphones", "hpfoam4": "headphones", "hpclassic": "headphones", "hpstudio": "headphones", "hpfoam": "headphones", "hppop": "headphones", "earbuds": "headphones", "bopping": "humming", "heartseyes": "inlove", "kiss": "inlove", "hug": "inlove", "needle": "deck", "platter": "deck",
             "cool": "content", "shy": "content", "sorry": "puzzled", "excited": "discovery", "download": "thinking", "dlring": "thinking", "dlcloud": "thinking", "dlstack": "thinking", "shuffle": "wink", "offline": "puzzled"}
 def draw(st, mood):
     m = st["mode"]
@@ -719,7 +734,7 @@ def card(key, size=56):
 
 # ---- single poses, for toasts, empty states and small spots in the page
 POSE_ALL = {m[0]: m for m in MOODS + MOODS_NEW}
-SPOT_POSES = ("kiss", "cool", "shuffle", "offline", "dlstack", "download", "dlring", "dlcloud", "hpclassic", "hpstudio", "hpfoam", "hpfoam2", "hpfoam3", "hpfoam4", "hppop")
+SPOT_POSES = ("shufoff", "endoff", "heartoff", "sleepy", "discovery", "puzzled", "thinking", "kiss", "cool", "shuffle", "offline", "dlstack", "download", "dlring", "dlcloud", "hpclassic", "hpstudio", "hpfoam", "hpfoam2", "hpfoam3", "hpfoam4", "hppop")
 
 def pose_set(key, size=48):
     st = BY_KEY.get(key) or BY_KEY["app"]

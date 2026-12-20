@@ -485,15 +485,15 @@
   .fx label{display:grid;grid-template-columns:1fr 44px;gap:2px 10px;align-items:center;font-size:12px;padding:5px 0;color:var(--ink)}
   .fx label output{font-size:11px;color:var(--mute);text-align:right;font-variant-numeric:tabular-nums}
   .fx input[type=range]{grid-column:1 / -1;width:100%;accent-color:#e9e2d6;margin:2px 0 0}
-  .toast{max-width:min(560px,90vw);position:fixed;left:50%;bottom:130px;transform:translate(-50%,10px);z-index:10;padding:10px 14px;border-radius:8px;
-         background:rgba(20,18,16,.92);border:1px solid var(--faint);display:flex;gap:14px;align-items:center;opacity:0;
+  .toast{max-width:min(640px,92vw);font-size:15px;position:fixed;left:50%;bottom:130px;transform:translate(-50%,10px);z-index:10;padding:12px 20px 12px 12px;border-radius:14px;
+         background:rgba(20,18,16,.94);border:1px solid var(--faint);display:flex;gap:14px;align-items:center;opacity:0;
          pointer-events:none;transition:opacity .25s,transform .25s}
   .toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
-  .toast .tl{width:50px;height:50px;flex:none;border-radius:9px;overflow:hidden;display:block}
+  .toast .tl{width:92px;height:92px;flex:none;border-radius:12px;overflow:hidden;display:block}
   .toast .tl svg,.lempty .tl svg,.rhead .tl svg{width:100%;height:100%;display:block}
-  .lempty .tl{display:block;width:84px;height:84px;margin:0 0 10px;border-radius:14px;overflow:hidden}
+  .lempty .tl{display:block;width:130px;height:130px;margin:0 0 12px;border-radius:14px;overflow:hidden}
   .rhead{display:flex;align-items:center;gap:10px}
-  .rhead .tl{width:34px;height:34px;border-radius:8px;overflow:hidden;flex:none}
+  .rhead .tl{width:56px;height:56px;border-radius:8px;overflow:hidden;flex:none}
   .toast button{all:unset;cursor:pointer;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 </style>
 </head>
@@ -1313,7 +1313,7 @@ function step(d, how = 'stepped') {
   }
   const t = nextFrom(d, how === 'auto');
   if (t) return play(t);
-  if (how === 'auto' && endless && repeat !== 'one') { radioWait = true; aud.pause(); if (!radioBusy) fetchRadio(); else toast('Finding the next songs…'); return; }
+  if (how === 'auto' && endless && repeat !== 'one') { radioWait = true; aud.pause(); if (!radioBusy) fetchRadio(); else toast('Finding the next songs…', null, false, 'thinking'); return; }
   if (how === 'auto' && repeat === 'off') { aud.pause(); toast('That was the last song in this playlist'); }
 }
 /* the song d steps away in play order (the shuffled order when shuffle is on); null at the end when repeat is off */
@@ -1778,7 +1778,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-20.2';
+const PAGE_VERSION = '2026-12-20.3';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -1907,7 +1907,7 @@ async function recoverAudio() {
   if (recovering || !aud.dataset.id || !aud.src) return;
   const id = aud.dataset.id;
   failedN = failedId === id ? failedN + 1 : 1; failedId = id;
-  if (failedN > 3) { status(''); toast('Couldn’t play this song. Try another, or Find another version on YouTube.'); aud.pause(); return; }
+  if (failedN > 3) { status(''); toast('Couldn’t play this song. Try another, or Find another version on YouTube.', null, false, 'puzzled'); aud.pause(); return; }
   recovering = true;
   const at = Math.max(aud.currentTime || 0, LS.last || 0);
   let src = aud.src;
@@ -2213,8 +2213,8 @@ async function watchGrow() {
   el.innerHTML = ''; growMax = 0; lastGrow = null; leoKey = '';
   if (!growSeen) return;
   growSeen = false;
-  if (g.error) { toast(g.error); return; }
-  if (g.file) { await refresh(g.file); toast('Your new signal is ready: ' + sig.title); openPlaylist(sig); }
+  if (g.error) { toast(g.error, null, false, 'puzzled'); return; }
+  if (g.file) { await refresh(g.file); toast('Your new signal is ready: ' + sig.title, null, false, 'discovery'); openPlaylist(sig); }
 }
 $('firstForm').onsubmit = e => { e.preventDefault(); const v = $('firstIn').value.trim(); if (v) grow({ query: v }); };
 $('growForm').onsubmit = e => {
@@ -2588,7 +2588,7 @@ async function applySourceFeel(t, f) {
   [t, ...list, ...tracks].forEach(x => { if (x && x.isSource && x.id === t.id) x.feel = v; });
   syncFeel();
   if (document.body.classList.contains('athome')) renderHome(); else renderShelf();
-  if (t !== now && v) toast((v === 'love' ? 'Loved ' : 'Liked ') + t.title, null, false, 'kiss');
+  if (t !== now) toast(v ? (v === 'love' ? 'Loved ' : 'Liked ') + t.title : 'Heart removed from ' + t.title, null, false, v ? 'kiss' : 'heartoff');
 }
 /* hearts and thumbs on any song, wherever it's shown, saved in the playlist it lives in */
 const fileOf = t => t.file || (sig && !sig.virtual ? sig.file : '');
@@ -2604,7 +2604,7 @@ async function applyFeel(t, f) {
   else if (file) { try { await api('/api/feel', { file, id: t.id, feel: v }); } catch (e) { toast('Not saved: ' + e.message); } }
   syncFeel();
   if (document.body.classList.contains('athome')) renderHome(); else renderShelf();
-  if (v === 'down') { toast('Noted: less like this'); if (t === now) step(1); }
+  if (v === 'down') { toast('Noted: less like this', null, false, 'heartoff'); if (t === now) step(1); }
   else if (t !== now && v) toast((v === 'love' ? 'Loved ' : 'Liked ') + t.title, null, false, 'kiss');
 }
 
@@ -2774,7 +2774,7 @@ function setRepeat(r, quiet) {
   if (!quiet) toast(label);
   renderQueue();
 }
-$('bShuf').onclick = () => { setShuffle(!shuffle); toast(shuffle ? 'Shuffle on' : 'Shuffle off', null, false, shuffle ? 'shuffle' : undefined); };
+$('bShuf').onclick = () => { setShuffle(!shuffle); toast(shuffle ? 'Shuffle on' : 'Shuffle off', null, false, shuffle ? 'shuffle' : 'shufoff'); };
 setShuffle(shuffle); setRepeat(repeat, true);
 
 /* the volume, in one place: your volume × this song's level (even volume) × the sleep fade */
@@ -2855,8 +2855,8 @@ let sleepAt = 0, sleepEnd = false, sleepTimer = null;
 function setSleep(mins, endOfSong) {
   clearInterval(sleepTimer); sleepMul = 1; applyGain(.3);
   sleepAt = mins ? Date.now() + mins * 60000 : 0; sleepEnd = !!endOfSong;
-  if (!sleepAt && !sleepEnd) { $('sleepChip').hidden = true; toast('Sleep timer off'); return; }
-  toast(sleepEnd ? 'The music stops after this song' : `The music stops in ${mins} minutes`);
+  if (!sleepAt && !sleepEnd) { $('sleepChip').hidden = true; toast('Sleep timer off', null, false, 'discovery'); return; }
+  toast(sleepEnd ? 'The music stops after this song' : `The music stops in ${mins} minutes`, null, false, 'sleepy');
   sleepTimer = setInterval(sleepTick, 1000); sleepTick();
 }
 function sleepTick() {
@@ -2870,7 +2870,7 @@ function sleepTick() {
   const left = (sleepAt - Date.now()) / 1000;
   chip.textContent = '☾ ' + (left > 60 ? Math.ceil(left / 60) + ' min' : Math.max(0, Math.ceil(left)) + ' s');
   if (left <= 30 && left > 0) { sleepMul = Math.max(0, left / 30); applyGain(.5); }
-  if (left <= 0) { aud.pause(); clearInterval(sleepTimer); sleepAt = 0; chip.hidden = true; sleepMul = 1; applyGain(.1); toast('Sleep timer: paused'); }
+  if (left <= 0) { aud.pause(); clearInterval(sleepTimer); sleepAt = 0; chip.hidden = true; sleepMul = 1; applyGain(.1); toast('Sleep timer: paused', null, false, 'sleepy'); }
 }
 $('sleepChip').onclick = () => setSleep(0);
 $('bSleep').onclick = e => {
@@ -3354,7 +3354,7 @@ function setEndless(on, quiet) {
   endless = on; try { localStorage.setItem('curator-endless', on ? '1' : '0'); } catch {}
   $('bEndless').setAttribute('aria-pressed', on);
   $('bEndless').title = on ? 'Endless play on: when the playlist ends, it carries on with songs like the ones you loved' : 'Endless play off';
-  if (!quiet) toast(on ? 'Endless play on' : 'Endless play off', null, false, on ? 'cool' : undefined);
+  if (!quiet) toast(on ? 'Endless play on' : 'Endless play off', null, false, on ? 'cool' : 'endoff');
   if (on) maybeRadio();
 }
 $('bEndless').onclick = () => setEndless(!endless);
