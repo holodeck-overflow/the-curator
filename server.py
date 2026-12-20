@@ -57,7 +57,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.20.6"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.20.7"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -890,6 +890,19 @@ def get_album(data):
         album_jobs[aid] = {"stage": "Reading the album", "done": 0, "total": 0, "error": ""}
     threading.Thread(target=_get_album, args=(aid,), daemon=True).start()
     return dict(album_jobs[aid])
+
+
+def album_preview(aid):
+    """An album's songs with Deezer's 30-second previews, fetched fresh because the preview links expire."""
+    aid = int(aid)
+    a = dz()._fetch(f"https://api.deezer.com/album/{aid}")
+    if not a or a.get("error"):
+        raise ValueError("Deezer doesn't know that album.")
+    rows = (a.get("tracks") or {}).get("data") or []
+    return {"id": aid, "title": a.get("title", ""), "artist": (a.get("artist") or {}).get("name", ""),
+            "year": (a.get("release_date") or "")[:4], "cover": a.get("cover_xl") or a.get("cover_big") or "",
+            "tracks": [{"n": i, "title": t.get("title", ""), "duration": t.get("duration", 0), "preview": t.get("preview", "")}
+                       for i, t in enumerate(rows, 1)]}
 
 
 def _get_album(aid):
@@ -2663,7 +2676,9 @@ class Handler(SimpleHTTPRequestHandler):
         elif self.path.startswith("/api/albums"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             try:
-                if "artist" in q:
+                if "preview" in q:
+                    self.send_json(album_preview(q["preview"][0]))
+                elif "artist" in q:
                     self.send_json(album_list(q["artist"][0]))
                 elif "q" in q:
                     self.send_json(album_artists(q["q"][0]))

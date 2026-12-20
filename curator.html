@@ -510,6 +510,18 @@
   .lempty .tl{display:block;width:130px;height:130px;margin:0 0 12px;border-radius:14px;overflow:hidden}
   .rhead{display:flex;align-items:center;gap:10px}
   .rhead .tl{width:56px;height:56px;border-radius:8px;overflow:hidden;flex:none}
+  .apv{position:fixed;inset:0;z-index:12;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:20px}
+  .apv.on{display:flex}
+  .apvBox{position:relative;width:min(460px,100%);max-height:88vh;overflow:auto;background:rgba(20,18,16,.97);border:1px solid var(--faint);border-radius:14px;padding:18px}
+  .apvX{all:unset;cursor:pointer;position:absolute;right:12px;top:8px;font-size:22px;color:var(--mute);padding:2px 8px}
+  .apvTop{display:flex;gap:14px;align-items:center;margin-bottom:12px;padding-right:26px}
+  .apvCv{width:84px;height:84px;flex:none;border-radius:8px;background:#161412 center/cover}
+  .apvTop b{display:block;font-weight:500;font-size:16px}.apvTop small{color:var(--mute);font-size:12px}
+  .apvList button{all:unset;cursor:pointer;display:grid;grid-template-columns:26px 1fr auto;gap:8px;align-items:center;width:100%;box-sizing:border-box;padding:7px 8px;border-radius:8px;font-size:13px;color:var(--ink)}
+  .apvList button:hover{background:rgba(255,255,255,.06)}.apvList button.on{background:rgba(255,255,255,.1)}
+  .apvList button[disabled]{opacity:.35;cursor:default}.apvList i{font-style:normal;color:var(--mute);font-size:12px;text-align:center}.apvList small{color:var(--mute)}
+  .apvGo{all:unset;cursor:pointer;display:block;width:100%;box-sizing:border-box;text-align:center;margin-top:14px;padding:9px;border:1px solid var(--faint);border-radius:999px;font-size:13px}
+  .apvGo:hover{background:rgba(255,255,255,.08)}.apvGo[disabled]{opacity:.4;cursor:default}
   .toast button{all:unset;cursor:pointer;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 </style>
 </head>
@@ -604,6 +616,7 @@
     <div class="results" id="results" aria-live="polite"></div>
   </div>
 </section>
+<div class="apv" id="apv"><div class="apvBox"><button class="apvX" id="apvX" aria-label="Close">×</button><div id="apvBody"></div></div></div>
 <div class="coverbox" id="coverbox" role="dialog" aria-modal="true" aria-labelledby="cbTitle"><div class="in">
   <button class="x" id="cbX">Close</button>
   <h3 id="cbTitle">Change cover</h3><p class="sub" id="cbSong"></p>
@@ -1795,7 +1808,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-20.6';
+const PAGE_VERSION = '2026-12-20.7';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -3183,6 +3196,10 @@ function renderMine() {
     box.appendChild(c);
   });
 }
+$('apvX').onclick = closeAlbumPreview; $('apv').onclick = e => { if (e.target === $('apv')) closeAlbumPreview(); };
+function albumsHome() { albumArtist = null; $('aartists').innerHTML = ''; $('adisco').innerHTML = ''; $('afindIn').value = ''; closeAlbumPreview(); }
+$('afindIn').addEventListener('input', () => { if (!$('afindIn').value.trim()) albumsHome(); });
+$('afindIn').addEventListener('keydown', e => { if (e.key === 'Escape') { albumsHome(); $('afindIn').blur(); } });
 $('afind').onsubmit = e => { e.preventDefault(); const q = $('afindIn').value.trim(); if (q) findArtist(q); };
 async function findArtist(q) {
   $('afindIn').value = q; setView('albums');
@@ -3220,12 +3237,46 @@ function renderDisco() {
     else if (mine && mine.busy) { b.textContent = mine.job?.stage && !mine.job.finished ? 'Finding songs…' : `Downloading ${mine.have}/${mine.tracks.length}`; b.disabled = true; }
     else { b.textContent = mine ? `Get the rest (${mine.tracks.length - mine.have})` : 'Download album';
       b.onclick = async () => { b.disabled = true; b.textContent = 'Starting…';
-        try { await api('/api/album', { id: al.id }); toast(`Getting ${al.title}. It will appear in Your albums as it downloads.`); } catch (e) { toast(e.message); b.disabled = false; b.textContent = 'Download album'; return; }
+        try { await api('/api/album', { id: al.id }); toast(`Getting ${al.title}. It will appear in Your albums as it downloads.`, null, false, 'dlstack'); } catch (e) { toast(e.message); b.disabled = false; b.textContent = 'Download album'; return; }
         setTimeout(loadAlbums, 800); }; }
     const sub = [al.year, al.type === 'ep' ? 'EP' : ''].filter(Boolean).join(' · ');
-    const { c } = albumCard(al.coverSmall || al.cover, al.title, sub, mine?.have ? () => openAlbum(mine) : null, b);
+    const { c } = albumCard(al.coverSmall || al.cover, al.title, sub, mine?.have ? () => openAlbum(mine) : () => previewAlbum(al, b), b);
     g.appendChild(c);
   });
+}
+/* Album preview: the songs, each with a 30-second sample, before you download */
+let pvAud = null;
+function closeAlbumPreview() { if (pvAud) { pvAud.pause(); pvAud = null; } $('apv').classList.remove('on'); }
+async function previewAlbum(al, dlBtn) {
+  const box = $('apvBody'); box.innerHTML = '<p class="aempty">Opening…</p>'; $('apv').classList.add('on');
+  let r; try { r = await api('/api/albums?preview=' + al.id); } catch (e) { closeAlbumPreview(); toast(e.message); return; }
+  box.innerHTML = '';
+  const top = document.createElement('div'); top.className = 'apvTop';
+  const im = document.createElement('div'); im.className = 'apvCv'; if (r.cover) im.style.backgroundImage = `url("${r.cover}")`;
+  const tt = document.createElement('div'); tt.innerHTML = '<b></b><small></small>'; tt.firstChild.textContent = r.title; tt.lastChild.textContent = [r.artist, r.year, r.tracks.length + ' songs'].filter(Boolean).join(' · ');
+  top.append(im, tt); box.appendChild(top);
+  const ol = document.createElement('div'); ol.className = 'apvList'; box.appendChild(ol);
+  const rows = [];
+  const stop = () => { if (pvAud) { pvAud.pause(); pvAud = null; } rows.forEach(x => { x.classList.remove('on'); x.firstChild.textContent = x.dataset.n; }); };
+  r.tracks.forEach(t => {
+    const row = document.createElement('button'); row.dataset.n = t.n;
+    const n = document.createElement('i'); n.textContent = t.n; const nm = document.createElement('span'); nm.textContent = t.title;
+    const du = document.createElement('small'); du.textContent = Math.floor(t.duration / 60) + ':' + String(t.duration % 60).padStart(2, '0');
+    row.append(n, nm, du); rows.push(row);
+    if (!t.preview) row.disabled = true;
+    row.onclick = () => {
+      const was = row.classList.contains('on'); stop(); if (was) return;
+      const a = new Audio(t.preview); pvAud = a; row.classList.add('on'); n.textContent = '▮▮';
+      a.onended = stop; a.onerror = () => { stop(); toast('That preview isn’t available.'); };
+      try { if (typeof aud !== 'undefined' && !aud.paused) aud.pause(); } catch {}
+      a.play().catch(() => stop());
+    };
+    ol.appendChild(row);
+  });
+  const mine = myAlbums.find(m => m.deezer === al.id), done = mine && mine.have === mine.tracks.length;
+  const go = document.createElement('button'); go.className = 'apvGo'; go.textContent = done ? 'In your albums' : mine ? 'Get the rest' : 'Download album'; go.disabled = !!done || !!(mine && mine.busy);
+  go.onclick = () => { closeAlbumPreview(); if (dlBtn && !dlBtn.disabled) dlBtn.click(); };
+  box.appendChild(go);
 }
 const esc = x => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function albumTracks(a) {
