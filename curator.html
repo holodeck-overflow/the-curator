@@ -489,6 +489,16 @@
          background:rgba(20,18,16,.94);border:1px solid var(--faint);display:flex;gap:14px;align-items:center;opacity:0;
          pointer-events:none;transition:opacity .25s,transform .25s}
   .toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+  .meta{position:relative}
+  .npleo{position:absolute;left:-60px;top:0;width:48px;height:48px;border-radius:11px;overflow:hidden;display:block}
+  .npleo svg{width:100%;height:100%;display:block}
+  @media (max-width:760px){.npleo{left:0;top:-54px}}
+  .acard .cv .tl{position:absolute;right:8px;bottom:14px;width:62px;height:62px;border-radius:10px;overflow:hidden;display:block}
+  .acard .cv .tl svg{width:100%;height:100%;display:block}
+  .acard .cv .bar{height:6px!important}
+  .aempty .tl{display:block;width:120px;height:120px;border-radius:14px;overflow:hidden;margin:0 auto 12px}
+  .aempty .tl svg{width:100%;height:100%;display:block}
+  .aempty{text-align:center}
   .toast .tl{width:92px;height:92px;flex:none;border-radius:12px;overflow:hidden;display:block}
   .toast .tl svg,.lempty .tl svg,.rhead .tl svg{width:100%;height:100%;display:block}
   .lempty .tl{display:block;width:130px;height:130px;margin:0 0 12px;border-radius:14px;overflow:hidden}
@@ -624,6 +634,7 @@
   </div>
 
   <div class="meta">
+    <span class="npleo" id="npLeo" hidden></span>
     <p class="title" id="ti">&nbsp;</p>
     <div class="icons">
       <button class="ib love" id="bLove" aria-label="Love" aria-pressed="false" title="Love">
@@ -1778,7 +1789,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-20.3';
+const PAGE_VERSION = '2026-12-20.4';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -1786,14 +1797,14 @@ async function checkVersion() {
     const v = r.ok ? (await r.json()).version : null;
     if (v === PAGE_VERSION) return;
     if (!v) {                                                     // an older curator is still running
-      if (!versionWarned) { versionWarned = true; toast('The curator has been updated. Close the black Curator window and run Start curator.bat once.', null, true); }
+      if (!versionWarned) { versionWarned = true; toast('The curator has been updated. Close the black Curator window and run Start curator.bat once.', null, true, 'discovery'); }
       return;
     }
     // a newer page is on disk: pick it up, but never more than twice a minute (no reload loops)
     let tries = []; try { tries = JSON.parse(sessionStorage.getItem('curator-reloads') || '[]').filter(t => Date.now() - t < 60000); } catch {}
     if (tries.length >= 2) return;
     if (aud.paused) { try { sessionStorage.setItem('curator-reloads', JSON.stringify([...tries, Date.now()])); } catch {} location.reload(); }
-    else if (!versionWarned) { versionWarned = true; toast('The curator has updated', 'Reload', true); undo = () => location.reload(); }
+    else if (!versionWarned) { versionWarned = true; toast('The curator has updated', 'Reload', true, 'discovery'); undo = () => location.reload(); }
   } catch {}
 }
 setInterval(checkVersion, 8000); setTimeout(checkVersion, 1500);
@@ -2167,6 +2178,16 @@ async function leoAssetsReady() {
   const d = document.createElement('div'); d.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
   d.innerHTML = `<svg width="0" height="0" aria-hidden="true">${a.defs}</svg>`; document.body.appendChild(d);
 }
+/* Leo beside the song: headphones while it plays, sleepy with a sleep timer, cool with Endless on, a kiss when you heart it */
+let npPose = '', npFlash = '', npFlashT;
+function npFlashLeo(p) { npFlash = p; clearTimeout(npFlashT); npFlashT = setTimeout(() => { npFlash = ''; npLeoUpdate(); }, 2600); npLeoUpdate(); }
+function npLeoWant() { if (npFlash) return npFlash; if (typeof now === 'undefined' || !now) return ''; if (sleepAt || sleepEnd) return 'sleepy'; if (endless) return 'cool'; return !aud.paused ? 'hpclassic' : ''; }
+async function npLeoUpdate() {
+  const p = npLeoWant(), el = $('npLeo'); if (!el || p === npPose) return; npPose = p;
+  if (!p) { el.hidden = true; return; }
+  const h = await leoSpot(p); if (h && npPose === p) { el.innerHTML = h.svg; el.style.background = h.bg; el.hidden = false; }
+}
+setInterval(() => { try { npLeoUpdate(); } catch {} }, 1000);
 /* Leo in small spots (toasts, empty pages): one style, chosen in Settings */
 let leoSpots = null, leoSpotsFor = '';
 const leoStyleKey = () => { try { return localStorage.getItem('curator-leo') || 'app'; } catch { return 'app'; } };
@@ -2605,7 +2626,7 @@ async function applyFeel(t, f) {
   syncFeel();
   if (document.body.classList.contains('athome')) renderHome(); else renderShelf();
   if (v === 'down') { toast('Noted: less like this', null, false, 'heartoff'); if (t === now) step(1); }
-  else if (t !== now && v) toast((v === 'love' ? 'Loved ' : 'Liked ') + t.title, null, false, 'kiss');
+  else if (v) { toast((v === 'love' ? 'Loved ' : 'Liked ') + t.title, null, false, 'kiss'); if (t === now) npFlashLeo('kiss'); }
 }
 
 function songMenu(t) {
@@ -2993,6 +3014,7 @@ function runSearch() {
     });
   }
   const h2 = document.createElement('div'); h2.className = 'rhead'; h2.textContent = songs.length ? 'Songs' : 'No songs match'; box.appendChild(h2);
+  if (!songs.length && box.childElementCount === 1) { const e = document.createElement('p'); e.className = 'lempty'; e.textContent = 'Nothing found for “' + $('hsearch').value.trim() + '”. Try an artist or a song title.'; leoInto(e, 'puzzled', true); box.appendChild(e); }
   songs.forEach(t => box.appendChild(songRow(t)));
 }
 $('hsearch').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 120); };
@@ -3135,7 +3157,7 @@ function albumCard(cover, title, sub, onOpen, btn) {
 function renderMine() {
   const box = $('amine'); box.innerHTML = '';
   $('amineHead').textContent = myAlbums.length ? `Your albums · ${myAlbums.length}` : 'Your albums';
-  if (!myAlbums.length) { const p = document.createElement('p'); p.className = 'aempty'; p.textContent = 'Albums you download show up here. Find an artist above to start.'; box.appendChild(p); return; }
+  if (!myAlbums.length) { const p = document.createElement('p'); p.className = 'aempty'; p.textContent = 'Albums you download show up here. Find an artist above to start.'; leoInto(p, 'dlstack', true); box.appendChild(p); return; }
   myAlbums.forEach(a => {
     const n = a.tracks.length, finding = !!(a.job?.stage && !a.job.finished);
     const sub = finding ? `${a.artist} · finding songs ${a.job.done || 0}/${a.job.total || n}`
@@ -3145,7 +3167,7 @@ function renderMine() {
     if (stuck) { btn = document.createElement('button'); btn.className = 'ab'; btn.textContent = 'Try the missing ones again';
       btn.onclick = async () => { btn.disabled = true; btn.textContent = 'Trying again…'; try { await api('/api/album-retry', { key: a.key }); } catch (e) { toast(e.message); } loadAlbums(); }; }
     const { c, cv } = albumCard(a.cover, a.title, sub, a.have ? () => openAlbum(a) : null, btn);
-    if (a.have < n) { const bar = document.createElement('span'); bar.className = 'bar'; const b = document.createElement('b'); b.style.width = Math.round(a.have / n * 100) + '%'; bar.appendChild(b); cv.appendChild(bar); }
+    if (a.have < n) { const bar = document.createElement('span'); bar.className = 'bar'; const b = document.createElement('b'); b.style.width = Math.round(a.have / n * 100) + '%'; bar.appendChild(b); cv.appendChild(bar); if (a.busy) leoInto(cv, 'dlstack'); }
     onMenu(cv, () => ({ head: a.title, items: [a.have && { label: 'Play album', icon: '▶', act: () => openAlbum(a) },
       a.have && { label: 'Shuffle album', icon: '⤮', act: () => openAlbum(a, null, false, true) },
       { label: 'More by ' + a.artist, icon: '↗', act: () => findArtist(a.artist) }] }));
@@ -3244,7 +3266,7 @@ async function shareList(s) {
   try {
     const { code } = await api('/api/share', { file: s.file });
     copy(code, 'Share code');
-    toast('Share code copied. Send it to a friend: they choose Import a shared playlist and paste it.');
+    toast('Share code copied. Send it to a friend: they choose Import a shared playlist and paste it.', null, false, 'kiss');
   } catch (e) { toast(e.message); }
 }
 function importShared() {
@@ -3284,7 +3306,7 @@ async function showPlayback() {
   const ls = document.createElement('select'); ls.style.cssText = 'margin-left:8px;max-width:200px';
   lg.appendChild(ls); box.appendChild(lg);
   leoSpot('kiss').then(() => { const list = (leoSpots && leoSpots.styles) || []; ['Eras', 'Clean', '1930s', 'Anime', 'Pixel', 'Paper', 'Riso', 'New'].forEach(f => { const og = document.createElement('optgroup'); og.label = f; list.filter(x => x.family === f).forEach(x => { const o = document.createElement('option'); o.value = x.key; o.textContent = x.name; og.appendChild(o); }); if (og.children.length) ls.appendChild(og); }); ls.value = leoStyleKey(); });
-  ls.onchange = () => { try { localStorage.setItem('curator-leo', ls.value); } catch {} leoSpots = null; toast('Leo’s style changed', null, false, 'kiss'); };
+  ls.onchange = () => { try { localStorage.setItem('curator-leo', ls.value); } catch {} leoSpots = null; npPose = ''; toast('Leo’s style changed', null, false, 'kiss'); };
   const h2 = document.createElement('h3'); h2.textContent = 'Last.fm scrobbling'; box.appendChild(h2);
   try { lf = await api('/api/lastfm'); } catch { return; }
   const p = document.createElement('div');
