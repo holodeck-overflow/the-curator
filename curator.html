@@ -504,6 +504,7 @@
   .aempty .tl{display:block;width:120px;height:120px;border-radius:14px;overflow:hidden;margin:0 auto 12px}
   .aempty .tl svg{width:100%;height:100%;display:block}
   .aempty{text-align:center}
+  .toast .tl[hidden]{display:none}
   .toast .tl{width:48px;height:48px;flex:none;border-radius:9px;overflow:hidden;display:block}
   .toast .tl svg,.lempty .tl svg,.rhead .tl svg{width:100%;height:100%;display:block}
   .lempty .tl{display:block;width:130px;height:130px;margin:0 0 12px;border-radius:14px;overflow:hidden}
@@ -1812,7 +1813,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-20.14';
+const PAGE_VERSION = '2026-12-20.15';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -1834,9 +1835,9 @@ setInterval(checkVersion, 8000); setTimeout(checkVersion, 1500);
 
 /* ---------------- links to share */
 const ytLink = t => t && /^[\w-]{11}$/.test(t.id || '') ? 'https://www.youtube.com/watch?v=' + t.id : '';
-async function copy(text, what) {
+async function copy(text, what, pose) {
   if (!text) return toast('No YouTube link yet for this one');
-  try { await navigator.clipboard.writeText(text); toast(what + ' copied'); }
+  try { await navigator.clipboard.writeText(text); toast(what + ' copied', null, false, pose); }
   catch { prompt('Copy this link:', text); }
 }
 $('mCopy').onclick = () => { closeMenus(); copy(ytLink(now), 'YouTube link'); };
@@ -3342,8 +3343,7 @@ try { if (localStorage.getItem('curator-view') === 'albums') homeView = 'albums'
 async function shareList(s) {
   try {
     const { code } = await api('/api/share', { file: s.file });
-    copy(code, 'Share code');
-    toast('Share code copied.', null, false, 'kiss');
+    await copy(code, 'Share code', 'kiss');
   } catch (e) { toast(e.message); }
 }
 function importShared() {
