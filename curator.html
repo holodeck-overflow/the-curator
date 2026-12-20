@@ -541,6 +541,49 @@
   .fx label:has(select){display:block}
   .fx label select{display:block;margin-top:6px;width:100%;background:#161412;color:var(--ink);border:1px solid var(--faint);border-radius:6px;padding:3px 6px;font-size:12px}
   .toast button{all:unset;cursor:pointer;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+  /* ---------- phones: everything fits the width, controls big enough for a thumb */
+  @media (max-width:640px){
+    :root{--size:min(calc(100vw - 40px),calc(100vh - 400px))}
+    main{justify-content:flex-start;gap:14px;padding:96px 20px 128px;overflow-y:auto}
+    header{top:14px;left:16px;right:64px}
+    .crumbs{min-width:0}.crumb{flex:none}.plname{min-width:0;max-width:100%}
+    .plname span,.plname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .status{max-width:100%}
+    .gear{top:12px;right:12px}
+    .meta{width:calc(100vw - 40px);max-width:420px;grid-template-columns:minmax(0,1fr);gap:4px 0}
+    .meta .title{grid-column:1;grid-row:1;width:100%;font-size:22px}
+    .meta .artist{grid-column:1;grid-row:2}
+    .meta .icons{grid-column:1;grid-row:3;justify-self:stretch;justify-content:space-between;margin:6px -6px 0}
+    .meta .nav{grid-column:1;grid-row:4;justify-content:space-between;flex-wrap:wrap;margin:0 -6px;row-gap:4px}
+    .ib{width:42px;height:42px}
+    .nav .ib{width:36px;height:36px;padding:0}
+    .nav #prev,.nav #next{width:auto;padding:0 7px}
+    .nav #bLoop{padding:0}
+    .vol{display:none}
+    .seek{height:36px}
+    .shelf{bottom:10px;gap:10px;padding:10px 16px 6px;justify-content:flex-start}
+    .tile,.tile .art{width:62px}.tile .art{height:62px}
+    .shelfhint{display:none}
+    .hwrap{padding:56px 18px 120px}
+    .htitle{font-size:30px}
+    .hsearch kbd{display:none}
+    .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 14px}
+    .card .ini{font-size:20px}
+    .afind{max-width:none}.afind input{min-width:0}
+    .fx{left:12px;right:12px;width:auto;top:56px;max-height:calc(100vh - 140px)}
+    body.app .fx{top:88px}
+    .queue{left:12px;right:12px;width:auto;bottom:96px;max-height:56vh}
+    .pop{max-width:calc(100vw - 24px)}
+    .toast{bottom:112px;max-width:calc(100vw - 24px)}
+    body.athome .toast{bottom:20px}
+    .apv{padding:10px}.apvBox{max-height:92vh;padding:16px}
+    .ctx{max-width:calc(100vw - 24px)}
+    .panel{width:min(300px,calc(100vw - 32px))}
+  }
+  @media (max-width:640px) and (max-height:700px){
+    :root{--size:min(calc(100vw - 40px),calc(100vh - 400px))}
+    main{gap:10px}
+  }
 </style>
 </head>
 <body>
@@ -1833,7 +1876,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-20.17';
+const PAGE_VERSION = '2026-12-20.18';
 let versionWarned = false;
 async function checkVersion() {
   try {
