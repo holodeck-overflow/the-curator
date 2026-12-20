@@ -675,6 +675,7 @@ class Sync:
                     self._call(pid, "/sync/end", {}, timeout=6)
                 except Exception:
                     pass
+            self._settle()
             peer["last"] = datetime.now().isoformat(timespec="seconds")
             peer["result"] = result
             self._save()
@@ -688,6 +689,17 @@ class Sync:
         finally:
             self.progress = {}
             self.busy.release()
+
+    def _settle(self):
+        """After a sync that changed playlists here: number them by when they were made (both devices do the
+        same, so they agree), with no sync running in the middle of the renaming."""
+        if getattr(self, "dirty", False):
+            self.dirty = False
+            try:
+                if self.h["changed"]():
+                    self.version += 1
+            except Exception as e:
+                self.note(f"Couldn't renumber after syncing: {e}")
 
     def _sync_body(self, pid):
         folder, listens = self._folder(pid)
@@ -749,10 +761,7 @@ class Sync:
                 merged += 1
         if got or merged or gone:
             self.version += 1
-            try:
-                self.h["changed"]()
-            except Exception:
-                pass
+            self.dirty = True
         # listening: everything since a day before the last sync, both ways (repeats are recognised)
         since = (datetime.fromisoformat(self.cfg["peers"][pid]["cursor"]) - timedelta(days=1)).isoformat(timespec="seconds") \
             if self.cfg["peers"][pid].get("cursor") else ""
@@ -954,6 +963,7 @@ class Sync:
                         svc.busy_since = _now()
                         return self._send({"ok": True})
                     if u.path == "/sync/end":
+                        svc._settle()
                         try:
                             svc.busy.release()
                         except RuntimeError:
@@ -990,13 +1000,13 @@ class Sync:
                         svc._write(path, str(d.get("text") or ""))
                         svc._base_write(pid, d["p"], str(d.get("text") or ""))
                         svc.version += 1
-                        svc.h["changed"]()
+                        svc.dirty = True
                         return self._send({"ok": True})
                     if u.path == "/sync/delete":
                         svc._safe(folder, d.get("p")).unlink(missing_ok=True)
                         svc._base_write(pid, d["p"], None)
                         svc.version += 1
-                        svc.h["changed"]()
+                        svc.dirty = True
                         return self._send({"ok": True})
                     if u.path == "/sync/sound-get" and svc.h.get("sound"):
                         return self._send({"entries": svc.h["sound"].get([str(i) for i in d.get("ids") or []][:3000])})

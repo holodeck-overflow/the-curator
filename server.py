@@ -59,7 +59,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.20.26"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.20.27"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -1822,36 +1822,74 @@ def delete_signal(data):
     return {"deleted": path.name, "renumbered": renumber()}
 
 
+def made_stamp():
+    """When a playlist was made, to the second: playlists are numbered in this order on every device."""
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def made_key(s):
+    """Sort key for numbering: the time it was made (older notes only have a date), then its old number,
+    then its name, so two devices that hold the same playlists always number them the same way."""
+    c = str(s.get("created") or "").strip().strip('"')
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", c):
+        c += "T00:00:00"
+    return (c or "9999", s["signal"] or 0, s["file"].lower())
+
+
+renumber_lock = threading.Lock()
+
+
 def renumber(data=None):
-    """Number the playlists 1, 2, 3… in order, closing the gaps a deletion leaves. Renames each note,
-    its title and heading, links to it from other notes, its folder in the library, and the playlist
-    name in the listening log, so nothing about it is lost."""
+    """Number the playlists 1, 2, 3… in the order they were made, closing gaps and untangling duplicates
+    (two devices that each made a 001 before they synced). Renames each note, its title and heading,
+    links to it from other notes, its folder in the library, and the playlist name in the listening log."""
+    with renumber_lock:
+        return _renumber()
+
+
+def _renumber():
     moved = {}
-    sigs = sorted((s for s in all_signals() if s["signal"]), key=lambda s: (s["signal"], s["file"]))
+    sigs = sorted(all_signals(), key=made_key)
+    plan = []
     for i, s in enumerate(sigs, 1):
-        if s["signal"] == i:
-            continue
-        path = SIGNALS / s["file"]
-        title = numbered(s["title"], i)
-        if (SIGNALS / file_name(title)).exists():
-            continue
-        set_title(path, title, i)
-        text = path.read_text(encoding="utf-8")
-        path.write_text(re.sub(r"^Signal \d{3},", f"Signal {i:03d},", text, count=1, flags=re.M), encoding="utf-8")
-        dest = move_note(path, title)
-        moved[path.name] = dest.name
-        old_dir, new_dir = library() / path.stem, library() / dest.stem
         try:
-            if old_dir.is_dir() and not new_dir.exists():
-                old_dir.rename(new_dir)
+            title = numbered(s["title"], i)
+        except ValueError:
+            continue
+        if s["signal"] != i or s["file"] != file_name(title):
+            plan.append((s, i, title))
+    # first every note steps aside under a temporary name, so swapping 001 and 002 can't collide
+    parked = []
+    for s, i, title in plan:
+        path = SIGNALS / s["file"]
+        tmp = path.with_name(path.name + f".renumber-{i}")
+        try:
+            path.rename(tmp)
+            parked.append((tmp, path, s, i, title))
         except OSError:
-            pass                                    # songs are found by their ID wherever they are
+            pass
+    for tmp, path, s, i, title in parked:
+        set_title(tmp, title, i)
+        text = tmp.read_text(encoding="utf-8")
+        tmp.write_text(re.sub(r"^Signal \d{3},", f"Signal {i:03d},", text, count=1, flags=re.M), encoding="utf-8")
+        dest = SIGNALS / file_name(title)
+        if dest.exists():                       # a name taken by something that isn't a playlist: keep it apart
+            dest = SIGNALS / file_name(f"{title} ({s['file'][:-3][-12:]})")
+        tmp.rename(dest)
+        if dest.name != path.name:
+            moved[path.name] = dest.name
+            old_dir, new_dir = library() / path.stem, library() / dest.stem
+            try:
+                if old_dir.is_dir() and not new_dir.exists():
+                    old_dir.rename(new_dir)
+            except OSError:
+                pass                                # songs are found by their ID wherever they are
     if moved:
-        for p in (SIGNALS / DELETED).glob("*.md"):  # links from deleted playlists, too
+        for p in list(SIGNALS.glob("*.md")) + list((SIGNALS / DELETED).glob("*.md")):     # links to renamed playlists
             text = p.read_text(encoding="utf-8")
             new = text
             for a, b in moved.items():
-                new = new.replace(f"[[{a[:-3]}]]", f"[[{b[:-3]}]]")
+                new = re.sub(r"\[\[" + re.escape(a[:-3]) + r"(?=[\]|#])", "[[" + b[:-3], new)
             if new != text:
                 p.write_text(new, encoding="utf-8")
         with listen_lock:
@@ -1912,7 +1950,7 @@ def save_as(data):
     if dest.exists():
         raise ValueError("A playlist with that name already exists.")
     meta, head, body = split_note(src.read_text(encoding="utf-8"))
-    head = re.sub(r"^created:.*$", f"created: {date.today().isoformat()}", head, flags=re.M)
+    head = re.sub(r"^created:.*$", f"created: {made_stamp()}", head, flags=re.M)
     head = re.sub(r"^(plays|last_played):.*\n", "", head, flags=re.M)
     head = re.sub(r"^from:.*$", f'from: "[[{src.stem}]]"', head, flags=re.M) if re.search(r"^from:", head, re.M) \
         else head.replace("\n---", f'\nfrom: "[[{src.stem}]]"\n---', 1)
@@ -2143,7 +2181,7 @@ def import_shared(data):
     urls = {f"{t['artist']} — {t['title']}" if t["artist"] else t["title"]: f"https://www.youtube.com/watch?v={t['id']}"
             for t in sh["tracks"]}
     text = curator_engine.note_text(name, n, sh["source"], sh["sourceId"], sh["carrier"] or "shared by a friend", "",
-                                    [f"Shared with you: {sh['title']}."], sh["tracks"], date.today().isoformat(),
+                                    [f"Shared with you: {sh['title']}."], sh["tracks"], made_stamp(),
                                     lambda label: urls.get(label, "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(label)))
     text = text.replace("grown_by: curator engine", "grown_by: shared", 1).replace(
         ", generated by the Curator from", ", shared with you, grown from", 1)
@@ -2316,7 +2354,7 @@ def radio_note(parent):
     path.write_text(f'''---
 type: radio
 title: {title}
-created: {date.today().isoformat()}
+created: {made_stamp()}
 source: "{src}"
 source_id: {src_id}
 {from_line}grown_by: endless play
@@ -2925,7 +2963,7 @@ def _generate(data):
         path = SIGNALS / file_name(name)
         search = lambda l: "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(l)
         text = curator_engine.note_text(name, n, seed_label, vid, res["carrier"], Path(parent).stem if parent else "",
-                                        took, res["tracks"], date.today().isoformat(), search)
+                                        took, res["tracks"], made_stamp(), search)
         text = text.replace("grown_by: curator engine", f"grown_by: {by}", 1).replace(
             ", generated by the Curator from", f", generated by the {'AI curator' if 'AI' in by else 'Curator'} from", 1)
         path.write_text(text, encoding="utf-8")
@@ -3469,7 +3507,7 @@ def main():
             "profile_paths": profile_paths, "active": lambda: profiles_data()["active"], "profile_name": profile_name,
             "listen_lock": listen_lock, "local_files": local_files, "local_path": local_path, "library": library,
             "import_code": lambda code: import_shared({"code": code}), "import_profile": import_profile_bytes, "sound": EARS,
-            "changed": lambda: None})
+            "changed": lambda: renumber()})
     except Exception as e:
         print(f"Wi-Fi sync couldn't start: {e}")
     def check_updates():                               # every six hours, so the page can say when there's news
@@ -3481,6 +3519,7 @@ def main():
             time.sleep(6 * 3600)
     threading.Thread(target=check_updates, daemon=True).start()
     threading.Thread(target=startup_check, daemon=True).start()
+    threading.Thread(target=renumber, daemon=True).start()        # untangle any duplicate numbers from before
     threading.Thread(target=first_run_tools, daemon=True).start()
     if not ANDROID:
         threading.Thread(target=EARS.library_pass, args=(local_files, local_path, lambda: time.time() - PLAYING[0] > 30), daemon=True).start()
