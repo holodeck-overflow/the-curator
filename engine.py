@@ -129,6 +129,7 @@ class Engine:
         self._artist = {}
         self._genres = None
         self.related = None                   # more neighbours from elsewhere (ListenBrainz), beside Deezer's
+        self.sound = None                     # hood -> how many candidates were listened to (sound.py), if set up
 
     # ---------------- facts about artists
     def genre_name(self, gid):
@@ -233,7 +234,7 @@ class Engine:
         known = [t for t in tracks0 if norm(t["title"]) != norm(seed["title"])]
         # ring 0: the seed's artist, past the most famous song or two
         for pos, t in enumerate(known):
-            cands.append({"artist": A["name"], "aid": A["id"], "title": tidy(t["title"]), "rank": t.get("rank", 0),
+            cands.append({"artist": A["name"], "aid": A["id"], "title": tidy(t["title"]), "rank": t.get("rank", 0), "preview": t.get("preview") or "", "dzid": t.get("id"),
                           "ring": 0, "pos": pos, "support": 1, "via": "", "facts": facts0})
         ring1 = self.dz.data(f"/artist/{A['id']}/related", limit=20); tick("Finding its neighbours")
         if self.related:                      # who listeners also play, found on Deezer so its songs can be read
@@ -258,7 +259,7 @@ class Engine:
         for i, a in enumerate(ring1):
             f = self.artist_facts(a["id"], a["name"]); tick("Reading the neighbours")
             for j, t in enumerate(self.top(a["id"], 3)):
-                cands.append({"artist": a["name"], "aid": a["id"], "title": tidy(t["title"]), "rank": t.get("rank", 0),
+                cands.append({"artist": a["name"], "aid": a["id"], "title": tidy(t["title"]), "rank": t.get("rank", 0), "preview": t.get("preview") or "", "dzid": t.get("id"),
                               "ring": 1, "pos": i, "support": 1, "via": A["name"], "facts": f, "nth": j, "lb": a.get("lb")})
             tick("Reading the neighbours")
         # ring 2: neighbours of a spread of the neighbours
@@ -280,7 +281,7 @@ class Engine:
         for k in ring2:
             f = self.artist_facts(k, via[k][1]); tick("Going further out")
             for j, t in enumerate(self.top(k, 2)):
-                cands.append({"artist": via[k][1], "aid": k, "title": tidy(t["title"]), "rank": t.get("rank", 0),
+                cands.append({"artist": via[k][1], "aid": k, "title": tidy(t["title"]), "rank": t.get("rank", 0), "preview": t.get("preview") or "", "dzid": t.get("id"),
                               "ring": 2, "pos": ring2.index(k), "support": support[k], "via": via[k][0], "facts": f, "nth": j})
             tick("Going further out")
 
@@ -343,7 +344,7 @@ class Engine:
                 limit = 2 if c["aid"] == A["id"] else 1
                 if per_artist.get(c["aid"], 0) >= limit:
                     continue
-                cost = abs(c["close"] - tgt) - c["bonus"] - .15 * c.get("tscore", 0) - .45 * c.get("lean", 0)
+                cost = abs(c["close"] - tgt) - c["bonus"] - .15 * c.get("tscore", 0) - .45 * c.get("lean", 0) - .2 * c.get("sound", 0)
                 if tgt < -.1 and c.get("far_ok") is False:
                     cost += .35                        # the far end keeps one of your threads while changing era or genre
                 if c["ring"] == 0 and c["pos"] == 0:
@@ -394,7 +395,7 @@ class Engine:
         added = 0
         for j, t in enumerate(self.top(h["id"], n + 1)[1:] or self.top(h["id"], n)):     # past their biggest hit
             gap = abs(f["era"] - era0) / 10 if f["era"] and era0 else 0
-            c = {"artist": h["name"], "aid": h["id"], "title": tidy(t["title"]), "rank": t.get("rank", 0), "ring": ring,
+            c = {"artist": h["name"], "aid": h["id"], "title": tidy(t["title"]), "rank": t.get("rank", 0), "preview": t.get("preview") or "", "dzid": t.get("id"), "ring": ring,
                  "pos": j, "support": 1, "via": via, "facts": f, "nth": j + 1, "lineage": lineage, "gap": gap}
             c["close"] = max(-.95, min(.95, close - min(.4, .1 * gap) - (0 if not f["genre"] or not genre0 or f["genre"] == genre0 else .08) - .05 * j))
             hood["cands"].append(c); added += 1
@@ -481,8 +482,17 @@ class Engine:
         lin_notes = self.lineage_and_bridges(hood, mb, taste or {}, threads)
         _threads.apply(hood, threads, mb, progress=lambda st, d, t: self.progress(st, d, t))
         hood["threads"] = threads
+        heard = 0
+        if self.sound:                                # step 3: listen to the candidates' previews
+            try:
+                heard = self.sound(hood)
+            except Exception as ex:
+                print("Listening to candidates:", ex)
         res = self.choose(hood, taste, exclude, size)
         far = [t for t in res["tracks"] if t["close"] < -.1]
+        if heard:
+            lin_notes.append(f"Listened to {heard} of the candidates' previews and leaned towards the ones that sound "
+                             f"like the songs you love{' (and your own words for them)' if hood.get('words') else ''}.")
         res["took"] = lin_notes + ([f"Left out {len(hood['filler'])} likely AI-made or filler artists ("
                                     + ", ".join(sorted(hood["filler"])[:3]) + ")."] if hood.get("filler") else []) + [
             "Your threads: " + "; ".join(f"{th['name']} (from {th['anchor']})" for th in threads[:4]) + "." if threads else

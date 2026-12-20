@@ -684,6 +684,7 @@
   <div class="fxdl" id="fxAi"></div>
   <div class="fxdl" id="fxDl"></div>
   <div class="fxdl" id="fxSync"></div>
+  <div class="fxdl" id="fxSound"></div>
   <div class="fxdl" id="fxUp"></div>
 </aside>
 
@@ -1959,7 +1960,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-20.25';
+const PAGE_VERSION = '2026-12-20.26';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -4195,11 +4196,15 @@ async function openReview(year = new Date().getFullYear()) {
 async function linerNotes(t) {
   closeMenus(); if (!t) return;
   const box = $('apvBody'); box.innerHTML = '<p class="aempty">Reading up on it…</p>'; $('apv').classList.add('on');
-  let r; try { r = await api('/api/liner?' + new URLSearchParams({ artist: t.artist || '', title: t.title })); } catch (e) { closeAlbumPreview(); toast(e.message); return; }
+  let r; try { r = await api('/api/liner?' + new URLSearchParams({ artist: t.artist || '', title: t.title, id: t.id || '' })); } catch (e) { closeAlbumPreview(); toast(e.message); return; }
   box.innerHTML = ''; box.classList.add('liner');
   const top = el('div', 'apvTop'); const im = el('div', 'apvCv'); artFor(t).then(u => { if (u) im.style.backgroundImage = `url("${proxied(sized(u, 200))}")`; });
   const tt = el('div'); tt.append(el('b', null, t.title), el('small', null, [t.artist, r.year].filter(Boolean).join(' · '))); top.append(im, tt); box.appendChild(top);
   if (r.tags.length) { const g = el('div', 'tags'); r.tags.forEach(x => g.appendChild(el('span', null, x))); box.appendChild(g); }
+  if (r.sound) { const s = r.sound; box.appendChild(el('p', 'shsub', 'The sound'));
+    const words = [s.tempo ? Math.round(s.tempo) + ' BPM' : '', s.key, s.energy > .12 ? 'loud and full' : s.energy < .05 ? 'quiet' : 'mid-weight',
+      s.brightness > 2800 ? 'bright' : s.brightness < 1500 ? 'dark and warm' : '', s.dynamics > .5 ? 'big swells' : s.dynamics < .25 ? 'steady' : ''].filter(Boolean);
+    box.appendChild(el('p', null, words.join(' · '))); }
   if (t.why) { box.appendChild(el('p', 'shsub', 'Why it’s here')); box.appendChild(el('p', null, t.why)); }
   if (r.song) { box.appendChild(el('p', 'shsub', 'The song')); box.appendChild(el('p', null, r.song)); }
   if (r.about) { box.appendChild(el('p', 'shsub', 'The artist')); box.appendChild(el('p', null, r.about)); }
@@ -4271,6 +4276,28 @@ function showHandoff(ho) {
   no.onclick = () => { closeAlbumPreview(); done(); };
   box.append(yes, no);
 }
+
+/* ================= Settings → Listening: librosa and CLAP, listening to the songs themselves ================= */
+async function showSound() {
+  const box = $('fxSound');
+  let s; try { s = await api('/api/sound'); } catch { return; }
+  box.innerHTML = ''; box.appendChild(el('h3', null, 'Listening'));
+  const line = (t, cls) => box.appendChild(el('div', cls || null, t));
+  if (!s.available) { line(s.songs ? `${s.songs} songs measured on your PC have arrived through Wi-Fi sync, and new signals here use them.` : 'Listening runs on your PC; what it hears arrives here through Wi-Fi sync.'); return; }
+  line('The Curator can listen to your songs, and to the previews of new candidates, so signals follow how songs sound, not only how they’re tagged.', 'shnote');
+  if (s.job.running) { line((s.job.step || 'Setting up') + '…'); setTimeout(showSound, 3000); return; }
+  if (s.job.error) line(s.job.error);
+  if (!s.librosa) {
+    const b = el('button', null, 'Set up listening (librosa, about 250 MB)'); b.onclick = async () => { b.disabled = true; try { await api('/api/sound', { action: 'setup' }); } catch (e) { toast(e.message); } showSound(); }; box.appendChild(b);
+    return;
+  }
+  line(`Listened to ${s.songs} songs${s.clap ? `, ${s.withClap} with CLAP` : ''}.` + (s.now && !s.paused ? ` Now: ${s.now}` : ''));
+  if (!s.clap) { const d = el('button', null, 'Add deep listening (CLAP, about 2 GB)'); d.title = 'Compares songs by how they actually sound, and matches your own words (“really dreamy”) to the music';
+    d.onclick = async () => { d.disabled = true; try { await api('/api/sound', { action: 'deep' }); } catch (e) { toast(e.message); } showSound(); }; box.appendChild(d); }
+  const p = el('button', null, s.paused ? 'Resume listening to the library' : 'Pause listening to the library');
+  p.onclick = async () => { await api('/api/sound', { action: s.paused ? 'resume' : 'pause' }); showSound(); }; box.appendChild(p);
+}
+$('gear').addEventListener('click', () => { if ($('fx').classList.contains('on')) showSound(); });
 
 </script>
 </body>

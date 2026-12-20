@@ -765,6 +765,16 @@ class Sync:
             self.cfg["prefs"] = their_prefs
         elif float(self.cfg["prefs"].get("ts") or 0) > float(their_prefs.get("ts") or 0):
             self._call(pid, "/sync/prefs", self.cfg["prefs"])
+        # what each device has listened to (tempo, key, sound): the phone can't listen, so the PC's measures go across
+        ears = self.h.get("sound")
+        if ears and theirs.get("sound_ids") is not None:
+            mine_s, theirs_s = set(ears.ids()), set(theirs["sound_ids"])
+            want = list(theirs_s - mine_s)[:3000]
+            if want:
+                ears.put(self._call(pid, "/sync/sound-get", {"ids": want}, timeout=120).get("entries"))
+            give = list(mine_s - theirs_s)[:3000]
+            if give:
+                self._call(pid, "/sync/sound-put", {"entries": ears.get(give)}, timeout=120)
         bits = [f"{n} {w}" for n, w in ((got, "in"), (sent, "out"), (merged, "merged"), (gone, "removed")) if n]
         result = ("playlists " + ", ".join(bits)) if bits else "playlists already the same"
         if added:
@@ -968,7 +978,8 @@ class Sync:
                                 mt[rel] = (folder / rel).stat().st_mtime
                             except OSError:
                                 pass
-                        out = {"files": man, "mtimes": mt, "prefs": svc.cfg["prefs"], "songs": svc.cfg["songs"]}
+                        out = {"files": man, "mtimes": mt, "prefs": svc.cfg["prefs"], "songs": svc.cfg["songs"],
+                               "sound_ids": svc.h["sound"].ids() if svc.h.get("sound") else None}
                         if svc.cfg["songs"] or q.get("songs"):         # only when someone copies songs
                             out["songs_list"] = svc._song_list()
                         return self._send(out)
@@ -987,6 +998,10 @@ class Sync:
                         svc.version += 1
                         svc.h["changed"]()
                         return self._send({"ok": True})
+                    if u.path == "/sync/sound-get" and svc.h.get("sound"):
+                        return self._send({"entries": svc.h["sound"].get([str(i) for i in d.get("ids") or []][:3000])})
+                    if u.path == "/sync/sound-put" and svc.h.get("sound"):
+                        return self._send({"added": svc.h["sound"].put(d.get("entries") or {})})
                     if u.path == "/sync/listens":
                         if self.command == "GET":
                             return self._send({"rows": svc._rows_since(listens, q.get("since", [""])[0])})

@@ -59,7 +59,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.20.25"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.20.26"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -2858,6 +2858,10 @@ def _generate(data):
         eng = curator_engine.Engine(curator_engine.Deezer(DATA / "cache" / "deezer"), progress,
                                     era_lookup=r.artist_era if r else None, prefetch=r.prefetch if r else None)
         res, by, ai_note = None, "curator engine", ""
+        try:
+            eng.sound = sound_hook(sigs, vid, lean)
+        except Exception as ex:
+            print("Listening:", ex)
         ai_st = local_ai.status()
         if data.get("ai") and not ai_st["ready"]:
             raise ValueError("The AI curator isn't set up yet: choose a model in Settings → AI curator.")
@@ -2932,10 +2936,63 @@ def _generate(data):
             gen.update(running=False, error=str(e) or "Something went wrong.", stage="")
 
 
+import sound as curator_sound            # noqa: E402  (sound.py: listening to the songs themselves)
+EARS = curator_sound.Ears(DATA, lambda: find_ffmpeg(), ANDROID, ua=UA)
+
+
+def sound_action(d):
+    act = d.get("action")
+    if act == "setup":
+        return EARS.setup(deep=False)
+    if act == "deep":
+        return EARS.setup(deep=True)
+    if act in ("pause", "resume"):
+        EARS.paused = act == "pause"
+    return EARS.status()
+
+
+def loved_ids(sigs):
+    return [t["id"] for s in sigs for t in s["tracks"] if t["feel"] == "love" and not t["removed"]] + \
+           [s["sourceId"] for s in sigs if s.get("sourceFeel") == "love" and s["sourceId"]] + \
+           [t["id"] for s in sigs for t in s["tracks"] if t["feel"] == "up" and not t["removed"]]
+
+
+def comment_words(sigs):
+    """The words you've used about songs you love (comments, not kept lyric lines), for CLAP to listen for."""
+    words = []
+    for s in sigs:
+        for n in s.get("notes") or []:
+            text = str(n.get("text") if isinstance(n, dict) else n).rsplit(" · ", 1)[-1].strip()
+            if text and not text.startswith("♪"):
+                words.append(text[:40])
+    return words[-8:]
+
+
+def sound_hook(sigs, seed_id, lean):
+    """For the engine: listen to the candidates' previews and score how they sound against the songs you love."""
+    if ANDROID or not EARS.installed():
+        return None
+    ids = loved_ids(sigs)
+    if seed_id:
+        p = local_path(local_files().get(seed_id, "")) if seed_id in local_files() else None
+        if p and seed_id not in EARS.store:
+            EARS.analyse_file(seed_id, p)
+        ids = [seed_id, seed_id] + ids               # the seed counts double
+    prof = EARS.profile(ids)
+    if not prof:
+        return None
+    words = list(lean or []) + comment_words(sigs)
+    def hook(hood):
+        hood["words"] = bool(words and EARS.deep())
+        return EARS.score(hood["cands"], prof, words=words or None, progress=lambda st, dn, tt: gen.update(stage=st, done=dn, total=tt))
+    return hook
+
+
 def liner_notes(q):
     """A song's liner notes: what Wikipedia says about it (or its artist), its year and sound, and who played on it."""
     artist, title = clean(q.get("artist", [""])[0], 120), clean(q.get("title", [""])[0], 160)
-    out = {"artist": artist, "title": title, "song": "", "about": "", "tags": [], "year": None, "credits": [], "links": [], "lineage": []}
+    out = {"artist": artist, "title": title, "song": "", "about": "", "tags": [], "year": None, "credits": [], "links": [], "lineage": [],
+           "sound": (EARS.sound_of(q.get("id", [""])[0]) or {}).get("feat")}
     try:
         rec = knowledge().get("song:" + curator_threads.norm(f"{artist} {title}"), fresh=False) or \
               knowledge().get("artist:" + curator_threads.norm(artist), fresh=False)
@@ -3253,6 +3310,8 @@ class Handler(SimpleHTTPRequestHandler):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             self.send_json(curator_extras.year_review(read_listens(), int(q.get("year", [datetime.now().year])[0]),
                                                       [{"title": s["title"], "created": s["created"]} for s in all_signals()]))
+        elif self.path.startswith("/api/sound"):
+            self.send_json(EARS.status())
         elif self.path.startswith("/api/liner"):
             self.send_json(liner_notes(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)))
         elif self.path.startswith("/api/threads"):
@@ -3293,7 +3352,7 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/gain": lambda d: GAINS.set(d.get("id"), d.get("gain", 1)),
                   "/api/share": lambda d: {"code": curator_extras.share_code(parse(signal_path(d.get("file"))))},
                   "/api/import": import_shared, "/api/lastfm": lastfm_action,
-                  "/api/radio": radio, "/api/health-fix": fix_library, "/api/thread-toggle": thread_toggle, "/api/tools/setup": setup_tools, "/api/redownload": redownload,
+                  "/api/radio": radio, "/api/health-fix": fix_library, "/api/sound": sound_action, "/api/thread-toggle": thread_toggle, "/api/tools/setup": setup_tools, "/api/redownload": redownload,
                   "/api/export-m3u": export_m3u, "/api/album-feel": album_feel, "/api/album-delete": delete_album, "/api/block": block_action, "/api/private": private_action, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
                   "/api/relink": relink, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
@@ -3352,7 +3411,7 @@ def restart_on_change(server):
     """When server.py is updated, stop cleanly with exit code 3; Start curator.bat runs it again."""
     files = [Path(__file__), HERE / "engine.py", HERE / "ai.py", HERE / "research.py", HERE / "threads.py",
              HERE / "sources.py", HERE / "kb.py", HERE / "updater.py", HERE / "net.py", HERE / "extras.py",
-             HERE / "sync.py"]
+             HERE / "sync.py", HERE / "sound.py", HERE / "sound_worker.py"]
     stamp = lambda: tuple(f.stat().st_mtime if f.is_file() else 0 for f in files)
     seen = stamp()
     while True:
@@ -3409,7 +3468,7 @@ def main():
         SYNC = curator_sync.Sync(DATA, ANDROID, {
             "profile_paths": profile_paths, "active": lambda: profiles_data()["active"], "profile_name": profile_name,
             "listen_lock": listen_lock, "local_files": local_files, "local_path": local_path, "library": library,
-            "import_code": lambda code: import_shared({"code": code}), "import_profile": import_profile_bytes,
+            "import_code": lambda code: import_shared({"code": code}), "import_profile": import_profile_bytes, "sound": EARS,
             "changed": lambda: None})
     except Exception as e:
         print(f"Wi-Fi sync couldn't start: {e}")
@@ -3423,6 +3482,9 @@ def main():
     threading.Thread(target=check_updates, daemon=True).start()
     threading.Thread(target=startup_check, daemon=True).start()
     threading.Thread(target=first_run_tools, daemon=True).start()
+    if not ANDROID:
+        threading.Thread(target=EARS.library_pass, args=(local_files, local_path, lambda: time.time() - PLAYING[0] > 30), daemon=True).start()
+        threading.Thread(target=EARS.idle_stop, daemon=True).start()
     try:
         curator_updater.migrate(DATA, settings, save_settings)   # data from older versions, brought up to date
     except Exception as e:
