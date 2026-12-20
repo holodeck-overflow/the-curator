@@ -90,10 +90,9 @@ PREFIX = "curator1:"
 
 
 def share_code(sig):
-    """The playlist's songs, scores and reasons, packed small enough to send in a message."""
-    data = {"t": sig["title"], "s": sig["source"], "i": sig.get("sourceId", ""), "c": sig.get("carrier", ""),
-            "r": [[t["id"], t["label"], t.get("curator"), t.get("why", "")] for t in sig["tracks"]
-                  if not t.get("removed") and not t.get("pending")]}
+    """Just the name and the songs (video id + title): short enough to paste in a message."""
+    data = {"t": sig["title"], "r": [[t["id"], t["label"]] for t in sig["tracks"]
+                                      if not t.get("removed") and not t.get("pending")]}
     raw = zlib.compress(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), 9)
     return PREFIX + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
