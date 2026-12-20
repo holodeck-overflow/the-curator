@@ -31,6 +31,15 @@
             </intent-filter>
         </activity>
 
+        <!-- restarts the app after a code update, from a process of its own -->
+        <activity
+            android:name=".RestartActivity"
+            android:exported="false"
+            android:process=":restart"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- profile files, handed to the share sheet -->
         <provider
             android:name="androidx.core.content.FileProvider"

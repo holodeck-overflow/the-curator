@@ -102,6 +102,14 @@ object Media {
         @JavascriptInterface
         fun headsetResume(on: Boolean) { resumeOnHeadset = on }
 
+        /** A code update has been downloaded: start again so it runs (only called when nothing is playing). */
+        @JavascriptInterface
+        fun restart() { main.post { RestartActivity.restart(ctx) } }
+
+        /** What this app (the Kotlin part) can do, so the page knows which features it can count on. */
+        @JavascriptInterface
+        fun shell(): Int = 2
+
         @JavascriptInterface
         fun position(isPlaying: Boolean, posMs: Long, durMs: Long) {
             val changed = isPlaying != playing

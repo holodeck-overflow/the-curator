@@ -60,7 +60,10 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.20.32"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
+SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
+PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
+VERSION = "2026.12.20.33"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -678,6 +681,32 @@ def setup_tools(data=None):
             setup_job["running"] = False
     threading.Thread(target=run, daemon=True).start()
     return dict(setup_job, running=True)
+
+
+def stage_phone_update():
+    """The phone: download newer code (not a new app) so it runs next time the curator starts."""
+    if not ANDROID:
+        return
+    try:
+        r = curator_updater.stage_code(DATA, VERSION, SHELL)
+        PHONE_UPDATE.update(ready=r.get("ready") or "", needs_app="", error="")
+    except curator_updater.NeedsApp as e:
+        PHONE_UPDATE.update(ready="", needs_app=e.version, error="")
+    except Exception as e:
+        PHONE_UPDATE.update(error=str(e)[:200])
+    PHONE_UPDATE["checked"] = datetime.now().isoformat(timespec="seconds")
+
+
+def phone_update_status():
+    if not ANDROID:
+        return {}
+    try:
+        st = json.loads((DATA / "ota" / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        st = {}
+    return {"phone": True, "ready": PHONE_UPDATE["ready"], "needsApp": PHONE_UPDATE["needs_app"],
+            "canRestart": SHELL >= 2, "bundled": st.get("bundled", ""), "bad": st.get("bad") or [],
+            "updateError": PHONE_UPDATE["error"], "checked": PHONE_UPDATE["checked"]}
 
 
 def first_run_tools():
@@ -3476,7 +3505,7 @@ class Handler(SimpleHTTPRequestHandler):
         elif self.path.startswith("/api/lastfm"):
             self.send_json(LASTFM.status())
         elif self.path.startswith("/api/update"):
-            self.send_json(curator_updater.status(VERSION))
+            self.send_json(dict(curator_updater.status(VERSION), **phone_update_status()))
         elif self.path.startswith("/api/version"):
             self.send_json({"version": page_version(), "server": VERSION})
         elif self.path.startswith("/api/lyrics"):
@@ -3567,7 +3596,10 @@ class Handler(SimpleHTTPRequestHandler):
                 n = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(n) or b"{}") if n else {}
                 if body.get("action") == "apply":
-                    if ANDROID:                         # the phone installs a new APK
+                    if ANDROID:                         # code alone if it can; a new APK only when the app itself changed
+                        stage_phone_update()
+                        if PHONE_UPDATE["ready"] and SHELL >= 2:
+                            return self.send_json({"updated": PHONE_UPDATE["ready"], "restart": True})
                         return self.send_json(curator_updater.apk(VERSION))
                     return self.send_json(curator_updater.apply(HERE, VERSION))
                 curator_updater.latest(force=True)
@@ -3703,12 +3735,16 @@ def main():
     except Exception as e:
         print(f"Wi-Fi sync couldn't start: {e}")
     def check_updates():                               # every six hours, so the page can say when there's news
+        if ANDROID:
+            time.sleep(20)                             # let the app settle first
         while True:
             try:
                 curator_updater.latest(force=True)
+                if ANDROID:
+                    stage_phone_update()               # on the phone: fetch the new code by itself, ready for next start
             except Exception:
                 pass
-            time.sleep(6 * 3600)
+            time.sleep(3 * 3600 if ANDROID else 6 * 3600)
     threading.Thread(target=check_updates, daemon=True).start()
     threading.Thread(target=startup_check, daemon=True).start()
     threading.Thread(target=first_run_tools, daemon=True).start()
@@ -3722,6 +3758,17 @@ def main():
     ensure_tools()
     start_workers()
     threading.Thread(target=update_ytdlp, daemon=True).start()    # weekly, in the background
+    if ANDROID:                                        # this code started and is answering: android_main trusts it
+        def confirm():
+            time.sleep(8)
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/version", timeout=10) as r:
+                    r.read()
+                import android_main
+                android_main.code_ok(VERSION)
+            except Exception as e:
+                print("Couldn't confirm this code runs:", e)
+        threading.Thread(target=confirm, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
