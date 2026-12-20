@@ -217,6 +217,69 @@ def ensure_uids(folder):
     return n
 
 
+def uid_names(folder):
+    """{uid: name the listening log uses} for every playlist in a profile folder (radio keeps its folder), and
+    the notes as (log name, uid, title, where) for matching old log rows that have no uid yet."""
+    folder, names, notes = Path(folder), {}, []
+    for p in sorted(folder.rglob("*.md")) if folder.is_dir() else []:
+        try:
+            text = p.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        m = UID_RE.search(text)
+        if not m:
+            continue
+        rel = p.relative_to(folder).as_posix()
+        place = where(rel)
+        name = rel if place in ("Radio", "Deleted") else p.name   # a deleted one can share a live one's number
+        t = re.search(r"^title:\s*(.+)$", text, re.M)
+        title = (t.group(1).strip().strip('"') if t else p.stem)
+        title = re.sub(r" \d{3}$", "", title)
+        if place != "Deleted" or m.group(1) not in names:
+            names[m.group(1)] = name
+        notes.append((name, m.group(1), title, place))
+    return names, notes
+
+
+def uid_for_name(name, notes):
+    """Which playlist an old log row meant, from the name it was logged under: that exact note if it still
+    has the same name, else the one playlist with that title (live first, then deleted)."""
+    if not name:
+        return None
+    title = re.sub(r" \d{3}$", "", Path(str(name)).stem)
+    for same in (lambda n: n == name, lambda n: n.rsplit("/", 1)[-1] == name):   # deleted ones were logged bare
+        exact = [u for n, u, t, w in sorted(notes, key=lambda x: x[3] != "") if same(n) and t == title]
+        if exact:
+            return exact[0]
+    for want in ("", "Radio", "Deleted"):
+        hits = {u for n, u, t, w in notes if t == title and w == want}
+        if len(hits) == 1:
+            return hits.pop()
+    return None
+
+
+def fix_listen_rows(rows, folder):
+    """Give each listening row its playlist's uid (pl) and the playlist's current name. True if any changed."""
+    names, notes = uid_names(folder)
+    changed = False
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        f = r.get("file")
+        if not f or str(f).startswith("album:"):
+            continue
+        if not r.get("pl"):
+            u = uid_for_name(f, notes)
+            if u:
+                r["pl"] = u
+                changed = True
+        cur = names.get(r.get("pl"))
+        if cur and cur != f:
+            r["file"] = cur
+            changed = True
+    return changed
+
+
 def fold_duplicates(folder):
     """Several notes with one uid are copies of one playlist: merge them (keeping every heart and thumb, and the
     most plays) into the live copy, and remove the rest. Returns how many copies went."""
@@ -794,6 +857,7 @@ class Sync:
                     if old.get("file") != r.get("file") and (folder / str(r.get("file") or "")).is_file() \
                             and not (folder / str(old.get("file") or "")).is_file():
                         mine[have[k]] = r
+            fix_listen_rows(mine, folder)            # each play under this device's name for its playlist
             mine.sort(key=lambda r: str(r.get("ts", "")))
             tmp = Path(str(path) + ".sync-tmp")
             with open(tmp, "w", encoding="utf-8") as f:

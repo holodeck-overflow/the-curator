@@ -60,7 +60,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.20.30"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.20.31"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -1313,6 +1313,7 @@ def listen(data):
     num_or_none = lambda v: round(float(v), 1) if isinstance(v, (int, float)) and v >= 0 else None
     row = {"ts": datetime.now().isoformat(timespec="seconds"), "event": event,
            "file": clean(data.get("file"), 300) if album else rel_name(path),
+           "pl": None if album or not path else note_uid(path),
            "id": clean(data.get("id"), 80), "label": clean(data.get("label"), 200),
            "at": num_or_none(data.get("at")), "from": num_or_none(data.get("from")),
            "dur": num_or_none(data.get("dur")), "listened": num_or_none(data.get("listened")),
@@ -1336,6 +1337,39 @@ def listen(data):
             except Exception:
                 pass
     return {"ok": True}
+
+
+def fix_listen_log():
+    """Every play in the listening log tied to its playlist's uid, under the playlist's current name, and each
+    note's plays: count brought in line with the log."""
+    with listen_lock:
+        if not LISTENS.is_file():
+            return
+        lines = LISTENS.read_text(encoding="utf-8").splitlines()
+        rows = []
+        for line in lines:
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                rows.append(line)
+        if curator_sync.fix_listen_rows([r for r in rows if isinstance(r, dict)], SIGNALS):
+            tmp = LISTENS.with_suffix(".tmp")
+            tmp.write_text("\n".join(r if isinstance(r, str) else json.dumps(r, ensure_ascii=False) for r in rows) + "\n",
+                           encoding="utf-8")
+            os.replace(tmp, LISTENS)
+        count = {}
+        for r in rows:
+            if isinstance(r, dict) and r.get("event") == "play" and r.get("file"):
+                count[r["file"]] = count.get(r["file"], 0) + 1
+    for p in list(SIGNALS.glob("*.md")) + list((SIGNALS / RADIO).glob("*.md")):
+        try:
+            text = p.read_text(encoding="utf-8")
+            m = re.search(r"^plays:\s*(\d+)", text, re.M)
+            n = count.get(rel_name(p), 0)
+            if n and (not m or int(m.group(1)) != n):
+                set_front(p, "plays", n)
+        except (OSError, ValueError):
+            pass
 
 
 def read_listens():
@@ -1608,6 +1642,14 @@ def fmt(v):
 RADIO = "Radio"                       # endless-play sessions, kept apart until you keep one as a signal
 
 
+def note_uid(path):
+    try:
+        m = curator_sync.UID_RE.search(path.read_text(encoding="utf-8"))
+        return m.group(1) if m else None
+    except OSError:
+        return None
+
+
 def rel_name(path):
     """How the page and the listening log name a playlist note: radio sessions keep their folder."""
     return f"{RADIO}/{path.name}" if path.parent.name == RADIO and path.parent.parent == SIGNALS else path.name
@@ -1852,6 +1894,7 @@ def tidy_playlists():
     """Before numbering: every playlist gets a uid, and copies of one playlist are folded back together."""
     try:
         curator_sync.ensure_uids(SIGNALS)
+        fix_listen_log()                     # before folding: plays logged under a copy's name find their playlist
         n = curator_sync.fold_duplicates(SIGNALS)
         # older playlists only say which day they were made: keep their order within the day, written in once
         for s in all_signals():
@@ -1931,24 +1974,7 @@ def _renumber():
         new = pat.sub(fix, text)
         if new != text:
             p.write_text(new, encoding="utf-8")
-    if moved:
-        with listen_lock:
-            if LISTENS.is_file():
-                lines = LISTENS.read_text(encoding="utf-8").splitlines()
-                out = []
-                for line in lines:
-                    try:
-                        r = json.loads(line)
-                    except ValueError:
-                        out.append(line)
-                        continue
-                    if r.get("file") in moved:
-                        r["file"] = moved[r["file"]]
-                        line = json.dumps(r, ensure_ascii=False)
-                    out.append(line)
-                tmp = LISTENS.with_suffix(".tmp")
-                tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
-                os.replace(tmp, LISTENS)
+    fix_listen_log()                         # plays follow their playlist (by uid) to its new name
     return moved
 
 
