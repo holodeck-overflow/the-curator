@@ -5,6 +5,7 @@ reshaped wave back into the note. Listens on this computer only (127.0.0.1).
 Run "Start curator.bat" or:  python server.py
 """
 import base64
+import secrets
 import json
 from collections import Counter
 import shutil
@@ -59,7 +60,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.20.29"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.20.30"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -155,7 +156,7 @@ def parse(path, deleted=False):
         "carrier": meta.get("carrier", ""), "validated": meta.get("validated", ""),
         "sourceNotes": source_notes, "tracks": tracks, "notes": notes,
         "playlistUrl": playlist_url(meta.get("source_id", ""), tracks),
-        "private": str(meta.get("private", "")).lower() in ("true", "yes", "1"),
+        "private": str(meta.get("private", "")).lower() in ("true", "yes", "1"), "uid": str(meta.get("uid", "")),
     }
 
 
@@ -1833,7 +1834,7 @@ def made_key(s):
     c = str(s.get("created") or "").strip().strip('"')
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", c):
         c += "T00:00:00"
-    return (c or "9999", s["signal"] or 0, s["file"].lower())
+    return (c or "9999", s.get("uid") or "", s["file"].lower())       # uid, not the old number: the same everywhere
 
 
 renumber_lock = threading.Lock()
@@ -1847,7 +1848,25 @@ def renumber(data=None):
         return _renumber()
 
 
+def tidy_playlists():
+    """Before numbering: every playlist gets a uid, and copies of one playlist are folded back together."""
+    try:
+        curator_sync.ensure_uids(SIGNALS)
+        n = curator_sync.fold_duplicates(SIGNALS)
+        # older playlists only say which day they were made: keep their order within the day, written in once
+        for s in all_signals():
+            c = str(s.get("created") or "").strip().strip('"')
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", c):
+                k = max(1, int(s["signal"] or 1))
+                set_front(SIGNALS / s["file"], "created", f"{c}T00:{k // 60:02d}:{k % 60:02d}")
+        if n:
+            print(f"Folded {n} duplicate playlists back together.")
+    except Exception as e:
+        print("Couldn't tidy the playlists:", e)
+
+
 def _renumber():
+    tidy_playlists()
     moved = {}
     sigs = sorted(all_signals(), key=made_key)
     plan = []
@@ -1884,14 +1903,35 @@ def _renumber():
                     old_dir.rename(new_dir)
             except OSError:
                 pass                                # songs are found by their ID wherever they are
+    # links to renamed playlists, in one pass so 004->005 and 005->006 don't chain; then any link left
+    # pointing at a number that no longer exists goes to the one live playlist with that name
+    live = {p.stem for p in SIGNALS.glob("*.md")}
+    binned = {p.stem for p in (SIGNALS / DELETED).glob("*.md")}
+    by_name, by_name_binned = {}, {}
+    for group, names in ((by_name, live), (by_name_binned, binned)):
+        for st in names:
+            m = re.fullmatch(r"(.+) (\d{3})", st)
+            if m:
+                group.setdefault(m.group(1), []).append(st)
+    ren = {a[:-3]: b[:-3] for a, b in moved.items()}
+    pat = re.compile(r"\[\[([^\]|#\n]+)(?=[\]|#])")
+    def fix(m):
+        t = m.group(1)
+        if t in ren:
+            return "[[" + ren[t]
+        if t not in live and t not in binned:
+            n = re.fullmatch(r"(.+) \d{3}", t)
+            if n:
+                for group in (by_name, by_name_binned):
+                    if len(group.get(n.group(1), [])) == 1:
+                        return "[[" + group[n.group(1)][0]
+        return m.group(0)
+    for p in list(SIGNALS.glob("*.md")) + list((SIGNALS / DELETED).glob("*.md")):
+        text = p.read_text(encoding="utf-8")
+        new = pat.sub(fix, text)
+        if new != text:
+            p.write_text(new, encoding="utf-8")
     if moved:
-        for p in list(SIGNALS.glob("*.md")) + list((SIGNALS / DELETED).glob("*.md")):     # links to renamed playlists
-            text = p.read_text(encoding="utf-8")
-            new = text
-            for a, b in moved.items():
-                new = re.sub(r"\[\[" + re.escape(a[:-3]) + r"(?=[\]|#])", "[[" + b[:-3], new)
-            if new != text:
-                p.write_text(new, encoding="utf-8")
         with listen_lock:
             if LISTENS.is_file():
                 lines = LISTENS.read_text(encoding="utf-8").splitlines()
@@ -1951,6 +1991,8 @@ def save_as(data):
         raise ValueError("A playlist with that name already exists.")
     meta, head, body = split_note(src.read_text(encoding="utf-8"))
     head = re.sub(r"^created:.*$", f"created: {made_stamp()}", head, flags=re.M)
+    head = re.sub(r"^uid:.*$", f"uid: {secrets.token_hex(6)}", head, flags=re.M) if re.search(r"^uid:", head, re.M) \
+        else re.sub(r"^(type:.*)$", lambda m: m.group(1) + f"\nuid: {secrets.token_hex(6)}", head, count=1, flags=re.M)
     head = re.sub(r"^(plays|last_played):.*\n", "", head, flags=re.M)
     head = re.sub(r"^from:.*$", f'from: "[[{src.stem}]]"', head, flags=re.M) if re.search(r"^from:", head, re.M) \
         else head.replace("\n---", f'\nfrom: "[[{src.stem}]]"\n---', 1)
@@ -2353,6 +2395,7 @@ def radio_note(parent):
     from_line = f'from: "[[{Path(parent["file"]).stem}]]"\n' if parent else ""
     path.write_text(f'''---
 type: radio
+uid: {secrets.token_hex(6)}
 title: {title}
 created: {made_stamp()}
 source: "{src}"
@@ -3501,6 +3544,7 @@ def main():
     if not ANDROID:                                    # on a phone, new code comes as a new app
         threading.Thread(target=restart_on_change, args=(server,), daemon=True).start()
     activate()
+    renumber()                                  # uids, duplicates folded, numbers by when made: before any sync
     global SYNC
     try:
         SYNC = curator_sync.Sync(DATA, ANDROID, {
@@ -3519,7 +3563,6 @@ def main():
             time.sleep(6 * 3600)
     threading.Thread(target=check_updates, daemon=True).start()
     threading.Thread(target=startup_check, daemon=True).start()
-    threading.Thread(target=renumber, daemon=True).start()        # untangle any duplicate numbers from before
     threading.Thread(target=first_run_tools, daemon=True).start()
     if not ANDROID:
         threading.Thread(target=EARS.library_pass, args=(local_files, local_path, lambda: time.time() - PLAYING[0] > 30), daemon=True).start()

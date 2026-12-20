@@ -539,6 +539,7 @@ def note_text(title, number, seed_label, seed_id, carrier, parent, took, tracks,
     parent_line = f'from: "[[{parent}]]"\n' if parent else ""
     return f'''---
 type: signal
+uid: {__import__("secrets").token_hex(6)}
 title: {title}
 signal: {number}
 created: {created}

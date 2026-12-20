@@ -57,6 +57,12 @@ class MainActivity : AppCompatActivity() {
                     openOutside(u)                    // links, and new app versions, open in the phone's browser
                     return true
                 }
+                // the loading screen must never be a page Back can return to (it showed as a blank screen)
+                override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
+                    if (url != null && url.startsWith(home) && view.copyBackForwardList().currentIndex > 0 &&
+                        view.copyBackForwardList().getItemAtIndex(0).url?.startsWith(home) != true) view.clearHistory()
+                }
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>,
@@ -104,7 +110,17 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (web.canGoBack()) web.goBack() else moveTaskToBack(true)   // keep playing
+                // the page closes its own panels and goes back a screen first; only when it's on the home screen
+                // with nothing open does Back leave the app (it keeps playing)
+                web.evaluateJavascript("window.curatorBack ? String(window.curatorBack()) : 'none'") { r ->
+                    val handled = r?.trim('"') == "true"
+                    if (!handled) {
+                        val list = web.copyBackForwardList()
+                        val prev = if (list.currentIndex > 0) list.getItemAtIndex(list.currentIndex - 1).url else null
+                        if (r?.trim('"') == "none" && prev != null && prev.startsWith(home)) web.goBack()
+                        else moveTaskToBack(true)
+                    }
+                }
             }
         })
     }
