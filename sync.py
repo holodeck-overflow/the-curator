@@ -52,7 +52,9 @@ def _now():
 
 
 def _sha(b):
-    return hashlib.sha1(b if isinstance(b, bytes) else b.encode("utf-8")).hexdigest()
+    """Same text, same hash, whatever the line endings: Windows writes CRLF, phones write LF."""
+    b = b if isinstance(b, bytes) else b.encode("utf-8")
+    return hashlib.sha1(b.replace(b"\r\n", b"\n")).hexdigest()
 
 
 def my_ip():
@@ -307,6 +309,11 @@ class Sync:
             self.note(f"Can't look for nearby devices ({e}); add one by its address instead.")
             self.sock = None
         self.mlock = _multicast_lock(self.android)
+        try:
+            if self._heal():
+                self.h["changed"]()
+        except Exception as e:
+            self.note(f"Couldn't tidy duplicates: {e}")
         threading.Thread(target=self._listen_loop, daemon=True).start()
         threading.Thread(target=self._announce_loop, daemon=True).start()
         threading.Thread(target=self._auto_loop, daemon=True).start()
@@ -647,7 +654,9 @@ class Sync:
 
     @staticmethod
     def _same_playlist(a, b):
-        pick = lambda t, k: (re.search(rf"^{k}:\s*(.*)$", t, re.M) or [None, None])[1]
+        pick = lambda t, k: ((re.search(rf"^{k}:[ \t]*(.*?)\s*$", t.replace("\r", ""), re.M) or [None, None])[1] or "").strip('"') or None
+        if pick(a, "source_id") and pick(a, "source_id") == pick(b, "source_id") and (pick(a, "created") or "")[:10] == (pick(b, "created") or "")[:10]:
+            return True                          # the same seed on the same day: one playlist, not two
         return all(pick(a, k) == pick(b, k) for k in ("created", "source_id", "source")) and pick(a, "created") is not None
 
     def _safe_name_bits(self, s):
@@ -703,9 +712,39 @@ class Sync:
             self.stage = None
             self.busy.release()
 
+    def _heal(self):
+        """Copies kept apart as "… (from Device).md" that are really the same playlist (an older version
+        mistook Windows line endings for a different playlist): fold them back into the original."""
+        healed = 0
+        for pid in list(self.cfg["peers"]):
+            try:
+                folder = self._folder(pid)[0]
+            except Exception:
+                continue
+            for dup in folder.rglob("* (from *).md"):
+                m = re.match(r"^(.*) \(from .+?\)\.md$", dup.name)
+                orig = dup.with_name(m.group(1) + ".md") if m else None
+                if not orig or not orig.is_file():
+                    continue
+                a, b = orig.read_text(encoding="utf-8"), dup.read_text(encoding="utf-8")
+                if not self._same_playlist(a, b):
+                    continue
+                merged = merge_note("", a, b, prefer_mine=orig.stat().st_mtime >= dup.stat().st_mtime)
+                self._write(orig, merged)
+                try:
+                    dup.unlink()
+                except OSError:
+                    continue
+                healed += 1
+        if healed:
+            self.note(f"Folded {healed} duplicate playlist{'s' if healed > 1 else ''} back together.")
+        return healed
+
     def _settle(self):
         """After a sync that changed playlists here: number them by when they were made (both devices do the
         same, so they agree), with no sync running in the middle of the renaming."""
+        if self._heal():
+            self.dirty = True
         if getattr(self, "dirty", False):
             self.dirty = False
             try:
