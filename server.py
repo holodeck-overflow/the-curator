@@ -6,6 +6,7 @@ Run "Start curator.bat" or:  python server.py
 """
 import base64
 import json
+from collections import Counter
 import shutil
 import subprocess
 import mimetypes
@@ -58,7 +59,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.20.23"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.20.24"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -622,7 +623,67 @@ def tools_status():
     return {"ytdlp": version(yt, "--version"), "ffmpeg": version(ff, "-version").replace("ffmpeg version ", "").split(" ")[0],
             "deno": version(de, "--version").replace("deno ", "").split(" ")[0],
             "own": all((BIN / n).is_file() for n in TOOLS), "library": str(library()),
-            "updated": settings().get("ytdlp_updated", ""), "workers": WORKERS}
+            "updated": settings().get("ytdlp_updated", ""), "workers": WORKERS, "setup": dict(setup_job),
+            "canSetup": not ANDROID and os.name == "nt"}
+
+
+# ---- first run: fetch the downloader's tools into Curator/bin (Windows; the installer already brings them)
+TOOL_SOURCES = [
+    ("yt-dlp.exe", "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe", None),
+    ("ffmpeg", "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip", ("ffmpeg.exe", "ffprobe.exe")),
+    ("deno.exe", "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip", ("deno.exe",)),
+]
+setup_job = {"running": False, "step": "", "pct": 0, "error": "", "done": False}
+
+
+def setup_tools(data=None):
+    """Download yt-dlp, ffmpeg and Deno into the curator's own bin folder, with progress for the page."""
+    if ANDROID or os.name != "nt":
+        return dict(setup_job, error="Only needed on Windows: elsewhere the downloader comes with the app.")
+    if setup_job["running"]:
+        return dict(setup_job)
+    def run():
+        import zipfile
+        setup_job.update(running=True, error="", done=False, pct=0)
+        try:
+            BIN.mkdir(exist_ok=True)
+            for i, (name, url, inside) in enumerate(TOOL_SOURCES):
+                want = inside or (name,)
+                if all((BIN / w).is_file() for w in want):
+                    continue
+                setup_job["step"] = {"yt-dlp.exe": "the downloader (yt-dlp)", "ffmpeg": "the audio converter (ffmpeg)", "deno.exe": "Deno (for YouTube's checks)"}[name]
+                tmp = BIN / (name + ".download")
+                req = urllib.request.Request(url, headers={"User-Agent": UA})
+                with urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
+                    total, got = int(r.headers.get("Content-Length") or 0), 0
+                    while (chunk := r.read(1 << 20)):
+                        f.write(chunk); got += len(chunk)
+                        part = got / total if total else 0
+                        setup_job["pct"] = round((i + part) / len(TOOL_SOURCES) * 100)
+                if inside:
+                    with zipfile.ZipFile(tmp) as z:
+                        for member in z.namelist():
+                            base = member.rsplit("/", 1)[-1]
+                            if base in inside:
+                                with z.open(member) as src, open(BIN / base, "wb") as dst:
+                                    shutil.copyfileobj(src, dst)
+                    tmp.unlink()
+                else:
+                    os.replace(tmp, BIN / name)
+            setup_job.update(done=True, pct=100, step="")
+        except Exception as e:
+            setup_job["error"] = f"Couldn't fetch {setup_job['step'] or 'the tools'}: {e}"
+        finally:
+            setup_job["running"] = False
+    threading.Thread(target=run, daemon=True).start()
+    return dict(setup_job, running=True)
+
+
+def first_run_tools():
+    """On Windows, if the downloader is missing (not installed with the installer), fetch it once by itself."""
+    if not ANDROID and os.name == "nt" and not find_ytdlp() and not settings().get("tools_auto_tried"):
+        save_settings(tools_auto_tried=datetime.now().isoformat(timespec="seconds"))
+        setup_tools()
 
 
 def update_ytdlp(force=False):
@@ -772,6 +833,169 @@ def start_downloads(data):
             dl_queue.append((vid, label, folder))
         dl_wake.notify_all()
         return dict(job)
+
+
+# ---------------- library health: what's broken, why, and fixing it
+GONE_RE = re.compile(r"unavailable|private|removed|terminated|copyright|not available|deleted|no longer|blocked", re.I)
+health_job = {"running": False, "done": 0, "total": 0, "message": ""}
+
+
+def library_health():
+    have, bad = local_files(), failures()
+    songs, _ = listening_stats()
+    with job_lock:
+        busy = set(queue_ids) | set(active)
+    items = []
+    for s in all_signals():
+        for t in s["tracks"]:
+            if t["removed"]:
+                continue
+            base = {"id": t["id"], "label": t["label"], "file": s["file"], "playlist": s["title"]}
+            if t["pending"]:
+                items.append(dict(base, kind="unfound", why="Not found on YouTube yet"))
+                continue
+            vid = t["id"]
+            if vid in have:
+                p = local_path(have[vid])
+                try:
+                    if p and p.stat().st_size < 40_000:
+                        items.append(dict(base, kind="damaged", why="The file is too small to be the whole song"))
+                except OSError:
+                    pass
+                continue
+            if vid in busy:
+                continue
+            if vid in bad:
+                gone = bool(GONE_RE.search(bad[vid]))
+                items.append(dict(base, kind="gone" if gone else "failed", why=bad[vid][:160]))
+            elif (songs.get(vid) or {}).get("plays"):
+                items.append(dict(base, kind="missing", why="It was in your library, but the file has gone"))
+            else:
+                items.append(dict(base, kind="waiting", why="Not downloaded yet"))
+    for a in my_albums():
+        miss = [t for t in a["tracks"] if t["state"] in ("failed", "missing", "notfound")]
+        if miss and not a["busy"]:
+            items.append({"kind": "album", "key": a["key"], "label": f"{a.get('artist', '')} — {a.get('title', '')}",
+                          "why": f"{len(miss)} of {len(a['tracks'])} songs missing", "playlist": "Albums"})
+    leftovers = [p for p in library().rglob("*.part")] if library().is_dir() else []
+    counts = Counter(i["kind"] for i in items)
+    return {"items": items[:400], "counts": dict(counts), "total": len(items), "leftovers": len(leftovers),
+            "job": dict(health_job)}
+
+
+def fix_library(data=None):
+    """Fix all: download what's missing or failed, replace songs YouTube removed, retry albums."""
+    if health_job["running"]:
+        return library_health()
+    h = library_health()
+    def run():
+        items = h["items"]
+        health_job.update(running=True, done=0, total=len(items), message="Fixing your library…")
+        try:
+            for p in library().rglob("*.part"):
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+            by_list = {}
+            for i in items:
+                if i["kind"] == "damaged":
+                    p = local_path(local_files().get(i["id"], ""))
+                    try:
+                        p and p.unlink()
+                    except OSError:
+                        pass
+                if i["kind"] in ("damaged", "missing", "failed", "waiting"):
+                    by_list.setdefault(i["playlist"], []).append({"id": i["id"], "label": i["label"]})
+            for title, tracks in by_list.items():
+                start_downloads({"signal": title, "tracks": tracks, "force": True})
+                health_job["done"] += len(tracks)
+            for i in items:
+                try:
+                    if i["kind"] == "gone":
+                        add_track({"file": i["file"], "query": i["label"], "replace": i["id"]})
+                    elif i["kind"] == "unfound":
+                        resolve_pending({"file": i["file"]})
+                    elif i["kind"] == "album":
+                        retry_album({"key": i["key"]})
+                except Exception as e:
+                    print(f"Couldn't fix {i.get('label')}: {e}")
+                if i["kind"] in ("gone", "unfound", "album"):
+                    health_job["done"] += 1
+            health_job["message"] = "Done: missing songs are downloading, and removed videos were replaced."
+        finally:
+            health_job["running"] = False
+    threading.Thread(target=run, daemon=True).start()
+    return dict(h, job=dict(health_job, running=True))
+
+
+def startup_check():
+    """On start: quietly fetch again any song whose file went missing or got cut short."""
+    time.sleep(25)
+    try:
+        h = library_health()
+        todo = [i for i in h["items"] if i["kind"] in ("missing", "damaged")]
+        for i in todo:
+            if i["kind"] == "damaged":
+                p = local_path(local_files().get(i["id"], ""))
+                try:
+                    p and p.unlink()
+                except OSError:
+                    pass
+        by_list = {}
+        for i in todo:
+            by_list.setdefault(i["playlist"], []).append({"id": i["id"], "label": i["label"]})
+        for title, tracks in by_list.items():
+            start_downloads({"signal": title, "tracks": tracks, "force": True})
+        health_job["autofixed"] = len(todo)
+    except Exception as e:
+        print(f"Library check: {e}")
+
+
+def redownload(data):
+    """The player couldn't play a file: throw it away and fetch it again."""
+    vid = str(data.get("id") or "")
+    p = local_path(local_files().get(vid, ""))
+    try:
+        p and p.unlink()
+    except OSError:
+        pass
+    return start_downloads({"signal": clean(data.get("playlist"), 200) or "Library", "tracks": [{"id": vid, "label": clean(data.get("label"), 200)}], "force": True})
+
+
+# ---------------- export: playlists and albums as M3U, for any other player
+def export_m3u(data):
+    have = local_files()
+    def lines_for(title, rows):
+        out = ["#EXTM3U", f"#PLAYLIST:{title}"]
+        for vid, label in rows:
+            p = local_path(have[vid]) if vid in have else None
+            out.append(f"#EXTINF:-1,{label.replace(' — ', ' - ')}")
+            out.append(str(p) if p else f"https://www.youtube.com/watch?v={vid}")
+        return "\n".join(out) + "\n"
+    what = data.get("what")
+    files = []
+    if what == "album":
+        a = next((x for x in my_albums() if x["key"] == data.get("key")), None)
+        if not a:
+            raise ValueError("That album isn't in your library.")
+        files.append((f"{a.get('artist', '')} - {a.get('title', '')}", lines_for(a.get("title", ""), [(t["id"], f"{t.get('artist', a.get('artist', ''))} — {t['title']}") for t in a["tracks"] if t.get("id")])))
+    else:
+        sigs = all_signals() if what == "all" else [parse(signal_path(data.get("file")))]
+        for s in sigs:
+            rows = ([(s["sourceId"], s["source"])] if s["sourceId"] else []) + [(t["id"], t["label"]) for t in s["tracks"] if not t["removed"] and not t["pending"]]
+            files.append((s["title"], lines_for(s["title"], rows)))
+    folder = (Path(os.environ.get("CURATOR_MUSIC") or DATA).parent / "Shared") if ANDROID else Path.home() / "Downloads"
+    if what == "all":
+        folder = folder / "Curator playlists"
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for title, text in files:
+        p = folder / (re.sub(r'[\\/:*?"<>|]+', "", title).strip() or "playlist")
+        p = p.with_name(p.name + ".m3u8")
+        p.write_text(text, encoding="utf-8")
+        paths.append(str(p))
+    return {"folder": str(folder), "files": paths, "count": len(paths)}
 
 
 def download_state():
@@ -995,6 +1219,44 @@ def my_albums():
     return out
 
 
+def album_feel(data):
+    """A heart or thumb on an album song, kept in the album's own album.json."""
+    key = str(data.get("key") or "")
+    man = (library() / key / "album.json").resolve()
+    if albums_root().resolve() not in man.parents or not man.is_file():
+        raise ValueError("That album isn't in your library.")
+    m = read_json(man, {})
+    feel = data.get("feel") if data.get("feel") in ("love", "up", "down") else ""
+    for t in m.get("tracks", []):
+        if t.get("id") == data.get("id"):
+            t["feel"] = feel
+    man.write_text(json.dumps(m, indent=1, ensure_ascii=False), encoding="utf-8")
+    return {"ok": True}
+
+
+def delete_album(data):
+    """Delete an album and its songs from the library (songs also in a playlist are kept)."""
+    key = str(data.get("key") or "")
+    folder = (library() / key).resolve()
+    if albums_root().resolve() not in folder.parents or not (folder / "album.json").is_file():
+        raise ValueError("That album isn't in your library.")
+    keep = {t["id"] for s in all_signals() for t in s["tracks"]}
+    kept = 0
+    for p in folder.iterdir():
+        m = LOCAL_RE.search(p.name)
+        if m and m.group(1) in keep:                # a playlist uses it: move it to the library's top folder
+            try:
+                shutil.move(str(p), str(library() / p.name)); kept += 1
+            except OSError:
+                pass
+    shutil.rmtree(folder, ignore_errors=True)
+    try:
+        folder.parent.rmdir()                       # the artist's folder, if that was their only album
+    except OSError:
+        pass
+    return {"ok": True, "kept": kept}
+
+
 def retry_album(data):
     """Try an album's missing tracks again: find the ones YouTube didn't give, re-download the ones that failed."""
     m = next((a for a in my_albums() if a["key"] == data.get("key")), None)
@@ -1045,9 +1307,11 @@ def listen(data):
     event = str(data.get("event", ""))
     if event not in LISTEN_EVENTS:
         raise ValueError("Unknown event")
-    path = signal_path(data.get("file"))
+    album = str(data.get("file") or "").startswith("album:")
+    path = None if album else signal_path(data.get("file"))
     num_or_none = lambda v: round(float(v), 1) if isinstance(v, (int, float)) and v >= 0 else None
-    row = {"ts": datetime.now().isoformat(timespec="seconds"), "event": event, "file": rel_name(path),
+    row = {"ts": datetime.now().isoformat(timespec="seconds"), "event": event,
+           "file": clean(data.get("file"), 300) if album else rel_name(path),
            "id": clean(data.get("id"), 80), "label": clean(data.get("label"), 200),
            "at": num_or_none(data.get("at")), "from": num_or_none(data.get("from")),
            "dur": num_or_none(data.get("dur")), "listened": num_or_none(data.get("listened")),
@@ -1063,7 +1327,7 @@ def listen(data):
                 LASTFM.scrobble(row["label"], time.time() - (row["listened"] or 0), row["dur"])
             except Exception:
                 pass
-        if event == "play":          # the note's own play count, so it shows in Obsidian too
+        if event == "play" and path:  # the note's own play count, so it shows in Obsidian too
             plays = sum(1 for r in read_listens() if r.get("file") == rel_name(path) and r.get("event") == "play")
             try:
                 set_front(path, "plays", plays)
@@ -1331,7 +1595,7 @@ def resolve_track(query, exclude=()):
 def add_track(data):
     """Add a track to a signal, optionally in place of another (which is marked removed)."""
     path = signal_path(data.get("file"))
-    vid, label = resolve_track(data.get("query"))
+    vid, label = resolve_track(data.get("query"), exclude={str(data.get("replace"))} if data.get("replace") else set())
     label = label.replace("|", "/").replace("[", "(").replace("]", ")")
     sig = parse(path)
     if any(t["id"] == vid for t in sig["tracks"]):
@@ -2843,6 +3107,12 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json(research_preview(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)))
         elif self.path.startswith("/api/tools"):
             self.send_json(tools_status())
+        elif self.path.startswith("/api/health"):
+            self.send_json(library_health())
+        elif self.path.startswith("/api/review"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            self.send_json(curator_extras.year_review(read_listens(), int(q.get("year", [datetime.now().year])[0]),
+                                                      [{"title": s["title"], "created": s["created"]} for s in all_signals()]))
         elif self.path.startswith("/api/blocked"):
             self.send_json({"blocked": blocked_artists()})
         elif self.path.startswith("/api/signals"):
@@ -2879,7 +3149,8 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/gain": lambda d: GAINS.set(d.get("id"), d.get("gain", 1)),
                   "/api/share": lambda d: {"code": curator_extras.share_code(parse(signal_path(d.get("file"))))},
                   "/api/import": import_shared, "/api/lastfm": lastfm_action,
-                  "/api/radio": radio, "/api/block": block_action, "/api/private": private_action, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
+                  "/api/radio": radio, "/api/health-fix": fix_library, "/api/tools/setup": setup_tools, "/api/redownload": redownload,
+                  "/api/export-m3u": export_m3u, "/api/album-feel": album_feel, "/api/album-delete": delete_album, "/api/block": block_action, "/api/private": private_action, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
                   "/api/relink": relink, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
                   "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action, "/api/feeling": read_feeling,
@@ -3006,6 +3277,8 @@ def main():
                 pass
             time.sleep(6 * 3600)
     threading.Thread(target=check_updates, daemon=True).start()
+    threading.Thread(target=startup_check, daemon=True).start()
+    threading.Thread(target=first_run_tools, daemon=True).start()
     try:
         curator_updater.migrate(DATA, settings, save_settings)   # data from older versions, brought up to date
     except Exception as e:

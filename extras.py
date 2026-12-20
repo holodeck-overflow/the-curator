@@ -63,6 +63,61 @@ def summary(listens, period="month"):
             "topArtists": [{"name": a, "plays": n} for a, n in artists.most_common(5)]}
 
 
+def year_review(listens, year, signals=()):
+    """A year in listening, from the raw log: what was counted is said plainly, nothing is smoothed over."""
+    rows = []
+    first_seen = {}
+    for r in listens:
+        try:
+            ts = datetime.fromisoformat(r.get("ts", ""))
+        except ValueError:
+            continue
+        artist = r.get("label", "").split(" — ")[0] if " — " in r.get("label", "") else ""
+        if artist and r.get("event") == "play":
+            first_seen.setdefault(artist, ts.year)
+        if ts.year == year:
+            rows.append((ts, r))
+    plays = [(ts, r) for ts, r in rows if r.get("event") == "play"]
+    done = [r for _, r in rows if r.get("event") == "complete"]
+    skips = [r for _, r in rows if r.get("event") == "skip"]
+    secs = sum((r.get("listened") or 0) for _, r in rows if r.get("event") in ("complete", "leave", "next", "skip"))
+    songs = Counter(r.get("label", "") for _, r in plays)
+    by_artist_min = Counter()
+    for _, r in rows:
+        if r.get("event") in ("complete", "leave", "next", "skip") and " — " in r.get("label", ""):
+            by_artist_min[r["label"].split(" — ")[0]] += (r.get("listened") or 0) / 60
+    artists = {r.get("label", "").split(" — ")[0] for _, r in plays if " — " in r.get("label", "")}
+    new_artists = sorted(a for a in artists if first_seen.get(a) == year)
+    skip_n = Counter(r.get("label", "") for r in skips)
+    most_skipped = [{"label": l, "skips": n, "plays": songs.get(l, 0)} for l, n in skip_n.most_common(20)
+                    if n >= 2][:5]
+    days = sorted({ts.date() for ts, _ in plays})
+    streak = best = 0
+    for i, d in enumerate(days):
+        streak = streak + 1 if i and (d - days[i - 1]).days == 1 else 1
+        best = max(best, streak)
+    months = [{"m": m, "plays": 0, "minutes": 0} for m in range(1, 13)]
+    for ts, r in rows:
+        if r.get("event") == "play":
+            months[ts.month - 1]["plays"] += 1
+        if r.get("event") in ("complete", "leave", "next", "skip"):
+            months[ts.month - 1]["minutes"] += round((r.get("listened") or 0) / 60)
+    hours = Counter(ts.hour for ts, _ in plays)
+    weekday = Counter(ts.strftime("%A") for ts, _ in plays)
+    made = [s for s in signals if str(s.get("created", "")).startswith(str(year))]
+    return {"year": year, "plays": len(plays), "finished": len(done), "skips": len(skips),
+            "hours": round(secs / 3600, 1), "days": len(days), "streak": best,
+            "songs": len(songs), "artists": len(artists), "newArtists": len(new_artists), "newArtistNames": new_artists[:12],
+            "topSongs": [{"label": l, "plays": n} for l, n in songs.most_common(10)],
+            "topArtists": [{"name": a, "minutes": round(m)} for a, m in by_artist_min.most_common(10)],
+            "mostSkipped": most_skipped, "months": months,
+            "hour": hours.most_common(1)[0][0] if hours else None, "weekday": weekday.most_common(1)[0][0] if weekday else None,
+            "signalsMade": len(made),
+            "first": f"{rows[0][0].day} {rows[0][0].strftime('%B')}" if rows else None,
+            "counting": "A play is counted when you listen to half a song or four minutes, as Last.fm does; skips are presses "
+                        "of Skip; hours are the time actually heard. Private listening isn't recorded, so it isn't here."}
+
+
 # ---------------- even volume: each song's level, measured once by the player
 class Gains:
     def __init__(self, path):

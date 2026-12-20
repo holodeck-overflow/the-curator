@@ -550,6 +550,15 @@
   .lyfBody p.on{color:var(--ink);transform:scale(1.04)}
   .lyfBody .none{color:var(--mute);font-size:15px}
   .eqrow{margin:10px 0 4px;font-size:12px;color:var(--mute)}.eqrow select{margin-left:8px}
+  .healthLink{all:unset;cursor:pointer;display:block;margin:6px 0 0;font-size:13px;color:#e8b86b}
+  .healthLink[hidden]{display:none}
+  .revnums{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:12px 10px;margin:6px 0 4px}
+  .revnums b{display:block;font-size:22px;font-weight:500}.revnums span{font-size:11px;color:var(--mute)}
+  .revbars{display:flex;gap:6px;align-items:flex-end;height:90px;margin:4px 0}
+  .revbars div{flex:1;display:flex;flex-direction:column;align-items:center;height:100%;justify-content:flex-end}
+  .revbars i{display:block;width:100%;background:rgba(244,241,236,.55);border-radius:3px 3px 0 0;min-height:2px}
+  .revbars span{font-size:10px;color:var(--mute);margin-top:4px}
+  .revlist{margin:4px 0;padding-left:20px;font-size:13px;line-height:1.6}
   .fx h3::after{content:'+';font-size:14px;letter-spacing:0}
   .fx h3.open::after{content:'\2212'}
   .fxhid{display:none!important}
@@ -674,6 +683,7 @@
         <div class="profmenu" id="profMenu"><div id="profList"></div><hr>
           <button id="profNew">New profile…</button><button id="profRename">Rename this profile…</button>
           <button id="profFolder">Keep its playlists in a folder…</button><hr>
+          <button id="profExport">Export all playlists (M3U)</button>
           <button id="profShare">Share this profile…</button><button id="profImport">Import a profile file…</button>
           <input type="file" id="profFile" accept=".curator" hidden></div></div></div>
     <div class="htop"><h1 class="htitle" id="htitle">Your signals</h1>
@@ -768,6 +778,7 @@
         </button>
         <div class="menu" role="menu">
           <button role="menuitem" id="mLyrics">Lyrics, full screen</button>
+          <button role="menuitem" id="mWhy">Why did it stop?</button>
           <button role="menuitem" id="mCopy">Copy YouTube link</button>
           <button role="menuitem" id="mReplace">Replace with…</button>
           <button role="menuitem" id="mGrow">Generate a signal from this song</button>
@@ -1454,7 +1465,7 @@ function step(d, how = 'stepped') {
   const t = nextFrom(d, how === 'auto');
   if (t) return play(t);
   if (how === 'auto' && endless && repeat !== 'one') { radioWait = true; aud.pause(); if (!radioBusy) fetchRadio(); else toast('Finding the next songs…', null, false, 'thinking'); return; }
-  if (how === 'auto' && repeat === 'off') { aud.pause(); toast('That was the last song in this playlist'); }
+  if (how === 'auto' && repeat === 'off') { stopWhy = 'That was the last song, and repeat is off.'; aud.pause(); toast('That was the last song in this playlist'); }
 }
 /* the song d steps away in play order (the shuffled order when shuffle is on); null at the end when repeat is off */
 function nextFrom(d, auto) {
@@ -1565,6 +1576,12 @@ function handleDl(res) {
   const d = res && (res.download || res);
   if (d && d.need) {
     need = d.message;
+    if (d.need === 'tools' && /Windows/.test(navigator.userAgent)) {
+      toast('The downloader isn’t set up yet. Setting it up now (about 100 MB)…', null, true, 'download');
+      api('/api/tools/setup', {}).catch(() => {});
+      const wait = setInterval(async () => { try { const t = await api('/api/tools'); if (t.setup.done || t.ytdlp) { clearInterval(wait); need = null; enqueued.clear(); toast('The downloader is ready', null, false, 'kiss'); fetchMissing(); } else if (t.setup.error) { clearInterval(wait); toast(t.setup.error); } } catch {} }, 3000);
+      return false;
+    }
     toast(d.message, 'Retry', true);
     undo = async () => { need = null; enqueued.clear(); await fetchMissing(); };
     return false;
@@ -1927,7 +1944,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-20.23';
+const PAGE_VERSION = '2026-12-20.24';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2065,11 +2082,27 @@ setVol(vol, false);
 
 /* ---------------- if a song's stream drops (the curator restarting, say), pick it up where it was */
 let recovering = false, stuckSince = 0, lastPos = -1, failedId = '', failedN = 0;
+/* why did it stop? the player remembers the last reason it stopped by itself, and checks files it can't play */
+let stopWhy = '';
+async function diagnoseFile(id) {
+  const t = [now, ...list].find(x => x && x.id === id) || now;
+  let code = 0; try { code = (await fetch(aud.src, { method: 'HEAD', cache: 'no-store' })).status; } catch { code = -1; }
+  stopWhy = code === 404 ? `The file for “${t.title}” is missing from your library (moved or deleted). It's being downloaded again.`
+    : code === -1 ? 'The Curator itself stopped answering. If it keeps happening, restart the app.'
+    : `The file for “${t.title}” is damaged and couldn't be played. A fresh copy is downloading.`;
+  toast(stopWhy, null, false, 'puzzled');
+  if (code !== -1) { try { await api('/api/redownload', { id, label: t.label || name(t), playlist: sig?.title || '' }); } catch {} if (list.some(x => x.local && x.id !== id)) step(1); }
+}
+function whyStopped() {
+  closeMenus();
+  const msg = !aud.paused ? 'It’s playing.' : stopWhy || (aud.dataset.id ? 'You paused it (or nothing has told the player otherwise).' : 'Nothing has played yet.');
+  ask(msg, null, 'OK', async () => {});
+}
 async function recoverAudio() {
   if (recovering || !aud.dataset.id || !aud.src) return;
   const id = aud.dataset.id;
   failedN = failedId === id ? failedN + 1 : 1; failedId = id;
-  if (failedN > 3) { status(''); toast('Couldn’t play this song. Try another, or Find another version on YouTube.', null, false, 'puzzled'); aud.pause(); return; }
+  if (failedN > 3) { status(''); aud.pause(); diagnoseFile(id); return; }
   recovering = true;
   const at = Math.max(aud.currentTime || 0, LS.last || 0);
   let src = aud.src;
@@ -2204,6 +2237,15 @@ async function showTools() {
   const h = document.createElement('h3'); h.textContent = 'Downloader'; box.appendChild(h);
   const line = (text, cls) => { const d = document.createElement('div'); d.textContent = text; if (cls) d.className = cls; box.appendChild(d); return d; };
   line(t.ytdlp ? `yt-dlp ${t.ytdlp} · ffmpeg ${t.ffmpeg || 'missing'} · Deno ${t.deno || 'missing'}` : 'yt-dlp is missing from the Curator’s bin folder.');
+  if (t.canSetup && (!t.ytdlp || !t.ffmpeg || !t.deno || t.setup.running)) {
+    const s = t.setup;
+    if (s.running) { line(`Setting up ${s.step || 'the downloader'}… ${s.pct}%`); setTimeout(showTools, 1500); }
+    else {
+      if (s.error) line(s.error);
+      const sb = document.createElement('button'); sb.textContent = 'Set up the downloader (about 100 MB)'; box.appendChild(sb);
+      sb.onclick = async () => { sb.disabled = true; try { await api('/api/tools/setup', {}); } catch (e) { toast(e.message); } showTools(); };
+    }
+  }
   line('Saves new music to:'); line(t.library, 'path');
   if (t.updated) line('yt-dlp last updated ' + t.updated.slice(0, 10) + ' (it checks weekly).');
   const b = document.createElement('button'); b.textContent = 'Update yt-dlp now'; box.appendChild(b);
@@ -2514,7 +2556,7 @@ function setPrivate(on) {
 const LS = { t: null, file: '', label: '', listened: 0, last: 0, played: false, done: false, how: '', vol0: 0, louder: false };
 let seekFrom = null;
 function startListen(t, how = 'picked') {
-  Object.assign(LS, { t, file: t.file || sig?.file || '', label: labelOf(t), listened: 0, last: aud.currentTime || 0, played: false, done: false,
+  Object.assign(LS, { t, file: t.file || sig?.file || (t.album ? 'album:' + t.album : ''), label: labelOf(t), listened: 0, last: aud.currentTime || 0, played: false, done: false,
                       how, vol0: vol, louder: false });
 }
 function sendListen(event, extra) {
@@ -2791,10 +2833,18 @@ async function applySourceFeel(t, f) {
 }
 /* hearts and thumbs on any song, wherever it's shown, saved in the playlist it lives in */
 const fileOf = t => t.file || (sig && !sig.virtual ? sig.file : '');
+async function albumFeel(t, f) {
+  const v = t.feel === f ? '' : f;
+  [t, ...list.filter(x => x.id === t.id && x.album === t.album)].forEach(x => x.feel = v);
+  const a = myAlbums.find(x => x.key === t.album); const at = a && a.tracks.find(x => x.id === t.id); if (at) at.feel = v;
+  try { await api('/api/album-feel', { key: t.album, id: t.id, feel: v }); } catch (e) { toast('Not saved: ' + e.message); return; }
+  if (t === now) show(now);
+  toast(v ? (v === 'love' ? 'Loved ' : v === 'up' ? 'Liked ' : 'Noted: less like this — ') + t.title : 'Heart removed from ' + t.title, null, false, v === 'love' ? 'heart' : v === 'up' ? 'kiss' : v ? 'heartoff' : 'heartline');
+}
 async function applyFeel(t, f) {
   if (!t) return;
   if (t.isSource) return applySourceFeel(t, f);
-  if (t.album && !fileOf(t)) { toast('Hearts on album songs aren’t kept yet'); return; }
+  if (t.album && !fileOf(t)) return albumFeel(t, f);
   const v = t.feel === f ? '' : f, file = fileOf(t);
   const same = x => x && x.id === t.id && fileOf(x) === file;
   [t, ...list.filter(same), ...tracks.filter(same)].forEach(x => x.feel = v);
@@ -2827,6 +2877,7 @@ function songMenu(t) {
     { label: 'Open on YouTube', icon: '', act: () => window.open(ytLink(t), '_blank', 'noopener') },
     { label: 'Copy YouTube link', icon: '', act: () => copy(ytLink(t), 'YouTube link') },
     !t.isSource && !sig?.virtual && inList && { label: 'Remove from playlist', icon: '✕', act: () => removeTrack(t) },
+    t.id && !t.pending && signals.length && { label: 'Add to a playlist…', icon: '+', act: () => addToPlaylist(t) },
     t.artist && { label: `Never play ${t.artist}…`, icon: '⊘', act: () => blockArtist(t.artist) },
   ] };
 }
@@ -2839,6 +2890,7 @@ function playlistMenu(s) {
     '-',
     { label: 'Grow a new signal from its song', icon: '✦', act: () => grow({ id: s.sourceId, label: s.source, from: s.file }) },
     { label: 'Change cover…', icon: '▣', act: () => openCover(sourceTrack(s)) },
+    { label: 'Export as M3U', icon: '', act: () => exportM3u({ what: 'playlist', file: s.file }) },
     { label: s.private ? 'Let it shape my taste again' : 'Keep private (doesn’t shape my taste)', icon: '◌', on: !!s.private,
       act: async () => { try { await api('/api/private', { file: s.file, on: !s.private }); await refresh(sig?.file); toast(s.private ? s.title + ' shapes your taste again' : s.title + ' is private: playing it won’t change your taste', null, false, s.private ? 'discovery' : 'sleepy'); } catch (e) { toast(e.message); } } },
     s.playlistUrl && { label: 'Open as a YouTube playlist', icon: '', act: () => window.open(s.playlistUrl, '_blank', 'noopener') },
@@ -2858,6 +2910,9 @@ let homeView = 'signals';
 try { if (localStorage.getItem('curator-view') === 'liked') homeView = 'liked'; } catch {}
 function likedTracks() {
   const out = [], seen = new Set();
+  (() => { try { return myAlbums; } catch { return []; } })().forEach(a => albumTracks(a).forEach(t => {
+    if ((t.feel === 'love' || t.feel === 'up') && !seen.has(t.id)) { seen.add(t.id); out.push({ ...t, from: a.title }); }
+  }));
   [...signals].reverse().forEach(s => {          // newest playlists first
     if ((s.sourceFeel === 'love' || s.sourceFeel === 'up') && s.sourceId && !seen.has(s.sourceId)) {   // the song it grew from
       const [a, b] = s.source.split(' — '); seen.add(s.sourceId);
@@ -3095,13 +3150,13 @@ function sleepTick() {
   if (sleepEnd) {
     const left = (aud.duration || 0) - aud.currentTime;
     chip.textContent = '☾ end of song';
-    if (left < 1.2 && !aud.paused) { aud.pause(); setSleep(0); }
+    if (left < 1.2 && !aud.paused) { stopWhy = 'The sleep timer stopped it at the end of the song.'; aud.pause(); setSleep(0); }
     return;
   }
   const left = (sleepAt - Date.now()) / 1000;
   chip.textContent = '☾ ' + (left > 60 ? Math.ceil(left / 60) + ' min' : Math.max(0, Math.ceil(left)) + ' s');
   if (left <= 30 && left > 0) { sleepMul = Math.max(0, left / 30); applyGain(.5); }
-  if (left <= 0) { aud.pause(); clearInterval(sleepTimer); sleepAt = 0; chip.hidden = true; sleepMul = 1; applyGain(.1); toast('Sleep timer: paused', null, false, 'sleepy'); }
+  if (left <= 0) { stopWhy = 'The sleep timer ran out.'; aud.pause(); clearInterval(sleepTimer); sleepAt = 0; chip.hidden = true; sleepMul = 1; applyGain(.1); toast('Sleep timer: paused', null, false, 'sleepy'); }
 }
 $('sleepChip').onclick = () => setSleep(0);
 $('privChip').onclick = () => setPrivate(false); $('privChip').hidden = !privateOn;
@@ -3277,6 +3332,7 @@ async function renderRecent() {
     const b = document.createElement('button'); b.textContent = l; b.classList.toggle('on', k === sumPeriod);
     b.onclick = () => { sumPeriod = k; renderRecent(); }; per.appendChild(b);
   });
+  const yr = el('button', null, 'Your year, honestly'); yr.onclick = () => openReview(); per.appendChild(yr);
   box.appendChild(per);
   let sm, rc;
   try { [sm, rc] = await Promise.all([api('/api/summary?period=' + sumPeriod), api('/api/recent')]); } catch { return; }
@@ -3409,7 +3465,11 @@ function renderMine() {
     if (a.have < n) { const bar = document.createElement('span'); bar.className = 'bar'; const b = document.createElement('b'); b.style.width = Math.round(a.have / n * 100) + '%'; bar.appendChild(b); cv.appendChild(bar); if (a.busy) leoInto(cv, 'dlstack'); }
     onMenu(cv, () => ({ head: a.title, items: [a.have && { label: 'Play album', icon: '▶', act: () => openAlbum(a) },
       a.have && { label: 'Shuffle album', icon: '⤮', act: () => openAlbum(a, null, false, true) },
-      { label: 'More by ' + a.artist, icon: '↗', act: () => findArtist(a.artist) }] }));
+      { label: 'More by ' + a.artist, icon: '↗', act: () => findArtist(a.artist) },
+      '-', { label: 'Export as M3U', icon: '', act: () => exportM3u({ what: 'album', key: a.key }) },
+      { label: 'Delete album…', icon: '✕', act: () => ask(`Delete “${a.title}” and its songs from your library? Songs that are also in a playlist are kept.`, null, 'Delete', async () => {
+          if (sig?.album === a.key) { aud.pause(); aud.removeAttribute('src'); delete aud.dataset.id; }
+          await api('/api/album-delete', { key: a.key }); toast('Deleted ' + a.title); loadAlbums(); }) }] }));
     box.appendChild(c);
   });
 }
@@ -3547,7 +3607,7 @@ const esc = x => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 function albumTracks(a) {
   return a.tracks.map(t => {
     const tr = { id: t.id || `album-${a.deezer}-${t.n}`, artist: t.artist, title: t.title, label: `${t.artist} — ${t.title}`,
-      local: t.local || '', feel: '', you: null, removed: false, pending: !t.id, stats: {}, album: a.key, state: t.state };
+      local: t.local || '', feel: t.feel || '', you: null, removed: false, pending: !t.id, stats: {}, album: a.key, state: t.state };
     artCache[name(tr)] = Promise.resolve(a.cover || '');
     return tr;
   });
@@ -3703,9 +3763,11 @@ function tickNative() {
 }
 ['play', 'pause'].forEach(ev => aud.addEventListener(ev, () => { nativeLast = 0; tickNative(); }));
 /* the app calls this when you press a button on the lock screen, the notification or your headphones */
+aud.addEventListener('play', () => { stopWhy = ''; });
 window.mediaAction = (a, ms) => {
   if (a === 'play') { if (aud.paused) toggle(); }
-  else if (a === 'pause') aud.pause();
+  else if (a === 'pause') { stopWhy = 'You paused it from the lock screen, the notification or your headphones.'; aud.pause(); }
+  else if (a === 'unplugged') { stopWhy = 'Your headphones were unplugged or disconnected, so the music paused rather than play out loud.'; aud.pause(); }
   else if (a === 'toggle') toggle();
   else if (a === 'next') step(1);
   else if (a === 'prev') step(-1);
@@ -3962,6 +4024,7 @@ function renderSync() {
 let lyfFor = null, lyfIdx = -2, lyfTouched = 0;
 function openLyricsFull() { closeMenus(); $('lyf').hidden = false; lyfFor = null; tickLyricsFull(); }
 $('mLyrics').onclick = openLyricsFull;
+$('mWhy').onclick = whyStopped;
 $('lyfX').onclick = () => { $('lyf').hidden = true; };
 $('lyfBody').addEventListener('scroll', () => { lyfTouched = Date.now(); }, { passive: true });
 function tickLyricsFull() {
@@ -4005,6 +4068,96 @@ setInterval(tickLyricsFull, 200);
   $('mini').addEventListener('touchstart', e => { mx = e.touches[0].clientX; }, { passive: true });
   $('mini').addEventListener('touchend', e => { const dx = e.changedTouches[0].clientX - mx; if (Math.abs(dx) > 60) { step(dx < 0 ? 1 : -1); setTimeout(syncMini, 300); } }, { passive: true });
 })();
+
+/* ================= add a song to a playlist, M3U export ================= */
+function addToPlaylist(t) {
+  const r = (ctxEl && ctxEl.getBoundingClientRect()) || { left: innerWidth / 2 - 120, top: 120 };
+  closeMenus();
+  ctxMenu(r.left, r.top, signals.filter(s => !s.tracks.some(x => x.id === t.id)).slice(-24).reverse().map(s => ({ label: s.title, icon: '', act: async () => {
+    try { const res = await api('/api/add', { file: s.file, query: 'https://www.youtube.com/watch?v=' + t.id }); await refresh(sig?.file);
+      toast(`Added ${t.title} to ${s.title}`, null, false, 'kiss'); handleDl(res); } catch (e) { toast(e.message); } } })));
+}
+async function exportM3u(what) {
+  closeMenus(); $('profMenu').classList.remove('on');
+  try { const r = await api('/api/export-m3u', what);
+    toast(r.count === 1 ? `Saved ${r.files[0].split(/[\\/]/).pop()} in ${r.folder}` : `Saved ${r.count} playlists in ${r.folder}`, null, false, 'kiss');
+    if (window.CuratorNative && CuratorNative.shareFile && r.count === 1) { try { CuratorNative.shareFile(r.files[0]); } catch {} } }
+  catch (e) { toast(e.message); }
+}
+$('profExport').onclick = () => exportM3u({ what: 'all' });
+setTimeout(() => { try { loadAlbums(); } catch {} }, 1500);       // album hearts belong in Liked from the start
+
+/* ================= library health: what's broken, why, and Fix all ================= */
+let HEALTH = null;
+async function loadHealth() {
+  try { HEALTH = await api('/api/health'); } catch { return; }
+  let a = $('healthLink');
+  if (!a) { a = el('button', 'healthLink'); a.id = 'healthLink'; a.onclick = openHealth; $('hsum').after(a); }
+  const bad = HEALTH.total - (HEALTH.counts.waiting || 0);
+  a.hidden = !bad && !HEALTH.job.running;
+  a.textContent = HEALTH.job.running ? 'Fixing your library…' : `⚠ ${bad} ${bad === 1 ? 'song needs' : 'songs need'} attention`;
+  if (HEALTH.job.autofixed && !sessionStorage.getItem('autofixTold')) {
+    sessionStorage.setItem('autofixTold', '1');
+    toast(`${HEALTH.job.autofixed} ${HEALTH.job.autofixed === 1 ? 'song was' : 'songs were'} missing or cut short, and ${HEALTH.job.autofixed === 1 ? 'is' : 'are'} downloading again`, null, false, 'dlstack');
+  }
+  if (!$('apv').classList.contains('on') || !$('apvBody').querySelector('.hgroup')) return;
+  renderHealth();
+}
+const HKINDS = [['gone', 'Removed from YouTube', 'Fix all finds another upload of the same song.'],
+  ['failed', 'Downloads that failed', 'Fix all tries them again.'],
+  ['missing', 'Files that went missing', 'Fix all downloads them again.'],
+  ['damaged', 'Damaged or cut-short files', 'Fix all replaces them.'],
+  ['unfound', 'Not found on YouTube yet', 'Fix all searches again.'],
+  ['album', 'Albums with gaps', 'Fix all retries their missing songs.'],
+  ['waiting', 'Not downloaded yet', 'They download as you open their playlists; Fix all fetches them now.']];
+function openHealth() { const box = $('apvBody'); box.innerHTML = ''; $('apv').classList.add('on'); renderHealth(); }
+function renderHealth() {
+  const box = $('apvBody'); box.innerHTML = '';
+  const top = el('div', 'apvTop'); const t = el('div');
+  t.append(el('b', null, 'Library health'), el('small', null, HEALTH.total ? `${HEALTH.total} songs to look at` : 'Everything is in order'));
+  top.appendChild(t); box.appendChild(top);
+  if (HEALTH.job.running || HEALTH.job.message) box.appendChild(el('p', 'shnote', HEALTH.job.running ? `Fixing… ${HEALTH.job.done} of ${HEALTH.job.total}` : HEALTH.job.message));
+  const go = el('button', 'apvGo', HEALTH.job.running ? 'Fixing…' : 'Fix all'); go.disabled = HEALTH.job.running || !HEALTH.total; go.style.margin = '0 0 10px';
+  go.onclick = async () => { go.disabled = true; go.textContent = 'Fixing…'; try { HEALTH = await api('/api/health-fix', {}); renderHealth(); } catch (e) { toast(e.message); }
+    const tick = setInterval(async () => { await loadHealth(); if (!HEALTH.job.running) { clearInterval(tick); refresh(sig?.file).catch(() => {}); } }, 3000); };
+  box.appendChild(go);
+  HKINDS.forEach(([k, title, fix]) => {
+    const items = HEALTH.items.filter(i => i.kind === k); if (!items.length) return;
+    const g = el('div', 'hgroup'); g.append(el('p', 'shsub', `${title} · ${items.length}`), el('p', 'shnote', fix));
+    const ol = el('div', 'apvList');
+    items.slice(0, 40).forEach(i => { const r = el('button'); r.append(el('i', null, '·'), el('span', null, i.label), el('small', null, i.playlist || ''));
+      r.title = i.why; r.onclick = () => { const s = signals.find(x => x.file === i.file); if (s) { closeAlbumPreview(); openPlaylist(s); } }; ol.appendChild(r); });
+    if (items.length > 40) ol.appendChild(el('p', 'shnote', `and ${items.length - 40} more`));
+    g.appendChild(ol); box.appendChild(g);
+  });
+}
+setTimeout(loadHealth, 2500); setTimeout(loadHealth, 32000); setInterval(loadHealth, 120000);
+
+/* ================= the year in review: honest numbers from your own listening log ================= */
+async function openReview(year = new Date().getFullYear()) {
+  const box = $('apvBody'); box.innerHTML = '<p class="aempty">Counting…</p>'; $('apv').classList.add('on');
+  let r; try { r = await api('/api/review?year=' + year); } catch (e) { closeAlbumPreview(); toast(e.message); return; }
+  box.innerHTML = '';
+  const top = el('div', 'apvTop'); const t = el('div'); t.append(el('b', null, `Your ${r.year}, honestly`), el('small', null, r.first ? `From your first play on ${r.first}` : 'Nothing played this year yet'));
+  top.appendChild(t); box.appendChild(top);
+  const nums = el('div', 'revnums');
+  [[r.plays, 'plays'], [r.finished, 'played to the end'], [r.skips, 'skips'], [r.hours, 'hours heard'], [r.days, 'days with music'], [r.streak, 'days in a row, at best'],
+   [r.songs, 'different songs'], [r.artists, 'artists'], [r.newArtists, 'new to you this year'], [r.signalsMade, 'signals made']]
+    .forEach(([n, l]) => { const d = el('div'); d.append(el('b', null, String(n)), el('span', null, l)); nums.appendChild(d); });
+  box.appendChild(nums);
+  const most = Math.max(1, ...r.months.map(m => m.plays));
+  const bars = el('div', 'revbars');
+  r.months.forEach(m => { const c = el('div'); const b = el('i'); b.style.height = Math.round(m.plays / most * 100) + '%'; b.title = `${m.plays} plays, ${m.minutes} minutes`;
+    c.append(b, el('span', null, 'JFMAMJJASOND'[m.m - 1])); bars.appendChild(c); });
+  box.append(el('p', 'shsub', 'Plays each month'), bars);
+  const listOf = (title, rows) => { if (!rows.length) return; box.appendChild(el('p', 'shsub', title)); const ol = el('ol', 'revlist'); rows.forEach(x => ol.appendChild(el('li', null, x))); box.appendChild(ol); };
+  listOf('Most played songs', r.topSongs.map(s => `${s.label} · ${s.plays}`));
+  listOf('Artists, by time heard', r.topArtists.map(a => `${a.name} · ${a.minutes} min`));
+  listOf('Skipped most', r.mostSkipped.map(s => `${s.label} · ${s.skips} skips, ${s.plays} plays`));
+  if (r.newArtistNames.length) listOf('New to you', [r.newArtistNames.join(', ')]);
+  if (r.weekday) box.appendChild(el('p', 'shnote', `You listened most on ${r.weekday}s${r.hour != null ? `, around ${r.hour}:00` : ''}.`));
+  box.appendChild(el('p', 'shnote', r.counting));
+}
 
 </script>
 </body>

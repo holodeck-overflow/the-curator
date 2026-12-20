@@ -62,7 +62,7 @@ object Media {
         }, main)
         // unplugged or disconnected: pause rather than play out of the speaker
         ctx.registerReceiver(object : android.content.BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) { if (playing) send?.invoke("pause", null) }
+            override fun onReceive(c: Context, i: Intent) { if (playing) send?.invoke("unplugged", null) }
         }, android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY))
     }
 
