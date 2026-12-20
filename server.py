@@ -57,7 +57,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.20.15"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.20.16"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -1799,6 +1799,8 @@ LASTFM = curator_extras.LastFM(settings, save_settings, DATA / "scrobble-queue.j
 def import_shared(data):
     """A playlist a friend shared as a code: saved as your next numbered playlist, its songs then download."""
     sh = curator_extras.read_code(data.get("code"))
+    if sh.get("needs_labels"):
+        curator_extras.fill_labels(sh["tracks"])
     n = next_number()
     name = numbered(curator_engine.tidy(sh["title"]) or "Shared", n)
     urls = {f"{t['artist']} — {t['title']}" if t["artist"] else t["title"]: f"https://www.youtube.com/watch?v={t['id']}"

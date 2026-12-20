@@ -1813,7 +1813,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-20.15';
+const PAGE_VERSION = '2026-12-20.16';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -3347,7 +3347,7 @@ async function shareList(s) {
   } catch (e) { toast(e.message); }
 }
 function importShared() {
-  ask('Paste the share code a friend sent you (it starts with curator1:)', '', 'Import', async v => {
+  ask('Paste the share code a friend sent you (it starts with curator2:)', '', 'Import', async v => {
     const r = await api('/api/import', { code: v });
     await refresh(r.file); openPlaylist(signals.find(x => x.file === r.file)); toast('Added ' + r.title + '. Its songs are downloading.');
   });

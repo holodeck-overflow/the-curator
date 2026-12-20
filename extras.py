@@ -86,21 +86,49 @@ class Gains:
 
 
 # ---------------- share codes: a playlist as a piece of text a friend can paste in
-PREFIX = "curator1:"
+PREFIX = "curator1:"      # the older, longer codes (still readable)
+PREFIX2 = "curator2:"     # name + the songs' video ids packed as bytes; titles are looked up when it's imported
+
+
+def _pack_id(vid):
+    raw = base64.urlsafe_b64decode(vid + "=")
+    if len(raw) != 8 or base64.urlsafe_b64encode(raw).decode("ascii")[:11] != vid:
+        raise ValueError(vid)
+    return raw
 
 
 def share_code(sig):
-    """Just the name and the songs (video id + title): short enough to paste in a message."""
-    data = {"t": sig["title"], "r": [[t["id"], t["label"]] for t in sig["tracks"]
-                                      if not t.get("removed") and not t.get("pending")]}
-    raw = zlib.compress(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), 9)
-    return PREFIX + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    """The name and the songs' video ids, nothing else (8 bytes a song): short enough to paste in a message."""
+    ids = [t["id"] for t in sig["tracks"] if not t.get("removed") and not t.get("pending")]
+    title = str(sig["title"] or "")[:40].encode("utf-8")[:60]
+    try:
+        raw = bytes([len(title)]) + title + b"".join(_pack_id(i) for i in ids)
+        return PREFIX2 + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    except Exception:
+        data = {"t": sig["title"], "r": [[t["id"], t["label"]] for t in sig["tracks"]
+                                          if not t.get("removed") and not t.get("pending")]}
+        raw = zlib.compress(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), 9)
+        return PREFIX + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
 def read_code(code):
     code = re.sub(r"\s+", "", str(code or ""))
+    if code.startswith(PREFIX2):
+        body = code[len(PREFIX2):]
+        try:
+            raw = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
+            n = raw[0]
+            title = raw[1:1 + n].decode("utf-8")
+            rest = raw[1 + n:]
+            ids = [base64.urlsafe_b64encode(rest[i:i + 8]).decode("ascii")[:11] for i in range(0, len(rest) - 7, 8)]
+        except Exception:
+            raise ValueError("That share code is incomplete. Ask for it again, and copy all of it.")
+        if not ids:
+            raise ValueError("There are no songs in that share code.")
+        return {"title": title or "Shared playlist", "source": "", "sourceId": "", "carrier": "", "needs_labels": True,
+                "tracks": [{"id": i, "artist": "", "title": "", "score": 0.0, "why": ""} for i in ids]}
     if not code.startswith(PREFIX):
-        raise ValueError("That isn't a Curator share code (it starts with curator1:).")
+        raise ValueError("That isn't a Curator share code (it starts with curator2:).")
     body = code[len(PREFIX):]
     try:
         data = json.loads(zlib.decompress(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))).decode("utf-8"))
@@ -118,6 +146,34 @@ def read_code(code):
         raise ValueError("There are no songs in that share code.")
     return {"title": str(data.get("t") or "Shared playlist")[:80], "source": str(data.get("s") or "")[:200],
             "sourceId": str(data.get("i") or ""), "carrier": str(data.get("c") or "")[:200], "tracks": tracks}
+
+
+def fill_labels(tracks, lookup=None):
+    """Titles for songs that came as bare video ids: YouTube's own title lookup, a few at a time."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(t):
+        try:
+            if lookup:
+                return lookup(t["id"])
+            url = "https://www.youtube.com/oembed?format=json&url=" + urllib.parse.quote(
+                "https://www.youtube.com/watch?v=" + t["id"], safe="")
+            with urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=8) as r:
+                d = json.loads(r.read().decode("utf-8"))
+            return d.get("author_name", ""), d.get("title", "")
+        except Exception:
+            return "", ""
+
+    with ThreadPoolExecutor(6) as ex:
+        found = list(ex.map(one, tracks))
+    for i, (t, (artist, title)) in enumerate(zip(tracks, found), 1):
+        artist = re.sub(r"\s*-\s*Topic$", "", artist or "")
+        if title and artist and artist.lower() not in title.lower():
+            t["artist"], t["title"] = artist, title
+        else:
+            a, _, ti = (title or "").partition(" - ")
+            t["artist"], t["title"] = (a, ti) if ti else ("", title or f"Shared song {i}")
+    return tracks
 
 
 # ---------------- Last.fm: now playing, and scrobbles of songs you listened to
