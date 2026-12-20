@@ -224,6 +224,7 @@ class Sync:
         self.server = self.sock = self.mlock = None
         self.running = False
         self.progress = {}
+        self.stage = None                            # what a sync is doing right now, for the page
         if self.cfg.get("enabled"):
             threading.Thread(target=self.start, daemon=True).start()
 
@@ -247,6 +248,10 @@ class Sync:
             tmp.write_text(json.dumps(self.cfg, indent=1), encoding="utf-8")
             os.replace(tmp, self.path)
 
+    def step(self, peer_name, text, done=None, total=None, by="here"):
+        self.stage = {"peer": peer_name, "text": text, "done": done, "total": total, "by": by,
+                      "since": (self.stage or {}).get("since") or _now()}
+
     def note(self, msg):
         self.log = (self.log + [datetime.now().strftime("%H:%M ") + msg])[-30:]
 
@@ -258,7 +263,8 @@ class Sync:
             peers = []
             for k, p in self.cfg["peers"].items():
                 peers.append({"id": k, "name": p["name"], "here": any(n["id"] == k for n in near),
-                              "last": p.get("last", ""), "result": p.get("result", ""),
+                              "last": p.get("last", ""), "result": p.get("result", ""), "ok": p.get("ok", True),
+                              "addr": p.get("addr", ""),
                               "profile": self.h["profile_name"](p.get("profile")), "theirs": p.get("their_profile", "")})
             return {"enabled": self.cfg["enabled"], "running": self.running, "id": self.cfg["id"], "name": self.cfg["name"],
                     "ip": my_ip() if self.running else "", "songs": self.cfg["songs"], "nearby": near, "peers": peers,
@@ -267,6 +273,8 @@ class Sync:
                     "offers": [{k: o[k] for k in ("id", "from", "kind", "title", "size")} for o in self.offers],
                     "handoff": {k: v for k, v in self.handoff.items() if k != "got"} if self.handoff and now - self.handoff["got"] < 180 else None,
                     "busy": self.busy.locked(), "progress": dict(self.progress), "version": self.version,
+                    "stage": dict(self.stage, secs=int(now - self.stage["since"])) if self.stage and self.busy.locked() else None,
+                    "auto": AUTO_EVERY,
                     "prefs": self.cfg["prefs"], "log": self.log[-8:]}
 
     # ----- on and off
@@ -661,6 +669,8 @@ class Sync:
             return {"busy": True}
         self.busy_since = _now()
         peer = self.cfg["peers"][pid]
+        self.stage = None
+        self.step(peer["name"], "Reaching " + peer["name"])
         try:
             try:
                 self._call(pid, "/sync/begin", {}, timeout=6)
@@ -675,19 +685,22 @@ class Sync:
                     self._call(pid, "/sync/end", {}, timeout=6)
                 except Exception:
                     pass
+            self.step(peer["name"], "Numbering the playlists")
             self._settle()
             peer["last"] = datetime.now().isoformat(timespec="seconds")
-            peer["result"] = result
+            peer["result"], peer["ok"] = result, True
             self._save()
             self.note(f"Synced with {peer['name']}: {result}")
             return {"ok": True, "result": result}
         except Exception as e:
-            peer["result"] = f"Couldn't sync: {e}"
+            peer["result"], peer["ok"] = f"Couldn't sync: {e}", False
+            peer["tried"] = datetime.now().isoformat(timespec="seconds")
             self._save()
             self.note(f"Couldn't sync with {peer['name']}: {e}")
             return {"error": str(e)}
         finally:
             self.progress = {}
+            self.stage = None
             self.busy.release()
 
     def _settle(self):
@@ -704,12 +717,17 @@ class Sync:
     def _sync_body(self, pid):
         folder, listens = self._folder(pid)
         started = datetime.now()
+        name = self.cfg["peers"][pid]["name"]
+        self.step(name, "Comparing playlists")
         mine, base = self.manifest(folder), self._base_manifest(pid)
         theirs = self._call(pid, "/sync/manifest" + ("?songs=1" if self.cfg["songs"] else ""), timeout=60)
         files, their_prefs, their_songs_on = theirs["files"], theirs.get("prefs") or {}, theirs.get("songs")
         got = sent = merged = gone = 0
-        for rel in sorted(set(mine) | set(files) | set(base)):
+        todo = sorted(set(mine) | set(files) | set(base))
+        for k_, rel in enumerate(todo):
             b, m, t = base.get(rel), mine.get(rel), files.get(rel)
+            if m != t:
+                self.step(name, "Playlists: " + rel[:-3].split("/")[-1], k_ + 1, len(todo))
             path = self._safe(folder, rel)
             if m == t:
                 if m is None:
@@ -765,6 +783,7 @@ class Sync:
         # listening: everything since a day before the last sync, both ways (repeats are recognised)
         since = (datetime.fromisoformat(self.cfg["peers"][pid]["cursor"]) - timedelta(days=1)).isoformat(timespec="seconds") \
             if self.cfg["peers"][pid].get("cursor") else ""
+        self.step(name, "Listening history")
         rows_in = self._call(pid, "/sync/listens?" + urllib.parse.urlencode({"since": since}), timeout=60)["rows"]
         added = self._merge_rows(listens, rows_in, folder)
         self._call(pid, "/sync/listens", {"rows": self._rows_since(listens, since)}, timeout=60)
@@ -777,6 +796,7 @@ class Sync:
         # what each device has listened to (tempo, key, sound): the phone can't listen, so the PC's measures go across
         ears = self.h.get("sound")
         if ears and theirs.get("sound_ids") is not None:
+            self.step(name, "What the songs sound like")
             mine_s, theirs_s = set(ears.ids()), set(theirs["sound_ids"])
             want = list(theirs_s - mine_s)[:3000]
             if want:
@@ -802,6 +822,7 @@ class Sync:
         total = len(todo_in) + len(todo_out)
         for i, vid in enumerate(todo_in):
             self.progress = {"what": "songs", "done": i, "total": total}
+            self.step(self.cfg["peers"][pid]["name"], "Copying songs", i + 1, total)
             rel = theirs[vid]["rel"]
             dest = (lib / rel).resolve()
             if lib.resolve() not in dest.parents:
@@ -816,6 +837,7 @@ class Sync:
                 tmp.unlink(missing_ok=True)
         for j, vid in enumerate(todo_out):
             self.progress = {"what": "songs", "done": len(todo_in) + j, "total": total}
+            self.step(self.cfg["peers"][pid]["name"], "Copying songs", len(todo_in) + j + 1, total)
             p = lib.resolve() / mine[vid]["rel"]
             try:
                 self._call(pid, "/sync/song-in?" + urllib.parse.urlencode({"id": vid, "rel": mine[vid]["rel"]}),
@@ -961,9 +983,15 @@ class Sync:
                         if not svc.busy.acquire(blocking=False):
                             return self._send({"error": "busy"}, 409)
                         svc.busy_since = _now()
+                        svc.stage = None
+                        svc.step(svc.cfg["peers"][pid]["name"], svc.cfg["peers"][pid]["name"] + " is syncing with this device", by="them")
                         return self._send({"ok": True})
                     if u.path == "/sync/end":
                         svc._settle()
+                        svc.cfg["peers"][pid].update(last=datetime.now().isoformat(timespec="seconds"), ok=True,
+                                                     result="up to date (they started the sync)")
+                        svc._save()
+                        svc.stage = None
                         try:
                             svc.busy.release()
                         except RuntimeError:
