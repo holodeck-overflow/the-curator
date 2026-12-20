@@ -59,6 +59,24 @@ object Media {
             main.post { refresh(ctx) }
         }
 
+        /** A profile file the curator saved, handed to the phone's share sheet (Messages, Drive, Nearby Share…). */
+        @JavascriptInterface
+        fun shareFile(path: String) {
+            main.post {
+                try {
+                    val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", java.io.File(path))
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "application/octet-stream"
+                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    ctx.startActivity(android.content.Intent.createChooser(send, "Share the profile")
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                } catch (_: Exception) {
+                }
+            }
+        }
+
         @JavascriptInterface
         fun position(isPlaying: Boolean, posMs: Long, durMs: Long) {
             val changed = isPlaying != playing

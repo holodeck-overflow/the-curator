@@ -34,6 +34,19 @@ once to allow installs from your browser). The app checks for new releases and o
 The Android app is built by GitHub from this repository (`android/` and the shared code at the top level),
 so the desktop and the phone always run the same curator.
 
+## Sharing and Wi-Fi sync
+
+- **Share a playlist:** a short code (`curator2:…`, about 11 characters a song) or a QR code to scan. Your
+  friend pastes it into *Import a shared playlist*.
+- **Share a profile:** *Profile → Share this profile* saves one compressed `.curator` file with the playlists,
+  hearts and (if you tick it) listening history. It opens as a new profile with *Import a profile file*.
+- **Wi-Fi sync, no account:** turn on *Settings → Wi-Fi sync* on your PC and phone, tap *Pair a device* on
+  one and type its 6-digit code on the other. While both are on the same Wi-Fi, playlists, hearts, listening
+  and player settings stay the same on both; songs can copy too. Nothing listens on the network while it is
+  off. It uses ports 8779 (TCP) and 8780 (UDP); Windows asks once to allow them.
+- **Send to a nearby device:** any Curator on the same Wi-Fi with sync on can be sent a playlist or a profile;
+  it is only added if they accept.
+
 ## Updates
 
 The Curator checks this repository for new releases. **Settings → Update** puts the new code in place; your

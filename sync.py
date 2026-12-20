@@ -1,0 +1,1017 @@
+"""Nearby devices and Wi-Fi sync: your PC and phone keep the same playlists, hearts and listening, with no account.
+
+How it works, in short:
+- Off until you turn it on. Then the curator listens on the local network (port 8779) for other Curators, and
+  says hello on port 8780 (a broadcast) so they can find it. The player page itself stays on this device only.
+- Pairing, once: one device shows a 6-digit code, you type it on the other. The code never crosses the network;
+  both sides prove they know it, and the pair then shares a secret that signs every request between them.
+- Syncing: each paired device links one profile on each side. Playlists are notes, merged song by song against
+  the version both last agreed on, so a heart on the phone and a new song on the PC both survive. Listening
+  logs are combined. A few player settings follow whichever device changed them last. Songs can copy too.
+- Sending: any nearby Curator can be offered a playlist or a whole profile; the other side has to accept it.
+- Profile files: a whole profile packed into one compressed .curator file, for sending any other way.
+
+Kept apart from server.py so it stays readable; server.py wires it in with a few hooks (see Sync.__init__).
+"""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import threading
+import time
+import urllib.parse
+import urllib.request
+import zlib
+from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+SYNC_PORT = int(os.environ.get("CURATOR_SYNC_PORT") or 8779)
+FIND_PORT = 8780
+HELLO = "curator-sync-1"
+PIN_LIFE = 180                       # a pairing code works for three minutes
+SKEW = 300                           # signed requests older than five minutes are refused
+AUTO_EVERY = 300                     # paired devices in sight sync every five minutes, and on changes
+SKIP_NOTES = {"Taste model (learned).md"}   # each device learns its own taste
+PREF_KEYS = ["curator-fx", "curator-leo", "curator-xfade", "curator-wander", "curator-even", "curator-endless",
+             "curator-shuffle", "curator-repeat", "curator-grow-small"]
+BUNDLE = b"CURATORP1\n"              # profile files start with this
+ROW_LINK = re.compile(r"^\|[^|]*\|\s*\[([^\]]+)\]\((https?://[^)]+)\)")
+VID = re.compile(r"(?:v=|youtu\.be/)([\w-]{11})")
+QUERY = re.compile(r"search_query=([^&)]+)")
+_direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # the local network never goes via a proxy
+
+
+def _now():
+    return time.time()
+
+
+def _sha(b):
+    return hashlib.sha1(b if isinstance(b, bytes) else b.encode("utf-8")).hexdigest()
+
+
+def my_ip():
+    """This device's address on the local network (no packet is sent to find it)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+def default_name(android):
+    if android:
+        try:
+            from java import jclass
+            b = jclass("android.os.Build")
+            return f"{b.MANUFACTURER.capitalize()} {b.MODEL}".strip()[:40] or "Phone"
+        except Exception:
+            return "Phone"
+    return (socket.gethostname() or "PC")[:40]
+
+
+def _multicast_lock(android):
+    """Android drops broadcasts to apps unless they hold the Wi-Fi multicast lock."""
+    if not android:
+        return None
+    try:
+        from java import jclass
+        ctx = jclass("com.chaquo.python.Python").getPlatform().getApplication()
+        lock = ctx.getSystemService("wifi").createMulticastLock("curator-sync")
+        lock.setReferenceCounted(False)
+        lock.acquire()
+        return lock
+    except Exception:
+        return None
+
+
+# ---------------- merging two versions of a playlist note, song by song
+def _row_key(line):
+    m = ROW_LINK.match(line)
+    if not m:
+        return None
+    v = VID.search(m.group(2))
+    if v:
+        return v.group(1)
+    q = QUERY.search(m.group(2))
+    return "q:" + urllib.parse.unquote_plus(q.group(1)).lower() if q else "l:" + m.group(1).lower()
+
+
+def _split(text):
+    lines = (text or "").split("\n")
+    rows = {}
+    for ln in lines:
+        k = _row_key(ln)
+        if k and k not in rows:
+            rows[k] = ln
+    rest = [ln for ln in lines if not _row_key(ln)]
+    return lines, rows, rest
+
+
+def merge_note(base, mine, theirs, prefer_mine=True):
+    """Three-way merge: each song row comes from whichever side changed it since the last agreed version;
+    the rest of the note likewise, and the newer side wins where both changed the same thing."""
+    _, b_rows, b_rest = _split(base)
+    m_lines, m_rows, m_rest = _split(mine)
+    t_lines, t_rows, t_rest = _split(theirs)
+    if m_rest == b_rest:
+        frame, frame_rows = t_lines, t_rows
+    elif t_rest == b_rest or prefer_mine:
+        frame, frame_rows = m_lines, m_rows
+    else:
+        frame, frame_rows = t_lines, t_rows
+    merged = {}
+    for k in set(b_rows) | set(m_rows) | set(t_rows):
+        b, m, t = b_rows.get(k), m_rows.get(k), t_rows.get(k)
+        if m == t:
+            v = m
+        elif m == b:
+            v = t
+        elif t == b:
+            v = m
+        else:                                       # both changed it: keep whichever exists, else the preferred
+            v = (m if prefer_mine else t) if (m and t) else (m or t)
+        if v:
+            merged[k] = v
+    out, last_row, used = [], -1, set()
+    for ln in frame:
+        k = _row_key(ln)
+        if k:
+            if k in merged and k not in used:
+                out.append(merged[k])
+                used.add(k)
+                last_row = len(out) - 1
+            continue
+        out.append(ln)
+    extra = [merged[k] for k in (list(m_rows) + list(t_rows)) if k in merged and k not in used and not used.add(k)]
+    if extra:
+        at = last_row + 1 if last_row >= 0 else len(out)
+        out[at:at] = extra
+    return "\n".join(out)
+
+
+# ---------------- profile files
+def pack_profile(name, folder, listens_path, with_history):
+    notes = {}
+    folder = Path(folder)
+    if folder.is_dir():
+        for p in sorted(folder.rglob("*.md")):
+            rel = p.relative_to(folder).as_posix()
+            if p.name in SKIP_NOTES or rel.split("/")[0] == "Deleted":
+                continue
+            try:
+                notes[rel] = p.read_text(encoding="utf-8")
+            except OSError:
+                pass
+    rows = []
+    if with_history:
+        try:
+            rows = [json.loads(l) for l in open(listens_path, encoding="utf-8") if l.strip().startswith("{")]
+        except (OSError, ValueError):
+            rows = []
+    data = {"name": name, "made": datetime.now().isoformat(timespec="seconds"), "notes": notes, "listens": rows}
+    return BUNDLE + zlib.compress(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), 9)
+
+
+def unpack_profile(raw):
+    if not raw.startswith(BUNDLE):
+        raise ValueError("That isn't a Curator profile file.")
+    try:
+        data = json.loads(zlib.decompressobj().decompress(raw[len(BUNDLE):], 300_000_000).decode("utf-8"))
+    except Exception:
+        raise ValueError("That profile file is damaged or incomplete.")
+    notes = {}
+    for rel, text in (data.get("notes") or {}).items():
+        rel = str(rel).replace("\\", "/")
+        parts = rel.split("/")
+        if not rel.endswith(".md") or any(p in ("", ".", "..") for p in parts) or ":" in rel:
+            continue
+        notes[rel] = str(text)
+    if not notes:
+        raise ValueError("There are no playlists in that profile file.")
+    rows = [r for r in data.get("listens") or [] if isinstance(r, dict)]
+    return {"name": str(data.get("name") or "Shared profile")[:40], "notes": notes, "listens": rows}
+
+
+# ---------------- the sync service
+class Sync:
+    def __init__(self, data_dir, android, hooks, port=None):
+        """hooks: profile_paths(pid) -> (folder, listens) or None; active() -> pid; profile_name(pid);
+        listen_lock; local_files() -> {id: path}; library() -> Path; import_code(code) -> dict;
+        import_profile(bundle_bytes) -> dict; changed() called after notes on this device change."""
+        self.dir = Path(data_dir) / "sync"
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.android, self.h, self.port = android, hooks, port or SYNC_PORT
+        self.path = self.dir / "sync.json"
+        self.lock = threading.RLock()
+        self.busy = threading.Lock()                 # one sync at a time, from either side
+        self.busy_since = 0.0
+        self.cfg = self._load()
+        self.nearby = {}                             # id -> {name, addr, seen, paired}
+        self.pin = None                              # {code, nonce, until, tries, profile}
+        self.offers = []                             # waiting for this device's yes
+        self.log = []
+        self.version = 0                             # goes up when synced notes change here
+        self.server = self.sock = self.mlock = None
+        self.running = False
+        self.progress = {}
+        if self.cfg.get("enabled"):
+            threading.Thread(target=self.start, daemon=True).start()
+
+    # ----- settings, kept in sync/sync.json (with the pair secrets; nothing here leaves the device)
+    def _load(self):
+        try:
+            c = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            c = {}
+        c.setdefault("id", secrets.token_hex(8))
+        c.setdefault("name", default_name(self.android))
+        c.setdefault("enabled", False)
+        c.setdefault("songs", False)
+        c.setdefault("peers", {})
+        c.setdefault("prefs", {"ts": 0, "data": {}})
+        return c
+
+    def _save(self):
+        with self.lock:
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.cfg, indent=1), encoding="utf-8")
+            os.replace(tmp, self.path)
+
+    def note(self, msg):
+        self.log = (self.log + [datetime.now().strftime("%H:%M ") + msg])[-30:]
+
+    def status(self):
+        now = _now()
+        with self.lock:
+            near = [{"id": k, "name": v["name"], "addr": v["addr"], "paired": k in self.cfg["peers"]}
+                    for k, v in self.nearby.items() if now - v["seen"] < 40]
+            peers = []
+            for k, p in self.cfg["peers"].items():
+                peers.append({"id": k, "name": p["name"], "here": any(n["id"] == k for n in near),
+                              "last": p.get("last", ""), "result": p.get("result", ""),
+                              "profile": self.h["profile_name"](p.get("profile")), "theirs": p.get("their_profile", "")})
+            return {"enabled": self.cfg["enabled"], "running": self.running, "id": self.cfg["id"], "name": self.cfg["name"],
+                    "ip": my_ip() if self.running else "", "songs": self.cfg["songs"], "nearby": near, "peers": peers,
+                    "pin": self.pin["code"] if self.pin and self.pin["until"] > now else "",
+                    "pinLeft": int(self.pin["until"] - now) if self.pin and self.pin["until"] > now else 0,
+                    "offers": [{k: o[k] for k in ("id", "from", "kind", "title", "size")} for o in self.offers],
+                    "busy": self.busy.locked(), "progress": dict(self.progress), "version": self.version,
+                    "prefs": self.cfg["prefs"], "log": self.log[-8:]}
+
+    # ----- on and off
+    def set_enabled(self, on):
+        self.cfg["enabled"] = bool(on)
+        self._save()
+        if on:
+            self.start()
+        else:
+            self.stop()
+
+    def start(self):
+        if self.running:
+            return
+        try:
+            self.server = ThreadingHTTPServer(("0.0.0.0", self.port), self._handler())
+            self.server.daemon_threads = True
+        except OSError as e:
+            self.note(f"Couldn't listen on the network: {e}")
+            raise ValueError("Couldn't start Wi-Fi sync: another program is using its port (8779).")
+        self.running = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        try:
+            self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            self.sock.bind(("", FIND_PORT))
+            self.sock.settimeout(1.0)
+        except OSError as e:
+            self.note(f"Can't look for nearby devices ({e}); add one by its address instead.")
+            self.sock = None
+        self.mlock = _multicast_lock(self.android)
+        threading.Thread(target=self._listen_loop, daemon=True).start()
+        threading.Thread(target=self._announce_loop, daemon=True).start()
+        threading.Thread(target=self._auto_loop, daemon=True).start()
+        self.note("Wi-Fi sync is on.")
+
+    def stop(self):
+        self.running = False
+        for closer in (lambda: self.server.shutdown(), lambda: self.server.server_close(), lambda: self.sock.close(),
+                       lambda: self.mlock.release()):
+            try:
+                closer()
+            except Exception:
+                pass
+        self.server = self.sock = self.mlock = None
+        self.nearby.clear()
+        self.pin = None
+        self.note("Wi-Fi sync is off.")
+
+    # ----- finding each other
+    def _hello(self):
+        return json.dumps({"curator": HELLO, "id": self.cfg["id"], "name": self.cfg["name"], "port": self.port}).encode()
+
+    def _announce_loop(self):
+        while self.running:
+            if self.sock:
+                try:
+                    self.sock.sendto(self._hello(), ("255.255.255.255", FIND_PORT))
+                except OSError:
+                    pass
+            for p in list(self.cfg["peers"].values()):      # also knock directly on the last address we knew
+                if p.get("addr"):
+                    self._probe(p["addr"])
+            for _ in range(10):
+                if not self.running:
+                    return
+                time.sleep(1)
+
+    def _probe(self, addr):
+        try:
+            d = self._get(addr, "/sync/hello", timeout=2)
+            if d.get("curator") == HELLO and d.get("id") != self.cfg["id"]:
+                self._seen(d["id"], d.get("name", "?"), addr)
+                return d
+        except Exception:
+            return None
+
+    def _seen(self, pid, name, addr):
+        with self.lock:
+            fresh = pid not in self.nearby or _now() - self.nearby[pid]["seen"] > 60
+            self.nearby[pid] = {"name": str(name)[:40], "addr": addr, "seen": _now()}
+            p = self.cfg["peers"].get(pid)
+            if p and (p.get("addr") != addr or p.get("name") != name):
+                p.update(addr=addr, name=str(name)[:40])
+                self._save()
+        if fresh and pid in self.cfg["peers"]:
+            threading.Thread(target=self.sync_with, args=(pid, "they came into range"), daemon=True).start()
+
+    def _listen_loop(self):
+        replied = {}
+        while self.running:
+            if not self.sock:
+                time.sleep(1)
+                continue
+            try:
+                raw, (ip, _) = self.sock.recvfrom(2048)
+                d = json.loads(raw)
+            except (socket.timeout, OSError, ValueError):
+                continue
+            if d.get("curator") != HELLO or d.get("id") == self.cfg["id"]:
+                continue
+            self._seen(d["id"], d.get("name", "?"), f"{ip}:{int(d.get('port') or SYNC_PORT)}")
+            if _now() - replied.get(d["id"], 0) > 8:            # answer directly: phones often miss broadcasts
+                replied[d["id"]] = _now()
+                try:
+                    self.sock.sendto(self._hello(), (ip, FIND_PORT))
+                except OSError:
+                    pass
+
+    def add_address(self, addr):
+        addr = addr.strip()
+        if not re.fullmatch(r"[\w.-]+(:\d+)?", addr):
+            raise ValueError("Type the other device's address, like 192.168.1.20.")
+        if ":" not in addr:
+            addr += f":{self.port}"
+        d = self._probe(addr)
+        if not d:
+            raise ValueError("No Curator answered at that address. Is Wi-Fi sync on there, on the same network?")
+        return {"id": d["id"], "name": d.get("name")}
+
+    # ----- talking to another device
+    def _sign(self, secret, method, path, body):
+        ts = str(int(_now()))
+        msg = f"{method}\n{path}\n{ts}\n{hashlib.sha256(body).hexdigest()}".encode()
+        return ts, hmac.new(bytes.fromhex(secret), msg, hashlib.sha256).hexdigest()
+
+    def _req(self, addr, path, body=None, peer=None, timeout=20, raw=False, stream_to=None):
+        data = body if isinstance(body, bytes) else (json.dumps(body).encode() if body is not None else b"")
+        method = "POST" if body is not None else "GET"
+        headers = {"User-Agent": "TheCurator-sync", "X-Curator-Port": str(self.port), "Content-Type": "application/octet-stream" if isinstance(body, bytes) else "application/json"}
+        if peer:
+            ts, sig = self._sign(self.cfg["peers"][peer]["secret"], method, path, data)
+            headers.update({"X-Curator-Device": self.cfg["id"], "X-Curator-Time": ts, "X-Curator-Sig": sig})
+        req = urllib.request.Request(f"http://{addr}{path}", data=data if body is not None else None, headers=headers, method=method)
+        try:
+            with _direct.open(req, timeout=timeout) as r:
+                if stream_to:
+                    with open(stream_to, "wb") as f:
+                        shutil.copyfileobj(r, f, 1 << 20)
+                    return None
+                out = r.read()
+        except urllib.error.HTTPError as e:
+            try:
+                msg = json.loads(e.read()).get("error")
+            except Exception:
+                msg = None
+            raise ValueError(msg or f"The other device said {e.code}.")
+        return out if raw else json.loads(out or b"{}")
+
+    def _get(self, addr, path, **kw):
+        return self._req(addr, path, None, **kw)
+
+    def _call(self, pid, path, body=None, **kw):
+        addr = (self.nearby.get(pid) or {}).get("addr") or self.cfg["peers"][pid].get("addr")
+        if not addr:
+            raise ValueError("That device isn't in sight.")
+        return self._req(addr, path, body, peer=pid, **kw)
+
+    # ----- pairing
+    def open_pairing(self):
+        if not self.running:
+            raise ValueError("Turn Wi-Fi sync on first.")
+        self.pin = {"code": f"{secrets.randbelow(10**6):06d}", "nonce": secrets.token_hex(16), "until": _now() + PIN_LIFE,
+                    "tries": 0, "profile": self.h["active"]()}
+        return self.status()
+
+    @staticmethod
+    def _pin_key(code, nonce):
+        return hashlib.pbkdf2_hmac("sha256", code.encode(), bytes.fromhex(nonce), 100_000)
+
+    def pair_with(self, addr, code):
+        """This device types the code the other one shows."""
+        code = re.sub(r"\D", "", str(code or ""))
+        if len(code) != 6:
+            raise ValueError("The pairing code is 6 digits.")
+        hello = self._get(addr, "/sync/hello", timeout=4)
+        if not hello.get("nonce"):
+            raise ValueError(f"{hello.get('name', 'That device')} isn't showing a pairing code. Tap Pair a device there first.")
+        key = self._pin_key(code, hello["nonce"])
+        me = self.cfg["id"]
+        proof = hmac.new(key, b"pair" + me.encode(), hashlib.sha256).hexdigest()
+        r = self._req(addr, "/sync/pair", {"id": me, "name": self.cfg["name"], "proof": proof,
+                                            "profile": self.h["profile_name"](self.h["active"]())}, timeout=10)
+        if not hmac.compare_digest(r.get("ok", ""), hmac.new(key, b"ok" + me.encode(), hashlib.sha256).hexdigest()):
+            raise ValueError("That device couldn't prove it knows the code. Try pairing again.")
+        pad = hmac.new(key, b"wrap" + me.encode(), hashlib.sha256).digest()
+        secret = bytes(a ^ b for a, b in zip(bytes.fromhex(r["wrapped"]), pad)).hex()
+        with self.lock:
+            self.cfg["peers"][hello["id"]] = {"name": hello.get("name", "?"), "secret": secret, "addr": addr,
+                                              "profile": self.h["active"](), "their_profile": r.get("profile", ""),
+                                              "since": datetime.now().isoformat(timespec="seconds")}
+            self._save()
+        self._seen(hello["id"], hello.get("name", "?"), addr)
+        self.note(f"Paired with {hello.get('name')}.")
+        return {"id": hello["id"], "name": hello.get("name")}
+
+    def _accept_pair(self, d, ip):          # ip: the pairing device's address, with its port
+        pin = self.pin
+        if not pin or pin["until"] < _now():
+            raise PermissionError("No pairing code is showing.")
+        pin["tries"] += 1
+        if pin["tries"] > 5:
+            self.pin = None
+            raise PermissionError("Too many wrong codes. Start pairing again.")
+        pid = str(d.get("id") or "")[:32]
+        key = self._pin_key(pin["code"], pin["nonce"])
+        want = hmac.new(key, b"pair" + pid.encode(), hashlib.sha256).hexdigest()
+        if not pid or not hmac.compare_digest(str(d.get("proof") or ""), want):
+            raise PermissionError("Wrong code.")
+        secret = secrets.token_bytes(32)
+        pad = hmac.new(key, b"wrap" + pid.encode(), hashlib.sha256).digest()
+        with self.lock:
+            self.cfg["peers"][pid] = {"name": str(d.get("name") or "?")[:40], "secret": secret.hex(), "addr": ip,
+                                      "profile": pin["profile"], "their_profile": str(d.get("profile") or "")[:40],
+                                      "since": datetime.now().isoformat(timespec="seconds")}
+            self._save()
+        self.pin = None
+        self.note(f"Paired with {d.get('name')}.")
+        return {"ok": hmac.new(key, b"ok" + pid.encode(), hashlib.sha256).hexdigest(),
+                "wrapped": bytes(a ^ b for a, b in zip(secret, pad)).hex(),
+                "profile": self.h["profile_name"](pin["profile"])}
+
+    def unpair(self, pid, tell=True):
+        if tell:
+            try:
+                self._call(pid, "/sync/unpair", {}, timeout=4)
+            except Exception:
+                pass
+        with self.lock:
+            self.cfg["peers"].pop(pid, None)
+            self._save()
+        shutil.rmtree(self.dir / "base" / pid, ignore_errors=True)
+
+    # ----- what a profile holds, as files
+    def _folder(self, pid_peer):
+        p = self.h["profile_paths"](self.cfg["peers"][pid_peer].get("profile"))
+        if not p:
+            raise ValueError("The profile this device syncs no longer exists.")
+        return Path(p[0]), Path(p[1])
+
+    @staticmethod
+    def _safe(folder, rel):
+        rel = str(rel or "").replace("\\", "/")
+        parts = rel.split("/")
+        if not rel.endswith(".md") or any(p in ("", ".", "..") for p in parts) or ":" in rel or parts[-1] in SKIP_NOTES:
+            raise ValueError("Not a playlist note.")
+        path = (folder / rel).resolve()
+        if folder.resolve() not in path.parents:
+            raise ValueError("Not a playlist note.")
+        return path
+
+    @staticmethod
+    def manifest(folder):
+        out = {}
+        if folder.is_dir():
+            for p in folder.rglob("*.md"):
+                if p.name in SKIP_NOTES:
+                    continue
+                try:
+                    out[p.relative_to(folder).as_posix()] = _sha(p.read_bytes())
+                except OSError:
+                    pass
+        return out
+
+    def _base_path(self, peer, rel):
+        return self.dir / "base" / peer / rel
+
+    def _base_read(self, peer, rel):
+        try:
+            return self._base_path(peer, rel).read_text(encoding="utf-8")
+        except OSError:
+            return None
+
+    def _base_write(self, peer, rel, text):
+        p = self._base_path(peer, rel)
+        if text is None:
+            try:
+                p.unlink()
+            except OSError:
+                pass
+            return
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+
+    def _base_manifest(self, peer):
+        root = self.dir / "base" / peer
+        return {p.relative_to(root).as_posix(): _sha(p.read_bytes()) for p in root.rglob("*.md")} if root.is_dir() else {}
+
+    @staticmethod
+    def _write(path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".sync-tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+
+    # ----- listening logs
+    @staticmethod
+    def _key(r):
+        return f"{r.get('ts')}|{r.get('event')}|{r.get('id')}|{r.get('at')}"
+
+    def _read_rows(self, path):
+        try:
+            return [json.loads(l) for l in open(path, encoding="utf-8") if l.strip().startswith("{")]
+        except (OSError, ValueError):
+            return []
+
+    def _rows_since(self, path, since):
+        return [r for r in self._read_rows(path) if str(r.get("ts", "")) >= since]
+
+    def _merge_rows(self, path, rows, folder):
+        if not rows:
+            return 0
+        with self.h["listen_lock"]:
+            mine = self._read_rows(path)
+            have = {self._key(r): i for i, r in enumerate(mine)}
+            added = 0
+            for r in rows:
+                if not isinstance(r, dict) or not r.get("ts"):
+                    continue
+                k = self._key(r)
+                if k not in have:
+                    have[k] = len(mine)
+                    mine.append(r)
+                    added += 1
+                else:                                # same listen; keep the name of a playlist that exists here
+                    old = mine[have[k]]
+                    if old.get("file") != r.get("file") and (folder / str(r.get("file") or "")).is_file() \
+                            and not (folder / str(old.get("file") or "")).is_file():
+                        mine[have[k]] = r
+            mine.sort(key=lambda r: str(r.get("ts", "")))
+            tmp = Path(str(path) + ".sync-tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                for r in mine:
+                    f.write(json.dumps(r, ensure_ascii=False) + "\n")
+            os.replace(tmp, path)
+        return added
+
+    # ----- player settings that follow you
+    def set_prefs(self, data):
+        clean = {k: str(v)[:4000] for k, v in (data or {}).items() if k in PREF_KEYS and v is not None}
+        if clean != self.cfg["prefs"]["data"]:
+            self.cfg["prefs"] = {"ts": _now(), "data": clean, "from": self.cfg["name"]}
+            self._save()
+        return self.cfg["prefs"]
+
+    # ----- songs
+    def _song_list(self):
+        lib = self.h["library"]().resolve()
+        out = {}
+        for vid, url in self.h["local_files"]().items():
+            try:
+                p = self.h["local_path"](url)
+                p = p.resolve() if p else None
+                if p and p.is_file() and lib in p.parents:
+                    out[vid] = {"rel": p.relative_to(lib).as_posix(), "size": p.stat().st_size}
+            except (OSError, ValueError):
+                pass
+        return out
+
+    @staticmethod
+    def _ids_in(folder):
+        ids = set()
+        for p in folder.rglob("*.md") if folder.is_dir() else []:
+            try:
+                ids.update(VID.findall(p.read_text(encoding="utf-8")))
+            except OSError:
+                pass
+        return ids
+
+    @staticmethod
+    def _same_playlist(a, b):
+        pick = lambda t, k: (re.search(rf"^{k}:\s*(.*)$", t, re.M) or [None, None])[1]
+        return all(pick(a, k) == pick(b, k) for k in ("created", "source_id", "source")) and pick(a, "created") is not None
+
+    def _safe_name_bits(self, s):
+        return re.sub(r'[\\/:*?"<>|]+', "", s).strip() or "other device"
+
+    def _free_name(self, folder, rel, theirs, who):
+        stem, n = rel[:-3], 0
+        while True:
+            cand = f"{stem} (from {self._safe_name_bits(who)}{'' if not n else ' ' + str(n + 1)}).md"
+            if not (folder / cand).exists() and cand not in theirs:
+                return cand
+            n += 1
+
+    # ----- the sync itself
+    def sync_with(self, pid, why="asked"):
+        if pid not in self.cfg["peers"] or not self.running:
+            return {"error": "Not paired."}
+        if not self.busy.acquire(blocking=False):
+            return {"busy": True}
+        self.busy_since = _now()
+        peer = self.cfg["peers"][pid]
+        try:
+            try:
+                self._call(pid, "/sync/begin", {}, timeout=6)
+            except ValueError as e:
+                if "busy" in str(e).lower():
+                    return {"busy": True}
+                raise
+            try:
+                result = self._sync_body(pid)
+            finally:
+                try:
+                    self._call(pid, "/sync/end", {}, timeout=6)
+                except Exception:
+                    pass
+            peer["last"] = datetime.now().isoformat(timespec="seconds")
+            peer["result"] = result
+            self._save()
+            self.note(f"Synced with {peer['name']}: {result}")
+            return {"ok": True, "result": result}
+        except Exception as e:
+            peer["result"] = f"Couldn't sync: {e}"
+            self._save()
+            self.note(f"Couldn't sync with {peer['name']}: {e}")
+            return {"error": str(e)}
+        finally:
+            self.progress = {}
+            self.busy.release()
+
+    def _sync_body(self, pid):
+        folder, listens = self._folder(pid)
+        started = datetime.now()
+        mine, base = self.manifest(folder), self._base_manifest(pid)
+        theirs = self._call(pid, "/sync/manifest" + ("?songs=1" if self.cfg["songs"] else ""), timeout=60)
+        files, their_prefs, their_songs_on = theirs["files"], theirs.get("prefs") or {}, theirs.get("songs")
+        got = sent = merged = gone = 0
+        for rel in sorted(set(mine) | set(files) | set(base)):
+            b, m, t = base.get(rel), mine.get(rel), files.get(rel)
+            path = self._safe(folder, rel)
+            if m == t:
+                if m is None:
+                    self._base_write(pid, rel, None)
+                elif b != m:
+                    self._base_write(pid, rel, path.read_text(encoding="utf-8"))
+                continue
+            if m == b:                                      # only they changed it
+                if t is None:
+                    path.unlink(missing_ok=True)
+                    self._base_write(pid, rel, None)
+                    gone += 1
+                else:
+                    text = self._call(pid, "/sync/file?" + urllib.parse.urlencode({"p": rel}), raw=True).decode("utf-8")
+                    self._write(path, text)
+                    self._base_write(pid, rel, text)
+                    got += 1
+            elif t == b:                                    # only this device changed it
+                if m is None:
+                    self._call(pid, "/sync/delete", {"p": rel})
+                    self._base_write(pid, rel, None)
+                    gone += 1
+                else:
+                    text = path.read_text(encoding="utf-8")
+                    self._call(pid, "/sync/put", {"p": rel, "text": text})
+                    self._base_write(pid, rel, text)
+                    sent += 1
+            else:                                           # both changed: merge song by song
+                mt = path.read_text(encoding="utf-8") if m else None
+                tt = self._call(pid, "/sync/file?" + urllib.parse.urlencode({"p": rel}), raw=True).decode("utf-8") if t else None
+                if mt is None or tt is None:               # deleted on one side, changed on the other: keep it
+                    text = mt or tt
+                elif b is None and not self._same_playlist(mt, tt):
+                    # each device made a different playlist under the same name: keep both
+                    rel2 = self._free_name(folder, rel, files, self.cfg["peers"][pid]["name"])
+                    self._write(self._safe(folder, rel2), tt)
+                    self._call(pid, "/sync/put", {"p": rel2, "text": tt})
+                    self._base_write(pid, rel2, tt)
+                    self._call(pid, "/sync/put", {"p": rel, "text": mt})
+                    self._base_write(pid, rel, mt)
+                    merged += 1
+                    continue
+                else:
+                    mine_newer = path.stat().st_mtime >= float(theirs.get("mtimes", {}).get(rel, 0))
+                    text = merge_note(self._base_read(pid, rel) or "", mt, tt, prefer_mine=mine_newer)
+                self._write(path, text)
+                self._call(pid, "/sync/put", {"p": rel, "text": text})
+                self._base_write(pid, rel, text)
+                merged += 1
+        if got or merged or gone:
+            self.version += 1
+            try:
+                self.h["changed"]()
+            except Exception:
+                pass
+        # listening: everything since a day before the last sync, both ways (repeats are recognised)
+        since = (datetime.fromisoformat(self.cfg["peers"][pid]["cursor"]) - timedelta(days=1)).isoformat(timespec="seconds") \
+            if self.cfg["peers"][pid].get("cursor") else ""
+        rows_in = self._call(pid, "/sync/listens?" + urllib.parse.urlencode({"since": since}), timeout=60)["rows"]
+        added = self._merge_rows(listens, rows_in, folder)
+        self._call(pid, "/sync/listens", {"rows": self._rows_since(listens, since)}, timeout=60)
+        self.cfg["peers"][pid]["cursor"] = started.isoformat(timespec="seconds")
+        # player settings: whichever changed last
+        if float(their_prefs.get("ts") or 0) > float(self.cfg["prefs"].get("ts") or 0):
+            self.cfg["prefs"] = their_prefs
+        elif float(self.cfg["prefs"].get("ts") or 0) > float(their_prefs.get("ts") or 0):
+            self._call(pid, "/sync/prefs", self.cfg["prefs"])
+        bits = [f"{n} {w}" for n, w in ((got, "in"), (sent, "out"), (merged, "merged"), (gone, "removed")) if n]
+        result = ("playlists " + ", ".join(bits)) if bits else "playlists already the same"
+        if added:
+            result += f"; {added} listens added"
+        if self.cfg["songs"] or their_songs_on:
+            result += self._songs(pid, folder, theirs.get("songs_list") or {}, pull=self.cfg["songs"], push=their_songs_on)
+        return result
+
+    def _songs(self, pid, folder, theirs, pull, push):
+        lib = self.h["library"]()
+        mine = self._song_list()
+        wanted = self._ids_in(folder)
+        todo_in = [v for v in wanted if v in theirs and v not in mine] if pull else []
+        todo_out = [v for v in wanted if v in mine and v not in theirs] if push else []
+        done_in = done_out = 0
+        total = len(todo_in) + len(todo_out)
+        for i, vid in enumerate(todo_in):
+            self.progress = {"what": "songs", "done": i, "total": total}
+            rel = theirs[vid]["rel"]
+            dest = (lib / rel).resolve()
+            if lib.resolve() not in dest.parents:
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name(dest.name + ".part")
+            try:
+                self._call(pid, "/sync/song?" + urllib.parse.urlencode({"id": vid}), timeout=120, stream_to=tmp)
+                os.replace(tmp, dest)
+                done_in += 1
+            except Exception:
+                tmp.unlink(missing_ok=True)
+        for j, vid in enumerate(todo_out):
+            self.progress = {"what": "songs", "done": len(todo_in) + j, "total": total}
+            p = lib.resolve() / mine[vid]["rel"]
+            try:
+                self._call(pid, "/sync/song-in?" + urllib.parse.urlencode({"id": vid, "rel": mine[vid]["rel"]}),
+                           p.read_bytes(), timeout=300)
+                done_out += 1
+            except Exception:
+                pass
+        bits = [f"{n} {w}" for n, w in ((done_in, "in"), (done_out, "out")) if n]
+        return ("; songs " + ", ".join(bits)) if bits else ""
+
+    def _auto_loop(self):
+        changed_at = {}
+        while self.running:
+            time.sleep(15)
+            now = _now()
+            if self.busy.locked() and now - self.busy_since > 900:      # a sync that died part-way
+                try:
+                    self.busy.release()
+                except RuntimeError:
+                    pass
+            for pid, p in list(self.cfg["peers"].items()):
+                near = self.nearby.get(pid)
+                if not near or now - near["seen"] > 40:
+                    continue
+                try:
+                    folder = self._folder(pid)[0]
+                    sig = _sha(json.dumps(self.manifest(folder), sort_keys=True))
+                except Exception:
+                    continue
+                last = p.get("last")
+                stale = not last or (datetime.now() - datetime.fromisoformat(last)).total_seconds() > AUTO_EVERY
+                if stale or changed_at.get(pid) != sig:
+                    changed_at[pid] = sig
+                    if self.sync_with(pid, "auto").get("ok"):
+                        changed_at[pid] = _sha(json.dumps(self.manifest(folder), sort_keys=True))
+
+    # ----- sending a playlist or a profile to a nearby device (it has to say yes)
+    def send(self, pid, kind, title, payload):
+        addr = (self.nearby.get(pid) or {}).get("addr")
+        if not addr:
+            raise ValueError("That device isn't in sight any more.")
+        body = {"from": self.cfg["name"], "fromId": self.cfg["id"], "kind": kind, "title": title,
+                "payload": base64.b64encode(payload).decode("ascii")}
+        self._req(addr, "/sync/offer", body, timeout=120)
+        return {"ok": True}
+
+    def _take_offer(self, d, ip):
+        kind = d.get("kind")
+        if kind not in ("playlist", "profile"):
+            raise ValueError("Unknown offer.")
+        payload = base64.b64decode(d.get("payload") or "")
+        self.offers = [o for o in self.offers if _now() - o["at"] < 600 and o["ip"] != ip][-4:]
+        self.offers.append({"id": secrets.token_hex(6), "from": str(d.get("from") or "A device")[:40], "kind": kind,
+                            "title": str(d.get("title") or "")[:80], "size": len(payload), "payload": payload,
+                            "ip": ip, "at": _now()})
+        return {"ok": True, "waiting": True}
+
+    def answer_offer(self, oid, yes):
+        o = next((o for o in self.offers if o["id"] == oid), None)
+        self.offers = [x for x in self.offers if x["id"] != oid]
+        if not o:
+            raise ValueError("That offer has gone.")
+        if not yes:
+            return {"ok": True}
+        if o["kind"] == "playlist":
+            return dict(self.h["import_code"](o["payload"].decode("utf-8")), kind="playlist")
+        return dict(self.h["import_profile"](o["payload"]), kind="profile")
+
+    # ----- the network side: what other Curators may ask this one
+    def _handler(self):
+        svc = self
+
+        class H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a):
+                pass
+
+            def _send(self, obj, code=200, raw=None, ctype="application/json"):
+                body = raw if raw is not None else json.dumps(obj).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _body(self, limit):
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > limit:
+                    raise ValueError("Too big.")
+                return self.rfile.read(n) if n else b""
+
+            def _peer(self, body):
+                pid = self.headers.get("X-Curator-Device", "")
+                p = svc.cfg["peers"].get(pid)
+                ts = self.headers.get("X-Curator-Time", "0")
+                if not p or not ts.isdigit() or abs(_now() - int(ts)) > SKEW:
+                    raise PermissionError("Not paired with this device (or its clock is far off).")
+                msg = f"{self.command}\n{self.path}\n{ts}\n{hashlib.sha256(body).hexdigest()}".encode()
+                want = hmac.new(bytes.fromhex(p["secret"]), msg, hashlib.sha256).hexdigest()
+                if not hmac.compare_digest(want, self.headers.get("X-Curator-Sig", "")):
+                    raise PermissionError("Not paired with this device.")
+                port = self.headers.get("X-Curator-Port", "")
+                svc._seen(pid, p["name"], f"{self.client_address[0]}:{int(port) if port.isdigit() else SYNC_PORT}")
+                return pid
+
+            def do_GET(self):
+                self._route(b"")
+
+            def do_POST(self):
+                try:
+                    limit = 450_000_000 if self.path.startswith("/sync/song-in") else 60_000_000
+                    body = self._body(limit)
+                except ValueError as e:
+                    return self._send({"error": str(e)}, 413)
+                self._route(body)
+
+            def _route(self, body):
+                u = urllib.parse.urlparse(self.path)
+                q = urllib.parse.parse_qs(u.query)
+                ip = self.client_address[0]
+                try:
+                    if u.path == "/sync/hello":
+                        d = {"curator": HELLO, "id": svc.cfg["id"], "name": svc.cfg["name"]}
+                        if svc.pin and svc.pin["until"] > _now():
+                            d["nonce"] = svc.pin["nonce"]
+                        return self._send(d)
+                    if u.path == "/sync/pair":
+                        port = self.headers.get("X-Curator-Port", "")
+                        return self._send(svc._accept_pair(json.loads(body or b"{}"), f"{ip}:{int(port) if port.isdigit() else SYNC_PORT}"))
+                    if u.path == "/sync/offer":
+                        return self._send(svc._take_offer(json.loads(body or b"{}"), ip))
+                    pid = self._peer(body)
+                    d = json.loads(body) if body and not u.path.startswith("/sync/song-in") else {}
+                    if u.path == "/sync/begin":
+                        if not svc.busy.acquire(blocking=False):
+                            return self._send({"error": "busy"}, 409)
+                        svc.busy_since = _now()
+                        return self._send({"ok": True})
+                    if u.path == "/sync/end":
+                        try:
+                            svc.busy.release()
+                        except RuntimeError:
+                            pass
+                        svc.progress = {}
+                        return self._send({"ok": True})
+                    if u.path == "/sync/unpair":
+                        svc.unpair(pid, tell=False)
+                        return self._send({"ok": True})
+                    folder, listens = svc._folder(pid)
+                    if u.path == "/sync/manifest":
+                        man = svc.manifest(folder)
+                        mt = {}
+                        for rel in man:
+                            try:
+                                mt[rel] = (folder / rel).stat().st_mtime
+                            except OSError:
+                                pass
+                        out = {"files": man, "mtimes": mt, "prefs": svc.cfg["prefs"], "songs": svc.cfg["songs"]}
+                        if svc.cfg["songs"] or q.get("songs"):         # only when someone copies songs
+                            out["songs_list"] = svc._song_list()
+                        return self._send(out)
+                    if u.path == "/sync/file":
+                        return self._send(None, raw=svc._safe(folder, q.get("p", [""])[0]).read_bytes(), ctype="text/markdown")
+                    if u.path == "/sync/put":
+                        path = svc._safe(folder, d.get("p"))
+                        svc._write(path, str(d.get("text") or ""))
+                        svc._base_write(pid, d["p"], str(d.get("text") or ""))
+                        svc.version += 1
+                        svc.h["changed"]()
+                        return self._send({"ok": True})
+                    if u.path == "/sync/delete":
+                        svc._safe(folder, d.get("p")).unlink(missing_ok=True)
+                        svc._base_write(pid, d["p"], None)
+                        svc.version += 1
+                        svc.h["changed"]()
+                        return self._send({"ok": True})
+                    if u.path == "/sync/listens":
+                        if self.command == "GET":
+                            return self._send({"rows": svc._rows_since(listens, q.get("since", [""])[0])})
+                        return self._send({"added": svc._merge_rows(listens, d.get("rows") or [], folder)})
+                    if u.path == "/sync/prefs":
+                        if float(d.get("ts") or 0) > float(svc.cfg["prefs"].get("ts") or 0):
+                            svc.cfg["prefs"] = {"ts": float(d["ts"]), "data": {k: v for k, v in (d.get("data") or {}).items() if k in PREF_KEYS},
+                                                "from": str(d.get("from") or "")[:40]}
+                            svc._save()
+                        return self._send({"ok": True})
+                    if u.path == "/sync/song":
+                        s = svc._song_list().get(q.get("id", [""])[0])
+                        if not s:
+                            return self._send({"error": "No such song here."}, 404)
+                        p = svc.h["library"]() / s["rel"]
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/octet-stream")
+                        self.send_header("Content-Length", str(p.stat().st_size))
+                        self.end_headers()
+                        with open(p, "rb") as f:
+                            shutil.copyfileobj(f, self.wfile, 1 << 20)
+                        return
+                    if u.path == "/sync/song-in":
+                        if not svc.cfg["songs"]:
+                            return self._send({"error": "Song copying is off here."}, 403)
+                        vid, rel = q.get("id", [""])[0], q.get("rel", [""])[0]
+                        lib = svc.h["library"]().resolve()
+                        dest = (lib / rel).resolve()
+                        if not re.fullmatch(r"[\w-]{11}", vid) or lib not in dest.parents or f"[{vid}]" not in dest.name:
+                            return self._send({"error": "Bad song."}, 400)
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        tmp = dest.with_name(dest.name + ".part")
+                        tmp.write_bytes(body)
+                        os.replace(tmp, dest)
+                        return self._send({"ok": True})
+                    return self._send({"error": "Not found"}, 404)
+                except PermissionError as e:
+                    return self._send({"error": str(e)}, 403)
+                except ValueError as e:
+                    return self._send({"error": str(e)}, 400)
+                except Exception as e:
+                    return self._send({"error": str(e)}, 500)
+        return H

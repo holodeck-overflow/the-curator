@@ -97,11 +97,14 @@ def _pack_id(vid):
     return raw
 
 
-def share_code(sig):
-    """The name and the songs' video ids, nothing else (8 bytes a song): short enough to paste in a message."""
+def share_code(sig, full=False):
+    """The name and the songs' video ids, nothing else (8 bytes a song): short enough to paste in a message.
+    full=True keeps the titles too (sent straight to a nearby device, where length doesn't matter)."""
     ids = [t["id"] for t in sig["tracks"] if not t.get("removed") and not t.get("pending")]
     title = str(sig["title"] or "")[:40].encode("utf-8")[:60]
     try:
+        if full:
+            raise ValueError("full")
         raw = bytes([len(title)]) + title + b"".join(_pack_id(i) for i in ids)
         return PREFIX2 + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
     except Exception:

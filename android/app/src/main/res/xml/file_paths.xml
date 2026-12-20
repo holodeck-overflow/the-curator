@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the share sheet may read: profile files the curator saves in its own folders. -->
+<paths>
+    <external-files-path name="external" path="." />
+    <files-path name="internal" path="." />
+</paths>

@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -25,6 +26,12 @@ import kotlin.concurrent.thread
 class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private val home = "http://127.0.0.1:8778/"
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    // "Import a profile file…" and "Change album art": the page asks for a file, the phone's picker answers
+    private val pickFile = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
+        fileCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
+        fileCallback = null
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,6 +59,13 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>,
+                                               params: FileChooserParams): Boolean {
+                    fileCallback?.onReceiveValue(null)
+                    fileCallback = callback
+                    val accept = params.acceptTypes.firstOrNull { it.startsWith("image/") }
+                    return try { pickFile.launch(accept ?: "*/*"); true } catch (_: Exception) { fileCallback = null; false }
+                }
                 override fun onCreateWindow(view: WebView, dialog: Boolean, gesture: Boolean, msg: Message): Boolean {
                     val probe = WebView(this@MainActivity)
                     probe.webViewClient = object : WebViewClient() {

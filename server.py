@@ -4,6 +4,7 @@ Serves the signal screen, reads signal notes from the vault (Music/Signals) and 
 reshaped wave back into the note. Listens on this computer only (127.0.0.1).
 Run "Start curator.bat" or:  python server.py
 """
+import base64
 import json
 import shutil
 import subprocess
@@ -21,7 +22,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-PORT = 8778
+PORT = int(os.environ.get("CURATOR_PORT") or 8778)
 HERE = Path(__file__).resolve().parent      # the Curator folder: its code
 # On a phone the code is read-only, so everything the curator writes goes to a data folder of its own.
 # On Windows that's the Curator folder itself, as it always was.
@@ -57,7 +58,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.20.16"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.20.17"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -1815,6 +1816,110 @@ def import_shared(data):
     return {"file": path.name, "title": name}
 
 
+import sync as curator_sync               # noqa: E402  (sync.py: nearby devices, Wi-Fi sync, profile files)
+SYNC = None
+
+
+def profile_paths(pid):
+    p = profiles_data()["profiles"].get(pid)
+    return (p["signals"], p["listens"]) if p else None
+
+
+def profile_name(pid):
+    p = profiles_data()["profiles"].get(pid)
+    return p["name"] if p else ""
+
+
+def import_profile_bytes(raw):
+    """A profile file (or one sent from a nearby device): added as a new profile, and switched to."""
+    b = curator_sync.unpack_profile(raw)
+    names = {p["name"] for p in profiles_data()["profiles"].values()}
+    name = b["name"] if b["name"] not in names else (b["name"] + " (shared)")[:40]
+    profile_action({"action": "new", "name": name})
+    folder, listens = Path(SIGNALS), Path(LISTENS)
+    for rel, text in b["notes"].items():
+        dest = folder / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text, encoding="utf-8")
+    if b["listens"]:
+        with open(listens, "a", encoding="utf-8") as f:
+            for r in b["listens"]:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    return {"name": name, "playlists": len(b["notes"])}
+
+
+def export_profile(data):
+    d = profiles_data()
+    pid = d["active"]
+    p = d["profiles"][pid]
+    raw = curator_sync.pack_profile(p["name"], p["signals"], p["listens"], bool(data.get("history")))
+    safe = re.sub(r'[^\w .-]+', "", p["name"]).strip() or "profile"
+    if ANDROID:
+        folder = Path(os.environ.get("CURATOR_MUSIC") or DATA).parent / "Shared"
+    else:
+        folder = Path.home() / "Downloads"
+    folder.mkdir(parents=True, exist_ok=True)
+    dest, i = folder / f"{safe}.curator", 2
+    while dest.exists():
+        dest, i = folder / f"{safe} ({i}).curator", i + 1
+    dest.write_bytes(raw)
+    return {"path": str(dest), "folder": str(folder), "size": len(raw), "name": dest.name}
+
+
+def sync_action(d):
+    act = d.get("action")
+    s = SYNC
+    if act == "on":
+        s.set_enabled(True)
+    elif act == "off":
+        s.set_enabled(False)
+    elif act == "name":
+        name = clean(d.get("name"), 40)
+        if not name:
+            raise ValueError("Give this device a name.")
+        s.cfg["name"] = name
+        s._save()
+    elif act == "songs":
+        s.cfg["songs"] = bool(d.get("on"))
+        s._save()
+    elif act == "pairing":
+        s.open_pairing()
+    elif act == "pair":
+        near = s.nearby.get(d.get("id")) or {}
+        if not near.get("addr"):
+            raise ValueError("That device isn't in sight any more.")
+        s.pair_with(near["addr"], d.get("code"))
+        threading.Thread(target=s.sync_with, args=(d.get("id"),), daemon=True).start()
+    elif act == "address":
+        return dict(s.status(), added=s.add_address(str(d.get("address") or "")))
+    elif act == "unpair":
+        s.unpair(d.get("id"))
+    elif act == "sync":
+        r = s.sync_with(d.get("id"))
+        if r.get("error"):
+            raise ValueError(r["error"])
+        if r.get("busy"):
+            raise ValueError("A sync with that device is already running. Try again in a moment.")
+    elif act == "prefs":
+        s.set_prefs(d.get("data"))
+    elif act == "send":
+        kind = d.get("kind")
+        if kind == "playlist":
+            sig = parse(signal_path(d.get("file")))
+            return s.send(d.get("id"), "playlist", sig["title"], curator_extras.share_code(sig, full=True).encode("utf-8"))
+        if kind == "profile":
+            pd = profiles_data()
+            p = pd["profiles"][pd["active"]]
+            raw = curator_sync.pack_profile(p["name"], p["signals"], p["listens"], bool(d.get("history")))
+            return s.send(d.get("id"), "profile", p["name"], raw)
+        raise ValueError("Send what?")
+    elif act == "answer":
+        return s.answer_offer(d.get("offer"), bool(d.get("yes")))
+    else:
+        raise ValueError("Unknown action.")
+    return s.status()
+
+
 def lastfm_action(data):
     act = data.get("action")
     if act == "connect":
@@ -2670,6 +2775,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json(download_state())
         elif self.path.startswith("/api/profiles"):
             self.send_json(profiles_list())
+        elif self.path.startswith("/api/sync"):
+            self.send_json(SYNC.status() if SYNC else {"enabled": False})
         elif self.path.startswith("/api/generate"):
             with gen_lock:
                 self.send_json(dict(gen))
@@ -2734,12 +2841,15 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/relink": relink, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
                   "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action, "/api/feeling": read_feeling,
-                  "/api/album": get_album, "/api/album-retry": retry_album, "/api/art-set": set_art}
+                  "/api/album": get_album, "/api/album-retry": retry_album, "/api/art-set": set_art,
+                  "/api/sync": sync_action, "/api/profile-export": export_profile,
+                  "/api/profile-import": lambda d: import_profile_bytes(base64.b64decode(str(d.get("data") or "").split(",")[-1]))}
         fn = routes.get(self.path.split("?")[0])
         if not fn:
             return self.send_json({"error": "Not found"}, 404)
         try:
-            n = min(int(self.headers.get("Content-Length", 0)), 12_000_000 if self.path.startswith("/api/art-set") else 200000)
+            n = min(int(self.headers.get("Content-Length", 0)), 12_000_000 if self.path.startswith("/api/art-set") else
+                    80_000_000 if self.path.startswith("/api/profile-import") else 200000)
             self.send_json(fn(json.loads(self.rfile.read(n) or b"{}")))
         except ValueError as e:
             self.send_json({"error": str(e)}, 400)
@@ -2784,7 +2894,8 @@ RESTART = threading.Event()
 def restart_on_change(server):
     """When server.py is updated, stop cleanly with exit code 3; Start curator.bat runs it again."""
     files = [Path(__file__), HERE / "engine.py", HERE / "ai.py", HERE / "research.py", HERE / "threads.py",
-             HERE / "sources.py", HERE / "kb.py", HERE / "updater.py", HERE / "net.py", HERE / "extras.py"]
+             HERE / "sources.py", HERE / "kb.py", HERE / "updater.py", HERE / "net.py", HERE / "extras.py",
+             HERE / "sync.py"]
     stamp = lambda: tuple(f.stat().st_mtime if f.is_file() else 0 for f in files)
     seen = stamp()
     while True:
@@ -2836,6 +2947,15 @@ def main():
     if not ANDROID:                                    # on a phone, new code comes as a new app
         threading.Thread(target=restart_on_change, args=(server,), daemon=True).start()
     activate()
+    global SYNC
+    try:
+        SYNC = curator_sync.Sync(DATA, ANDROID, {
+            "profile_paths": profile_paths, "active": lambda: profiles_data()["active"], "profile_name": profile_name,
+            "listen_lock": listen_lock, "local_files": local_files, "local_path": local_path, "library": library,
+            "import_code": lambda code: import_shared({"code": code}), "import_profile": import_profile_bytes,
+            "changed": lambda: None})
+    except Exception as e:
+        print(f"Wi-Fi sync couldn't start: {e}")
     def check_updates():                               # every six hours, so the page can say when there's news
         while True:
             try:
