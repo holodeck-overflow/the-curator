@@ -2249,6 +2249,10 @@ def sync_action(d):
             raw = curator_sync.pack_profile(p["name"], p["signals"], p["listens"], bool(d.get("history")))
             return s.send(d.get("id"), "profile", p["name"], raw)
         raise ValueError("Send what?")
+    elif act == "handoff":
+        return s.send_handoff(d.get("id"), d.get("now") or {})
+    elif act == "handoff-done":
+        s.handoff = None
     elif act == "answer":
         return s.answer_offer(d.get("offer"), bool(d.get("yes")))
     else:

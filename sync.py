@@ -218,6 +218,7 @@ class Sync:
         self.nearby = {}                             # id -> {name, addr, seen, paired}
         self.pin = None                              # {code, nonce, until, tries, profile}
         self.offers = []                             # waiting for this device's yes
+        self.handoff = None                          # "carry on with this song here", from a paired device
         self.log = []
         self.version = 0                             # goes up when synced notes change here
         self.server = self.sock = self.mlock = None
@@ -264,6 +265,7 @@ class Sync:
                     "pin": self.pin["code"] if self.pin and self.pin["until"] > now else "",
                     "pinLeft": int(self.pin["until"] - now) if self.pin and self.pin["until"] > now else 0,
                     "offers": [{k: o[k] for k in ("id", "from", "kind", "title", "size")} for o in self.offers],
+                    "handoff": {k: v for k, v in self.handoff.items() if k != "got"} if self.handoff and now - self.handoff["got"] < 180 else None,
                     "busy": self.busy.locked(), "progress": dict(self.progress), "version": self.version,
                     "prefs": self.cfg["prefs"], "log": self.log[-8:]}
 
@@ -831,6 +833,13 @@ class Sync:
                     if self.sync_with(pid, "auto").get("ok"):
                         changed_at[pid] = _sha(json.dumps(self.manifest(folder), sort_keys=True))
 
+    # ----- continue on another device: the song, where it had got to, and what it was playing from
+    def send_handoff(self, pid, d):
+        body = {k: d.get(k) for k in ("id", "label", "file", "album", "liked", "pos", "playing")}
+        body["from"] = self.cfg["name"]
+        self._call(pid, "/sync/handoff", body, timeout=8)
+        return {"ok": True}
+
     # ----- sending a playlist or a profile to a nearby device (it has to say yes)
     def send(self, pid, kind, title, payload):
         addr = (self.nearby.get(pid) or {}).get("addr")
@@ -940,6 +949,12 @@ class Sync:
                         except RuntimeError:
                             pass
                         svc.progress = {}
+                        return self._send({"ok": True})
+                    if u.path == "/sync/handoff":
+                        svc.handoff = {"id": str(d.get("id") or "")[:20], "label": str(d.get("label") or "")[:200],
+                                       "file": str(d.get("file") or "")[:300], "album": str(d.get("album") or "")[:300],
+                                       "liked": bool(d.get("liked")), "pos": float(d.get("pos") or 0),
+                                       "from": str(d.get("from") or "")[:40], "got": _now(), "key": secrets.token_hex(4)}
                         return self._send({"ok": True})
                     if u.path == "/sync/unpair":
                         svc.unpair(pid, tell=False)

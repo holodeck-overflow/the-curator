@@ -791,6 +791,7 @@
         </button>
         <div class="menu" role="menu">
           <button role="menuitem" id="mLyrics">Lyrics, full screen</button>
+          <button role="menuitem" id="mHand">Continue on another device…</button>
           <button role="menuitem" id="mLiner">Liner notes</button>
           <button role="menuitem" id="mWhy">Why did it stop?</button>
           <button role="menuitem" id="mCopy">Copy YouTube link</button>
@@ -4000,6 +4001,8 @@ async function syncPoll() {
   const snap = prefSnap();
   if (snap !== prefLast) { prefLast = snap;
     api('/api/sync', { action: 'prefs', data: JSON.parse(snap) }).then(r => { try { localStorage.setItem('curator-prefs-ts', r.prefs.ts); } catch {} }).catch(() => {}); }
+  const ho = SY.handoff;
+  if (ho && syHandSeen !== ho.key && !$('apv').classList.contains('on')) { syHandSeen = ho.key; showHandoff(ho); }
   const o = (SY.offers || [])[0];
   if (o && syOfferShown !== o.id && !$('apv').classList.contains('on')) { syOfferShown = o.id; showOffer(o); }
 }
@@ -4223,6 +4226,50 @@ async function showThreads(box) {
     c.onchange = async () => { try { await api('/api/thread-toggle', { name: th.name, on: c.checked }); toast(c.checked ? 'Following ' + th.name + ' again' : 'New signals won’t follow ' + th.name); } catch (e) { toast(e.message); } };
     l.appendChild(c); box.appendChild(l);
   });
+}
+
+/* ================= continue on another device: hand the song (and where it had got to) to a paired device ================= */
+let syHandSeen = '';
+async function handOff() {
+  closeMenus();
+  try { SY = await api('/api/sync'); } catch {}
+  const here = (SY.peers || []).filter(p => p.here);
+  if (!SY.enabled || !here.length) { toast(SY.enabled ? 'No paired device is on this Wi-Fi right now' : 'Turn on Wi-Fi sync in Settings, and pair your other device, to carry on there'); return; }
+  if (!now) return;
+  const go = async p => {
+    try {
+      await api('/api/sync', { action: 'handoff', id: p.id, now: { id: now.id, label: labelOf(now), file: sig?.virtual ? '' : sig?.file || '', album: sig?.album || '',
+        liked: !!(sig?.virtual && !sig?.album), pos: aud.currentTime || 0, playing: !aud.paused } });
+      stopWhy = `You carried on listening on ${p.name}.`; aud.pause(); toast('Carrying on on ' + p.name, null, false, 'kiss');
+    } catch (e) { toast(e.message); }
+  };
+  if (here.length === 1) return go(here[0]);
+  const r = $('bMore').getBoundingClientRect();
+  ctxMenu(r.left, r.bottom + 6, here.map(p => ({ label: p.name, icon: '↗', act: () => go(p) })));
+}
+$('mHand').onclick = handOff;
+function showHandoff(ho) {
+  const box = $('apvBody'); box.innerHTML = ''; $('apv').classList.add('on');
+  const top = el('div', 'apvTop'); const t = el('div');
+  t.append(el('b', null, `Carry on with ${ho.label}?`), el('small', null, `From ${ho.from}, at ${Math.floor(ho.pos / 60)}:${String(Math.floor(ho.pos % 60)).padStart(2, '0')}`));
+  top.appendChild(t); box.appendChild(top);
+  const yes = el('button', 'apvGo', 'Continue here'), no = el('button', 'apvGo', 'Not now');
+  const done = () => api('/api/sync', { action: 'handoff-done' }).catch(() => {});
+  yes.onclick = async () => {
+    closeAlbumPreview(); done();
+    const s = ho.file && signals.find(x => x.file === ho.file);
+    const a = ho.album && (() => { try { return myAlbums.find(x => x.key === ho.album); } catch { return null; } })();
+    if (s) openPlaylist(s, true); else if (a) openAlbum(a, ho.id, true); else if (ho.liked) openLiked(ho.id, false, true);
+    else { const any = signals.find(x => x.tracks.some(y => y.id === ho.id) || x.sourceId === ho.id); if (any) openPlaylist(any, true); }
+    showPlayer();
+    const m = list.find(x => x.id === ho.id);
+    if (!m || !m.local) { toast('That song isn’t downloaded on this device yet', null, false, 'puzzled'); return; }
+    play(m);
+    const seekTo = () => { try { aud.currentTime = ho.pos; } catch {} aud.removeEventListener('loadedmetadata', seekTo); };
+    if (aud.readyState >= 1) seekTo(); else aud.addEventListener('loadedmetadata', seekTo);
+  };
+  no.onclick = () => { closeAlbumPreview(); done(); };
+  box.append(yes, no);
 }
 
 </script>
