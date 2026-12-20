@@ -1704,7 +1704,22 @@ function closeMenus() {
   $('more').classList.remove('open'); $('bMore').setAttribute('aria-expanded', 'false');
 }
 $('plname').onclick = e => { e.stopPropagation(); const o = !$('hdr').classList.contains('open'); closeMenus(); $('hdr').classList.toggle('open', o); $('plname').setAttribute('aria-expanded', o); };
-$('bMore').onclick = e => { e.stopPropagation(); const o = !$('more').classList.contains('open'); closeMenus(); $('more').classList.toggle('open', o); $('bMore').setAttribute('aria-expanded', o); };
+// The song's "…" menu floats above everything (like right-click), beside the button in the space
+// next to the player, so the cover strip and other controls can't cover it or be covered by it.
+let moreCtx = null, moreShutAt = 0;
+addEventListener('pointerdown', e => { if (ctxEl && ctxEl === moreCtx && $('bMore').contains(e.target)) moreShutAt = Date.now(); }, true);
+$('bMore').onclick = e => {
+  e.stopPropagation();
+  if (Date.now() - moreShutAt < 400) { moreShutAt = 0; return; }        // second click closes it
+  const items = [...$('more').querySelectorAll('.menu button')].filter(b => !b.hidden)
+    .map(b => ({ label: b.textContent, icon: '', act: () => b.onclick() }));
+  const r = $('bMore').getBoundingClientRect();
+  const right = innerWidth - r.right > 240;                               // room beside the player?
+  ctxMenu(right ? r.right + 10 : r.right - 230, right ? r.top - 6 : r.bottom + 8, items);
+  moreCtx = ctxEl; $('bMore').setAttribute('aria-expanded', 'true');
+  new MutationObserver((_, o) => { if (!moreCtx?.isConnected) { $('bMore').setAttribute('aria-expanded', 'false'); o.disconnect(); } })
+    .observe(document.body, { childList: true });
+};
 document.addEventListener('click', e => { if (!e.target.closest('.panel,.menu')) closeMenus(); if (!e.target.closest('.pop,.tile.missing')) closePop(); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { closeMenus(); closeAsk(); closePop(); }
@@ -1756,7 +1771,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-19.9';
+const PAGE_VERSION = '2026-12-20.1';
 let versionWarned = false;
 async function checkVersion() {
   try {
