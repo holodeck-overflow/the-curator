@@ -60,7 +60,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.20.31"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.20.32"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -685,6 +685,13 @@ def first_run_tools():
     if not ANDROID and os.name == "nt" and not find_ytdlp() and not settings().get("tools_auto_tried"):
         save_settings(tools_auto_tried=datetime.now().isoformat(timespec="seconds"))
         setup_tools()
+    if not ANDROID and os.name == "nt" and not settings().get("sound_auto_tried"):   # listening: librosa, once
+        save_settings(sound_auto_tried=datetime.now().isoformat(timespec="seconds"))
+        try:
+            if not EARS.installed():
+                EARS.setup(deep=False)
+        except Exception as e:
+            print("Listening setup:", e)
 
 
 def update_ytdlp(force=False):
@@ -1533,6 +1540,10 @@ def taste_section(i):
 
 
 def update_taste_note():
+    try:
+        learn_weights()
+    except Exception as e:
+        print("Self-tuning:", e)
     path = SIGNALS / TASTE_NOTE
     if not path.is_file():
         return
@@ -2503,19 +2514,28 @@ def radio(data):
         have = {t["label"] for s in all_signals() + deleted_signals() + radio_signals() for t in s["tracks"]}
         have |= {s["source"] for s in all_signals() + radio_signals()}
         seeds = sorted([e for e in evidence if e["weight"] > 0], key=lambda e: -e["weight"])[:3]
+        # what the songs you're enjoying right now sound like (hearted ones count more), for listening to candidates
+        fav = [i for i, w in sorted(weight.items(), key=lambda x: -x[1]) if w > 0 for _ in range(min(3, int(w)))]
+        if parent and parent.get("sourceId"):
+            fav += [parent["sourceId"]] * max(1, round(2 * anchor))
+        prof = EARS.profile(fav) if fav else None
         picks, how = [], "online"
         if internet():
             try:
-                picks = _radio_online(seeds, evidence, have, avoid, anchor, wander)
+                picks = _radio_online(seeds, evidence, have, avoid, anchor, wander, prof)
             except Exception as e:
                 print(f"[radio] going offline: {e}", flush=True)
         if not picks:
             how = "offline"
             skip_ids = {t["id"] for x in [parent, sess] for t in (x or {}).get("tracks", [])} | {(parent or {}).get("sourceId")}
-            picks = _radio_offline(evidence, skip_ids, avoid)
+            picks = _radio_offline(evidence, skip_ids, avoid, prof)
         if not picks:
             raise ValueError("Couldn't find more songs right now.")
         add_rows(sess_path, picks)
+        try:
+            TUNER.record([dict(p["c"], label=p["label"]) for p in picks if p.get("c")], rel_name(sess_path), "endless")
+        except Exception as e:
+            print("Self-tuning:", e)
         new_ids = [p["id"] for p in picks]
         if how == "online":
             start_downloads({"signal": RADIO, "tracks": [{"id": p["id"], "label": p["label"]} for p in picks]})
@@ -2525,7 +2545,7 @@ def radio(data):
                 "tracks": [dict(t, local=local.get(t["id"], "")) for t in out["tracks"] if t["id"] in new_ids]}
 
 
-def _radio_online(seeds, evidence, have, avoid, anchor, wander):
+def _radio_online(seeds, evidence, have, avoid, anchor, wander, prof=None):
     mb = curator_sources.Ensemble(curator_threads.MusicBrainz(DATA / "cache" / "musicbrainz", kb=knowledge()),
                                   knowledge(), DATA / "cache" / "sources", lastfm_key=settings().get("lastfm_key", ""),
                                   discogs_token=settings().get("discogs_token", ""))
@@ -2553,14 +2573,38 @@ def _radio_online(seeds, evidence, have, avoid, anchor, wander):
     have_n = {curator_engine.norm(x) for x in have}
     # close: near the seeds and on a thread; wander: further out, still on a thread
     lo, hi = (-.7, .35) if wander else (-.1, .9)
+    W = TUNER.weights()
     pool = []
     for c in hood["cands"]:
         label = f"{c['artist']} — {c['title']}"
         if curator_engine.norm(label) in have_n or c["artist"].lower() in avoid or c.get("drop"):
             continue
-        fit = c.get("tscore", 0) * 2 + (1 if lo <= c["close"] <= hi else 0) - (.6 if c["ring"] == 0 and anchor < .5 else 0)
+        fit = (W["thread"] / .15) * 2 * c.get("tscore", 0) + (1 if lo <= c["close"] <= hi else 0) \
+            - (.6 if c["ring"] == 0 and anchor < .5 else 0)
         pool.append((fit, c))
     pool.sort(key=lambda x: -x[0])
+    # listen to the front-runners' previews: songs that sound like what you're enjoying move up
+    if prof and not ANDROID and EARS.installed():
+        front = [c for _, c in pool[:16]]
+        try:
+            EARS.score(front, prof, limit=16)
+        except Exception as e:
+            print("[radio] listening:", e)
+        k = (W["sound"] / .2) * 1.5
+        def first(p):
+            got, arts = [], set()
+            for _, c in p:
+                if c["artist"].lower() not in arts and len(got) < RADIO_BATCH:
+                    arts.add(c["artist"].lower()); got.append(f"{c['artist']} — {c['title']}")
+            return got
+        before = first(pool)
+        pool = sorted(((f + k * (c.get("sound") or 0), c) for f, c in pool), key=lambda x: -x[0])
+        after = first(pool)
+        heard = sum(1 for c in front if c.get("sound") is not None)
+        if heard:
+            TUNER.note_run({"kind": "endless", "heard": heard, "seed": seeds[0]["label"] if seeds else "",
+                            "where": "Endless play", "in": [x for x in after if x not in before],
+                            "out": [x for x in before if x not in after]})
     out, artists = [], set()
     for fit, c in pool:
         if len(out) >= RADIO_BATCH or c["artist"].lower() in artists:
@@ -2572,11 +2616,13 @@ def _radio_online(seeds, evidence, have, avoid, anchor, wander):
         artists.add(c["artist"].lower())
         why = curator_threads.why(c, hood["A"]["name"], hood["era0"], lambda y: f"{y // 10 * 10}s") or \
             f"Grown from {hood['A']['name']}."
-        out.append({"id": vid, "label": f"{c['artist']} — {c['title']}", "score": c["close"], "why": why})
+        if (c.get("sound") or 0) >= .5:
+            why = why.rstrip() + " Sounds like the songs you're enjoying."
+        out.append({"id": vid, "label": f"{c['artist']} — {c['title']}", "score": c["close"], "why": why, "c": c})
     return out
 
 
-def _radio_offline(evidence, skip_ids, avoid):
+def _radio_offline(evidence, skip_ids, avoid, prof=None):
     """No internet: songs already downloaded, on your threads by what the knowledge base knows, not played lately."""
     local = local_files()
     recent_ids = {r.get("id") for r in read_listens()[-300:]}
@@ -2599,7 +2645,18 @@ def _radio_offline(evidence, skip_ids, avoid):
             rec = kb.get("mix-artist:" + curator_threads.norm(artist), fresh=False)
             fit = sum(want.get(tag, 0) * v for tag, v in (rec or {}).get("tags", {}).items())
             fit += 2 if t["feel"] in ("love", "up") else 0
+            snd = EARS.sound_of(t["id"]) if prof else None     # measured on the PC, synced to the phone too
+            if snd:
+                sim = curator_sound.cosine(snd.get("clap"), prof.get("clap")) if snd.get("clap") and prof.get("clap") \
+                    else curator_sound.cosine(snd["vec"], prof["vec"])
+                t = dict(t, _sound=sim or 0)
             pool.append((fit, t, s))
+    sims = [t["_sound"] for _, t, _ in pool if "_sound" in t]
+    if len(sims) >= 4:                                     # how much more alike than the rest, as in sound.py
+        mu = sum(sims) / len(sims)
+        sd = (sum((x - mu) ** 2 for x in sims) / len(sims)) ** .5 or 1
+        k = (TUNER.weights()["sound"] / .2) * 3
+        pool = [(f + k * max(-1, min(1, (t["_sound"] - mu) / (2 * sd))) if "_sound" in t else f, t, s) for f, t, s in pool]
     pool.sort(key=lambda x: -x[0])
     out, artists = [], set()
     for fit, t, s in pool:
@@ -2965,6 +3022,7 @@ def _generate(data):
         eng = curator_engine.Engine(curator_engine.Deezer(DATA / "cache" / "deezer"), progress,
                                     era_lookup=r.artist_era if r else None, prefetch=r.prefetch if r else None)
         res, by, ai_note = None, "curator engine", ""
+        eng.weights = TUNER.weights()
         try:
             eng.sound = sound_hook(sigs, vid, lean)
         except Exception as ex:
@@ -3036,6 +3094,12 @@ def _generate(data):
         text = text.replace("grown_by: curator engine", f"grown_by: {by}", 1).replace(
             ", generated by the Curator from", f", generated by the {'AI curator' if 'AI' in by else 'Curator'} from", 1)
         path.write_text(text, encoding="utf-8")
+        try:
+            TUNER.record(res["tracks"], path.name, "signal")
+            if res.get("sound_effect"):
+                TUNER.note_run(dict(res["sound_effect"], where=name, seed=seed_label, kind="signal"))
+        except Exception as e:
+            print("Self-tuning:", e)
         with gen_lock:
             gen.update(running=False, stage="Done", file=path.name)
     except Exception as e:
@@ -3045,6 +3109,62 @@ def _generate(data):
 
 import sound as curator_sound            # noqa: E402  (sound.py: listening to the songs themselves)
 EARS = curator_sound.Ears(DATA, lambda: find_ffmpeg(), ANDROID, ua=UA)
+import tuning as curator_tuning          # noqa: E402  (tuning.py: the engine tunes its own weights from what you keep)
+TUNER = curator_tuning.Tuner(DATA)
+
+
+def learn_weights():
+    """Step 4: from how you treated the songs the engine picked, how much each of its reasons should count."""
+    songs, _ = listening_stats()
+    by_key = {}
+    for s in all_signals() + radio_signals() + deleted_signals():
+        if s.get("private"):
+            continue
+        for t in s["tracks"]:
+            by_key.setdefault(curator_tuning.norm(t["label"]), t)
+    return TUNER.learn(by_key, songs)
+
+
+def tuning_action(d):
+    if "on" in d:
+        TUNER.set_on(d["on"])
+    learn_weights()
+    return learning_view()
+
+
+def learning_view():
+    """Everything the page shows about how the Curator learns: listening, the sound map, self-tuning."""
+    sigs = all_signals()
+    feel = {}
+    for s in sigs + radio_signals():
+        for t in s["tracks"]:
+            if t["id"] not in feel or t["feel"]:
+                feel[t["id"]] = (t["label"], t["feel"], s["title"])
+    for s in sigs:
+        if s.get("sourceId") and s["sourceId"] not in feel:
+            feel[s["sourceId"]] = (s["source"], s.get("sourceFeel") or "", s["title"])
+    pts, meta = [], []
+    for vid, (label, f, where) in feel.items():
+        snd = EARS.sound_of(vid)
+        if snd and snd.get("vec"):
+            pts.append(snd["vec"]); meta.append((vid, label, f, where, snd.get("feat") or {}))
+    pts, meta = pts[:600], meta[:600]
+    xy = curator_tuning.project(pts) if pts else []
+    loved = set(loved_ids(sigs))
+    prof = EARS.profile(list(loved))
+    centre = None
+    if prof and pts:
+        idx = [i for i, m in enumerate(meta) if m[0] in loved]
+        if idx:
+            centre = (round(sum(xy[i][0] for i in idx) / len(idx), 3), round(sum(xy[i][1] for i in idx) / len(idx), 3))
+    dots = [{"id": m[0], "label": m[1], "feel": m[2], "where": m[3], "x": p[0], "y": p[1],
+             "tempo": m[4].get("tempo"), "key": m[4].get("key"),
+             "near": round(curator_sound.cosine(EARS.store[m[0]].get("clap") or EARS.store[m[0]]["vec"],
+                                                (prof.get("clap") if EARS.store[m[0]].get("clap") else prof["vec"])) or 0, 2) if prof else None}
+            for m, p in zip(meta, xy)]
+    total = len(feel)
+    return {"sound": dict(EARS.status(), android=ANDROID, library=total, mapped=len(dots), loved=len(loved & {m[0] for m in meta})),
+            "map": dots, "centre": centre, "tuning": TUNER.view()}
 
 
 def sound_action(d):
@@ -3419,6 +3539,8 @@ class Handler(SimpleHTTPRequestHandler):
                                                       [{"title": s["title"], "created": s["created"]} for s in all_signals()]))
         elif self.path.startswith("/api/sound"):
             self.send_json(EARS.status())
+        elif self.path.startswith("/api/learning"):
+            self.send_json(learning_view())
         elif self.path.startswith("/api/liner"):
             self.send_json(liner_notes(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)))
         elif self.path.startswith("/api/threads"):
@@ -3459,7 +3581,7 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/gain": lambda d: GAINS.set(d.get("id"), d.get("gain", 1)),
                   "/api/share": lambda d: {"code": curator_extras.share_code(parse(signal_path(d.get("file"))))},
                   "/api/import": import_shared, "/api/lastfm": lastfm_action,
-                  "/api/radio": radio, "/api/health-fix": fix_library, "/api/sound": sound_action, "/api/thread-toggle": thread_toggle, "/api/tools/setup": setup_tools, "/api/redownload": redownload,
+                  "/api/radio": radio, "/api/health-fix": fix_library, "/api/sound": sound_action, "/api/tuning": tuning_action, "/api/thread-toggle": thread_toggle, "/api/tools/setup": setup_tools, "/api/redownload": redownload,
                   "/api/export-m3u": export_m3u, "/api/album-feel": album_feel, "/api/album-delete": delete_album, "/api/block": block_action, "/api/private": private_action, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
                   "/api/relink": relink, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
@@ -3518,7 +3640,7 @@ def restart_on_change(server):
     """When server.py is updated, stop cleanly with exit code 3; Start curator.bat runs it again."""
     files = [Path(__file__), HERE / "engine.py", HERE / "ai.py", HERE / "research.py", HERE / "threads.py",
              HERE / "sources.py", HERE / "kb.py", HERE / "updater.py", HERE / "net.py", HERE / "extras.py",
-             HERE / "sync.py", HERE / "sound.py", HERE / "sound_worker.py"]
+             HERE / "sync.py", HERE / "sound.py", HERE / "sound_worker.py", HERE / "tuning.py"]
     stamp = lambda: tuple(f.stat().st_mtime if f.is_file() else 0 for f in files)
     seen = stamp()
     while True:
@@ -3576,7 +3698,7 @@ def main():
         SYNC = curator_sync.Sync(DATA, ANDROID, {
             "profile_paths": profile_paths, "active": lambda: profiles_data()["active"], "profile_name": profile_name,
             "listen_lock": listen_lock, "local_files": local_files, "local_path": local_path, "library": library,
-            "import_code": lambda code: import_shared({"code": code}), "import_profile": import_profile_bytes, "sound": EARS,
+            "import_code": lambda code: import_shared({"code": code}), "import_profile": import_profile_bytes, "sound": EARS, "tuner": TUNER,
             "changed": lambda: renumber()})
     except Exception as e:
         print(f"Wi-Fi sync couldn't start: {e}")

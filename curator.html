@@ -565,6 +565,21 @@
   .healthLink[hidden]{display:none}
   .revnums{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:12px 10px;margin:6px 0 4px}
   .revnums b{display:block;font-size:22px;font-weight:500}.revnums span{font-size:11px;color:var(--mute)}
+  .lmap{position:relative;margin:6px 0 2px;border:1px solid var(--faint);border-radius:8px;overflow:hidden}
+  .lmap canvas{display:block;width:100%;height:300px;cursor:crosshair}
+  .lmap .ltip{position:absolute;pointer-events:none;background:rgba(10,10,10,.92);border:1px solid var(--faint);border-radius:6px;
+    padding:6px 8px;font-size:12px;max-width:240px;line-height:1.4}
+  .lmap .ltip small{display:block;color:var(--mute)}
+  .lkey{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--mute);margin:4px 0 0}
+  .lkey i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle}
+  .ltune{display:grid;grid-template-columns:minmax(110px,150px) 1fr;gap:4px 12px;align-items:center;margin:6px 0}
+  .ltune b{font-weight:500;font-size:13px}
+  .ltune .lbar{position:relative;height:6px;background:var(--faint);border-radius:3px}
+  .ltune .lbar i{position:absolute;top:0;bottom:0;left:0;border-radius:3px;background:var(--ink)}
+  .ltune .lbar u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--mute)}
+  .ltune p{grid-column:2;margin:0 0 8px;font-size:12px;color:var(--mute);line-height:1.4}
+  .lruns{list-style:none;padding:0;margin:4px 0;font-size:12px;line-height:1.5}
+  .lruns li{padding:6px 0;border-top:1px solid var(--faint)}.lruns small{color:var(--mute)}
   .revbars{display:flex;gap:6px;align-items:flex-end;height:90px;margin:4px 0}
   .revbars div{flex:1;display:flex;flex-direction:column;align-items:center;height:100%;justify-content:flex-end}
   .revbars i{display:block;width:100%;background:rgba(244,241,236,.55);border-radius:3px 3px 0 0;min-height:2px}
@@ -1975,7 +1990,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-20.31';
+const PAGE_VERSION = '2026-12-20.32';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -4351,11 +4366,13 @@ async function showSound() {
   let s; try { s = await api('/api/sound'); } catch { return; }
   box.innerHTML = ''; box.appendChild(el('h3', null, 'Listening'));
   const line = (t, cls) => box.appendChild(el('div', cls || null, t));
-  if (!s.available) { line(s.songs ? `${s.songs} songs measured on your PC have arrived through Wi-Fi sync, and new signals here use them.` : 'Listening runs on your PC; what it hears arrives here through Wi-Fi sync.'); return; }
+  const how = el('button', null, 'See how it’s learning'); how.onclick = () => { $('fx').classList.remove('on'); openLearning(); };
+  if (!s.available) { line(s.songs ? `${s.songs} songs measured on your PC have arrived through Wi-Fi sync, and Endless play here uses them.` : 'Listening runs on your PC; what it hears arrives here through Wi-Fi sync.'); box.appendChild(how); return; }
   line('The Curator can listen to your songs, and to the previews of new candidates, so signals follow how songs sound, not only how they’re tagged.', 'shnote');
   if (s.job.running) { line((s.job.step || 'Setting up') + '…'); setTimeout(showSound, 3000); return; }
   if (s.job.error) line(s.job.error);
   if (!s.librosa) {
+    box.appendChild(how);
     const b = el('button', null, 'Set up listening (librosa, about 250 MB)'); b.onclick = async () => { b.disabled = true; try { await api('/api/sound', { action: 'setup' }); } catch (e) { toast(e.message); } showSound(); }; box.appendChild(b);
     return;
   }
@@ -4364,8 +4381,90 @@ async function showSound() {
     d.onclick = async () => { d.disabled = true; try { await api('/api/sound', { action: 'deep' }); } catch (e) { toast(e.message); } showSound(); }; box.appendChild(d); }
   const p = el('button', null, s.paused ? 'Resume listening to the library' : 'Pause listening to the library');
   p.onclick = async () => { await api('/api/sound', { action: s.paused ? 'resume' : 'pause' }); showSound(); }; box.appendChild(p);
+  box.appendChild(how);
 }
 $('gear').addEventListener('click', () => { if ($('fx').classList.contains('on')) showSound(); });
+
+/* ================= how the Curator learns: listening, the sound map, self-tuning ================= */
+async function openLearning() {
+  closeMenus();
+  const box = $('apvBody'); box.innerHTML = '<p class="aempty">Gathering what it has learned…</p>'; $('apv').classList.add('on');
+  let r; try { r = await api('/api/learning'); } catch (e) { closeAlbumPreview(); toast(e.message); return; }
+  box.innerHTML = '';
+  const top = el('div', 'apvTop'); const t = el('div');
+  t.append(el('b', null, 'How the Curator learns'), el('small', null, 'What it hears in your songs, and how it tunes itself from what you keep and skip'));
+  top.appendChild(t); box.appendChild(top);
+  const s = r.sound, tu = r.tuning;
+  const nums = el('div', 'revnums');
+  [[s.songs, 'songs listened to'], [s.library, 'songs in your playlists'], [tu.picks, 'picks written down'], [tu.good, 'of them you liked'], [tu.bad, 'you skipped or turned down']]
+    .forEach(([n, l]) => { const d = el('div'); d.append(el('b', null, String(n ?? 0)), el('span', null, l)); nums.appendChild(d); });
+  box.appendChild(nums);
+
+  // 1. listening
+  box.appendChild(el('p', 'shsub', 'Listening'));
+  const state = s.android ? (s.songs ? `Your PC measures how songs sound and sends it here through Wi-Fi sync: ${s.songs} songs so far. Endless play on the phone uses them when it picks from downloaded songs.` : 'Listening runs on your PC; what it hears arrives here through Wi-Fi sync. Nothing has arrived yet.')
+    : !s.librosa ? (s.job && s.job.running ? `Setting up: ${s.job.step || 'installing'}…` : 'Not set up yet. Settings → Listening → Set up listening.')
+    : `Set up${s.clap ? ', with deep listening (CLAP)' : ' (librosa: tempo, key, energy, brightness, timbre)'}. ${s.paused ? 'Paused.' : s.now ? 'Now listening to: ' + s.now : 'Your downloaded songs are all measured; new ones are measured when the music stops.'}`;
+  box.appendChild(el('p', null, state));
+  box.appendChild(el('p', 'shnote', 'When a signal is grown, the Curator plays the 30-second previews of the candidates and compares each with the songs you’ve hearted or thumbed up. Ones that sound closer move up the list. Endless play does the same with what you’re enjoying in that session.'));
+
+  // 2. the sound map
+  if (r.map.length >= 3) {
+    box.appendChild(el('p', 'shsub', 'Your songs by how they sound'));
+    const wrap = el('div', 'lmap'); const cv = document.createElement('canvas'); const tip = el('div', 'ltip'); tip.hidden = true;
+    wrap.append(cv, tip); box.appendChild(wrap);
+    const col = { love: '#ff5d6c', up: '#7fb4ff', down: 'rgba(244,241,236,.22)', '': 'rgba(244,241,236,.55)' };
+    const xs = r.map.map(d => d.x), ys = r.map.map(d => d.y);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    let pts = [];
+    const draw = () => {
+      const W = cv.clientWidth, H = cv.clientHeight, dpr = devicePixelRatio || 1; cv.width = W * dpr; cv.height = H * dpr;
+      const g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+      const px = x => 16 + (x - x0) / ((x1 - x0) || 1) * (W - 32), py = y => 16 + (y - y0) / ((y1 - y0) || 1) * (H - 32);
+      if (r.centre) { g.beginPath(); g.arc(px(r.centre[0]), py(r.centre[1]), 38, 0, 7); g.fillStyle = 'rgba(255,93,108,.08)'; g.fill();
+        g.strokeStyle = 'rgba(255,93,108,.5)'; g.setLineDash([3, 4]); g.stroke(); g.setLineDash([]);
+        g.fillStyle = 'rgba(255,93,108,.8)'; g.font = '11px system-ui'; g.fillText('what you love sounds like', px(r.centre[0]) - 62, py(r.centre[1]) - 44); }
+      pts = r.map.map(d => ({ d, X: px(d.x), Y: py(d.y) }));
+      for (const order of ['', 'down', 'up', 'love']) for (const p of pts) if ((p.d.feel || '') === order) {
+        g.beginPath(); g.arc(p.X, p.Y, order === 'love' ? 4.5 : order === 'up' ? 4 : 3, 0, 7); g.fillStyle = col[order]; g.fill(); }
+    };
+    requestAnimationFrame(draw); addEventListener('resize', draw);
+    const near = e => { const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+      let best = null, bd = 400; for (const p of pts) { const dd = (p.X - x) ** 2 + (p.Y - y) ** 2; if (dd < bd) { bd = dd; best = p; } } return [best, x, y]; };
+    const show = e => { const [p, x, y] = near(e); if (!p) { tip.hidden = true; return; }
+      tip.innerHTML = ''; tip.append(el('div', null, p.d.label), el('small', null, [p.d.tempo ? Math.round(p.d.tempo) + ' BPM' : '', p.d.key,
+        p.d.near != null ? `${Math.round(Math.max(0, p.d.near) * 100)}% like your favourites` : '', p.d.where].filter(Boolean).join(' · ')));
+      tip.hidden = false; tip.style.left = Math.min(x + 12, cv.clientWidth - 250) + 'px'; tip.style.top = Math.max(4, y - 50) + 'px'; };
+    cv.addEventListener('pointermove', show); cv.addEventListener('pointerdown', show); cv.addEventListener('pointerleave', () => { tip.hidden = true; });
+    const key = el('div', 'lkey');
+    [['love', 'hearted'], ['up', 'thumbs up'], ['', 'the rest'], ['down', 'thumbs down']].forEach(([k, l]) => { const sp = el('span'); const i = el('i'); i.style.background = col[k]; sp.append(i, l); key.appendChild(sp); });
+    box.appendChild(key);
+    box.appendChild(el('p', 'shnote', `${r.map.length} songs placed by tempo, loudness, brightness and timbre${s.clap ? ' (and CLAP)' : ''}: songs that sound alike sit close together. The two directions are whatever separates your songs most. Point at a dot to see the song.`));
+  } else if (!s.android && s.librosa) box.appendChild(el('p', 'shnote', 'The map of your songs appears once a few downloaded songs have been listened to.'));
+
+  // 3. what listening changed
+  const runs = tu.runs || [];
+  box.appendChild(el('p', 'shsub', 'What listening changed'));
+  if (!runs.length) box.appendChild(el('p', 'shnote', 'Nothing yet: the next signal or Endless play batch grown with listening set up will show here.'));
+  else { const ul = el('ul', 'lruns'); runs.slice(0, 10).forEach(x => { const li = el('li');
+      li.append(el('div', null, `${x.kind === 'endless' ? 'Endless play' : x.where}${x.seed ? ' · from ' + x.seed : ''}`),
+        el('small', null, `Listened to ${x.heard} previews. ` + (x.in && x.in.length ? `Brought in ${x.in.slice(0, 3).join(', ')}${x.in.length > 3 ? ' and more' : ''}` + (x.out && x.out.length ? ` in place of ${x.out.slice(0, 3).join(', ')}` : '') + '.' : 'Agreed with the other reasons: same picks without it.')));
+      ul.appendChild(li); }); box.appendChild(ul); }
+
+  // 4. self-tuning
+  box.appendChild(el('p', 'shsub', 'Self-tuning'));
+  const tg = el('label', 'shchk'); const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = tu.on;
+  cb.onchange = async () => { try { await api('/api/tuning', { on: cb.checked }); openLearning(); } catch (e) { toast(e.message); } };
+  tg.append(cb, ' Let the engine tune itself from what you keep and skip'); box.appendChild(tg);
+  box.appendChild(el('p', 'shnote', `Every song the engine picks is written down with its reasons. A heart, a thumbs up, or playing it through and coming back counts as liked; a thumbs down, removing it, or skipping it early counts as not. ${tu.judged ? `${tu.judged} picks have a verdict so far.` : 'No verdicts yet.'} Changes stay small until there’s enough evidence, and each reason stays between 0.4× and 2.5× its starting weight.`));
+  const grid = el('div', 'ltune'); const most = 2.5;
+  tu.features.forEach(f => { const bar = el('div', 'lbar'); const fill = el('i'); fill.style.width = Math.min(100, f.mult / most * 100) + '%';
+    const mark = el('u'); mark.style.left = (1 / most * 100) + '%'; mark.title = 'starting weight'; bar.append(fill, mark);
+    const nm = el('b', null, f.name + (Math.abs(f.mult - 1) >= .05 ? ` · ${f.mult}×` : '')); nm.title = f.what;
+    grid.append(nm, bar, el('p', null, f.say)); });
+  box.appendChild(grid);
+  if (tu.updated) box.appendChild(el('p', 'shnote', 'Last tuned ' + ago(tu.updated) + '. It retunes whenever your listening goes quiet for a moment.'));
+}
 
 </script>
 </body>

@@ -1080,6 +1080,11 @@ class Sync:
             give = list(mine_s - theirs_s)[:3000]
             if give:
                 self._call(pid, "/sync/sound-put", {"entries": ears.get(give)}, timeout=120)
+        tuner = self.h.get("tuner")                    # the engine's picks and their reasons, for self-tuning
+        if tuner and theirs.get("picks") is not None and theirs["picks"] != len(tuner.picks()):
+            self.step(name, "What the engine has learned")
+            r = self._call(pid, "/sync/picks", {"rows": tuner.picks()}, timeout=120)
+            tuner.merge(r.get("rows") or [])
         bits = [f"{n} {w}" for n, w in ((got, "in"), (sent, "out"), (merged, "merged"), (gone, "removed")) if n]
         result = ("playlists " + ", ".join(bits)) if bits else "playlists already the same"
         if added:
@@ -1293,7 +1298,8 @@ class Sync:
                             except OSError:
                                 pass
                         out = {"proto": 2, "files": man, "mtimes": mt, "prefs": svc.cfg["prefs"], "songs": svc.cfg["songs"],
-                               "sound_ids": svc.h["sound"].ids() if svc.h.get("sound") else None}
+                               "sound_ids": svc.h["sound"].ids() if svc.h.get("sound") else None,
+                               "picks": len(svc.h["tuner"].picks()) if svc.h.get("tuner") else None}
                         if svc.cfg["songs"] or q.get("songs"):         # only when someone copies songs
                             out["songs_list"] = svc._song_list()
                         return self._send(out)
@@ -1321,6 +1327,9 @@ class Sync:
                         return self._send({"ok": True})
                     if u.path == "/sync/sound-get" and svc.h.get("sound"):
                         return self._send({"entries": svc.h["sound"].get([str(i) for i in d.get("ids") or []][:3000])})
+                    if u.path == "/sync/picks" and svc.h.get("tuner"):
+                        return self._send({"rows": svc.h["tuner"].picks(),
+                                           "added": svc.h["tuner"].merge(d.get("rows") or [])})
                     if u.path == "/sync/sound-put" and svc.h.get("sound"):
                         return self._send({"added": svc.h["sound"].put(d.get("entries") or {})})
                     if u.path == "/sync/listens":

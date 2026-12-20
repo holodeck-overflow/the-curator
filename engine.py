@@ -129,6 +129,7 @@ class Engine:
         self._artist = {}
         self._genres = None
         self.related = None                   # more neighbours from elsewhere (ListenBrainz), beside Deezer's
+        self.weights = None                   # self-tuning (tuning.py): how much each reason counts; None = defaults
         self.sound = None                     # hood -> how many candidates were listened to (sound.py), if set up
 
     # ---------------- facts about artists
@@ -300,9 +301,11 @@ class Engine:
             c["close"] = max(-.95, min(.95, close))
         return {"seed": seed, "A": A, "era0": era0, "genre0": genre0, "cands": cands, "ring1": ring1}
 
-    def choose(self, hood, taste=None, exclude=(), size=12, prefer=None):
+    def choose(self, hood, taste=None, exclude=(), size=12, prefer=None, weights=None):
         """Fill the close-to-far ladder. prefer: candidate keys to favour (picks made by the AI curator)."""
         taste = taste or {}
+        W = {"thread": .15, "sound": .2, "lean": .45, "liked": .12, "hit": .08}
+        W.update(weights if weights is not None else (self.weights or {}))
         seed, A, era0, genre0, cands, ring1 = (hood[k] for k in ("seed", "A", "era0", "genre0", "cands", "ring1"))
         prefer = prefer or {}
         # the profile's taste
@@ -327,7 +330,8 @@ class Engine:
             if key in excl or key == seed_key or norm(c["artist"]) in dislikes or already(c) or c.get("drop"):
                 continue
             c["key"] = key
-            c["bonus"] = (.12 if norm(c["artist"]) in likes else 0) + prefer.get(key, 0)
+            c["liked"] = norm(c["artist"]) in likes
+            c["bonus"] = (W["liked"] if c["liked"] else 0) + prefer.get(key, 0)
             pool.append(c)
 
         # the ladder: close to far; more far slots when far picks have been landing
@@ -344,13 +348,14 @@ class Engine:
                 limit = 2 if c["aid"] == A["id"] else 1
                 if per_artist.get(c["aid"], 0) >= limit:
                     continue
-                cost = abs(c["close"] - tgt) - c["bonus"] - .15 * c.get("tscore", 0) - .45 * c.get("lean", 0) - .2 * c.get("sound", 0)
+                cost = abs(c["close"] - tgt) - c["bonus"] - W["thread"] * c.get("tscore", 0) - W["lean"] * c.get("lean", 0) \
+                    - W["sound"] * c.get("sound", 0)
                 if tgt < -.1 and c.get("far_ok") is False:
                     cost += .35                        # the far end keeps one of your threads while changing era or genre
                 if c["ring"] == 0 and c["pos"] == 0:
-                    cost += .08                        # past the most famous song
+                    cost += W["hit"]                   # past the most famous song
                 elif c["ring"] in (1, 2) and c.get("nth", 0) == 0:
-                    cost += .04                        # a neighbour's second or third best-known, over their biggest hit
+                    cost += W["hit"] / 2                        # a neighbour's second or third best-known, over their biggest hit
                 if cost < best_cost:
                     best, best_cost = c, cost
             if best:
@@ -493,6 +498,22 @@ class Engine:
         if heard:
             lin_notes.append(f"Listened to {heard} of the candidates' previews and leaned towards the ones that sound "
                              f"like the songs you love{' (and your own words for them)' if hood.get('words') else ''}.")
+            # what listening changed: the same choice with sound left out
+            w0 = dict(self.weights or {}, sound=0)
+            alt = self.choose(hood, taste, exclude, size, weights=w0)
+            lab = lambda c: f"{c['artist']} — {c['title']}"
+            mine, theirs = {lab(c) for c in res["tracks"]}, {lab(c) for c in alt["tracks"]}
+            came, went = [x for x in mine if x not in theirs], [x for x in theirs if x not in mine]
+            res["sound_effect"] = {"heard": heard, "in": came, "out": went}
+            if came:
+                lin_notes.append(f"Listening changed {len(came)} of the {len(res['tracks'])} picks: it brought in "
+                                 + ", ".join(came[:3]) + (" and more" if len(came) > 3 else "")
+                                 + " in place of " + ", ".join(went[:3]) + (" and more" if len(went) > 3 else "") + ".")
+            else:
+                lin_notes.append("Listening agreed with the other reasons: the picks would have been the same without it.")
+            for c in res["tracks"]:
+                if (c.get("sound") or 0) >= .5 and "sound" not in c["why"].lower():
+                    c["why"] = c["why"].rstrip() + " Sounds close to the songs you love."
         res["took"] = lin_notes + ([f"Left out {len(hood['filler'])} likely AI-made or filler artists ("
                                     + ", ".join(sorted(hood["filler"])[:3]) + ")."] if hood.get("filler") else []) + [
             "Your threads: " + "; ".join(f"{th['name']} (from {th['anchor']})" for th in threads[:4]) + "." if threads else
