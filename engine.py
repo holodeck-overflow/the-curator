@@ -39,6 +39,12 @@ LIVE = re.compile(r"\blive\b|\bin concert\b|\bunplugged\b", re.I)
 SEASONAL = re.compile(r"christmas|xmas|jingle bell|santa|silent night|we three kings|rudolph|noel|winter wonderland|holiday", re.I)
 
 
+# "artists" that are content farms or AI-made filler: generic mood names, and dozens of releases in a few years
+FILLER = re.compile(r"\b(relaxing|relaxation|sleep(ing)? music|study music|lo-?fi beats|meditation|spa music|"
+                    r"background music|baby lullab|white noise|chill(out)? (music|beats)|piano covers|"
+                    r"music for|healing|binaural|focus music|ambient music)\b", re.I)
+
+
 def norm(s):
     s = VERSION_NOISE.sub("", str(s or ""))
     return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
@@ -145,6 +151,7 @@ class Engine:
             if gid and gid > 0:
                 genres[gid] = genres.get(gid, 0) + 1
         years = sorted(y for y in years if 1900 <= y <= time.localtime().tm_year)
+        first, releases = (years[0] if years else None), len(albums)
         # the earliest release: catalogues are full of later reissues, which only ever add later dates.
         # Skip a lone early date that sits far before everything else (a mis-dated upload).
         while len(years) > 2 and years[1] - years[0] > 15:
@@ -158,7 +165,8 @@ class Engine:
             if better:
                 era = better
         genre = max(genres, key=genres.get) if genres else None
-        self._artist[aid] = {"era": era, "genre": genre}
+        self._artist[aid] = {"era": era, "genre": genre, "first": first, "releases": releases,
+                             "filler": bool(FILLER.search(name or "")) or (releases >= 60 and bool(first) and first >= 2018)}
         return self._artist[aid]
 
     def top(self, aid, n=10):
@@ -312,6 +320,9 @@ class Engine:
         pool = []
         for c in cands:
             key = norm(f"{c['artist']} {c['title']}")
+            if c["facts"].get("filler") or c.get("filler"):
+                hood["filler"] = hood.get("filler", set()) | {c["artist"]}
+                continue
             if key in excl or key == seed_key or norm(c["artist"]) in dislikes or already(c) or c.get("drop"):
                 continue
             c["key"] = key
@@ -367,19 +378,113 @@ class Engine:
                 "carrier": carrier, "tracks": chosen, "calls": self.dz.calls,
                 "reach": reach, "far_slots": n_far}
 
-    def grow_threads(self, artist, title, threads, mb, taste=None, exclude=(), size=12):
-        """The engine with threads: the same neighbourhood, then every candidate read against your threads."""
+    def add_artist(self, hood, name, ring, close, via, lineage="", n=2):
+        """Bring in an artist that isn't one of Deezer's neighbours (lineage, or a bridge): their lesser-known songs."""
+        have = {norm(c["artist"]) for c in hood["cands"]}
+        if norm(name) in have:
+            for c in hood["cands"]:                    # already a neighbour: just note the lineage
+                if norm(c["artist"]) == norm(name) and lineage and not c.get("lineage"):
+                    c["lineage"] = lineage
+            return 0
+        h = next((x for x in self.dz.data("/search/artist", q=name, limit=3) if norm(x.get("name")) == norm(name)), None)
+        if not h:
+            return 0
+        f = self.artist_facts(h["id"], h["name"])
+        era0, genre0 = hood["era0"], hood["genre0"]
+        added = 0
+        for j, t in enumerate(self.top(h["id"], n + 1)[1:] or self.top(h["id"], n)):     # past their biggest hit
+            gap = abs(f["era"] - era0) / 10 if f["era"] and era0 else 0
+            c = {"artist": h["name"], "aid": h["id"], "title": tidy(t["title"]), "rank": t.get("rank", 0), "ring": ring,
+                 "pos": j, "support": 1, "via": via, "facts": f, "nth": j + 1, "lineage": lineage, "gap": gap}
+            c["close"] = max(-.95, min(.95, close - min(.4, .1 * gap) - (0 if not f["genre"] or not genre0 or f["genre"] == genre0 else .08) - .05 * j))
+            hood["cands"].append(c); added += 1
+            if added >= n:
+                break
+        return added
+
+    def lineage_and_bridges(self, hood, mb, taste, threads, limit=8):
+        """Step 2 of hand-curation: who the seed's artist descends from or worked with (MusicBrainz, Wikidata,
+        Discogs credits), and bridges: artists you love who share the seed's sound, and their own lineage."""
+        A = hood["A"]
+        notes = []
+        if not hasattr(mb, "lineage"):
+            return notes
+        try:
+            kin = mb.lineage(A["name"])[:limit]
+        except Exception:
+            kin = []
+        n = 0
+        for i, (other, rel) in enumerate(kin):
+            self.progress("Following the lineage", i + 1, len(kin))
+            n += self.add_artist(hood, other, 1, .35 - .5 * i / max(1, len(kin)), A["name"], f"{A['name']} {rel} {other}")
+        if n:
+            notes.append(f"Lineage: followed {A['name']}'s links to " + ", ".join(o for o, _ in kin[:5]) + ".")
+        # bridges: loved artists whose tags share the seed's
+        seed_tags = set(hood.get("seed_tags") or [])
+        if seed_tags and taste:
+            bridges = []
+            for name in (taste.get("liked_artists") or [])[:20]:
+                if norm(name) == norm(A["name"]):
+                    continue
+                f = mb.artist(name) or {}
+                shared = [t for t in (f.get("tags") or {}) if t in seed_tags]
+                if len(shared) >= 2:
+                    bridges.append((name, shared))
+            for name, shared in bridges[:2]:
+                self.add_artist(hood, name, 1, .1, A["name"], f"a bridge through {name}, whom you love ({', '.join(shared[:2])})", n=1)
+                try:
+                    for other, rel in mb.lineage(name)[:3]:
+                        self.add_artist(hood, other, 2, -.25, name, f"{name} {rel} {other}", n=1)
+                except Exception:
+                    pass
+            if bridges:
+                notes.append("Bridges through artists you love who share its sound: " + ", ".join(b for b, _ in bridges[:2]) + ".")
+        return notes
+
+    def merge_hoods(self, hoods):
+        """Several seeds: one neighbourhood, where songs near more than one seed come closer."""
+        first = hoods[0]
+        seen = {}
+        for h in hoods:
+            for c in h["cands"]:
+                k = norm(f"{c['artist']} {c['title']}")
+                if k in seen:
+                    seen[k]["close"] = min(.95, max(seen[k]["close"], c["close"]) + .12)
+                    seen[k]["support"] = seen[k].get("support", 1) + 1
+                else:
+                    seen[k] = c
+        merged = dict(first, cands=list(seen.values()), ring1=[a for h in hoods for a in h["ring1"]][:30])
+        merged["extra_seeds"] = [norm(f"{h['A']['name']} {h['seed']['title']}") for h in hoods[1:]]
+        return merged
+
+    def grow_threads(self, artist, title, threads, mb, taste=None, exclude=(), size=12, more=()):
+        """The engine with threads: the same neighbourhood, then every candidate read against your threads.
+        more: other seed songs ("Artist — Title"), for a signal grown from several songs."""
         import threads as _threads
         self.related = getattr(mb, "similar", None)
         try:
             hood = self.neighbourhood(artist, title)
+            hoods = [hood]
+            for lab in list(more)[:3]:
+                a2, _, t2 = lab.partition(" — ")
+                try:
+                    hoods.append(self.neighbourhood(a2, t2 or a2))
+                except Exception:
+                    pass
+            if len(hoods) > 1:
+                hood = self.merge_hoods(hoods)
+                exclude = list(exclude) + [f"{h['A']['name']} — {h['seed']['title']}" for h in hoods]
         finally:
             self.related = None
+        seed_rec = mb.song(hood["A"]["name"], hood["seed"].get("title", "")) or mb.artist(hood["A"]["name"]) or {}
+        hood["seed_tags"] = sorted(seed_rec.get("tags") or {}, key=lambda t: -(seed_rec.get("tags") or {})[t])[:6]
+        lin_notes = self.lineage_and_bridges(hood, mb, taste or {}, threads)
         _threads.apply(hood, threads, mb, progress=lambda st, d, t: self.progress(st, d, t))
         hood["threads"] = threads
         res = self.choose(hood, taste, exclude, size)
         far = [t for t in res["tracks"] if t["close"] < -.1]
-        res["took"] = [
+        res["took"] = lin_notes + ([f"Left out {len(hood['filler'])} likely AI-made or filler artists ("
+                                    + ", ".join(sorted(hood["filler"])[:3]) + ")."] if hood.get("filler") else []) + [
             "Your threads: " + "; ".join(f"{th['name']} (from {th['anchor']})" for th in threads[:4]) + "." if threads else
             "No threads yet: heart or thumbs-up a few songs and the engine will follow what they share.",
             f"Far picks keep one of your threads but change era or genre: {sum(1 for t in far if t.get('far_ok'))} of {len(far)} do.",

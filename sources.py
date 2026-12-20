@@ -147,16 +147,59 @@ class Ensemble:
             c = ent.get("claims") or {}
             val = lambda p: [x["mainsnak"].get("datavalue", {}).get("value") for x in c.get(p, []) if x.get("mainsnak")]
             gids = [v["id"] for v in val("P136") if isinstance(v, dict)][:8]
-            labels = []
-            if gids:
+            infl = [v["id"] for v in val("P737") if isinstance(v, dict)][:10]          # influenced by
+            labels, names = [], {}
+            if gids or infl:
                 L = self.web.get("https://www.wikidata.org/w/api.php?" + urllib.parse.urlencode(
-                    {"action": "wbgetentities", "ids": "|".join(gids), "props": "labels", "languages": "en", "format": "json"}))
-                labels = [(((L or {}).get("entities") or {}).get(g, {}).get("labels") or {}).get("en", {}).get("value", "") for g in gids]
+                    {"action": "wbgetentities", "ids": "|".join(gids + infl), "props": "labels", "languages": "en", "format": "json"}))
+                lab = lambda g: (((L or {}).get("entities") or {}).get(g, {}).get("labels") or {}).get("en", {}).get("value", "")
+                labels = [lab(g) for g in gids]
+                names = [lab(g) for g in infl if lab(g)]
             out = {"qid": q, "mbid": next((v for v in val("P434") if isinstance(v, str)), ""),
-                   "genres": [re.sub(r"\s+music$", "", x) for x in labels if x],
+                   "genres": [re.sub(r"\s+music$", "", x) for x in labels if x], "influences": list(names or []),
                    "wiki": ((ent.get("sitelinks") or {}).get("enwiki") or {}).get("title", "")}
         self.mem[k] = out
         return out
+
+    LINEAGE = {"member of band": ("was in", "had in the band"), "collaboration": ("worked with", "worked with"),
+               "supporting musician": ("played with", "was backed by"), "vocal supporting musician": ("sang with", "was backed by"),
+               "instrumental supporting musician": ("played with", "was backed by"), "subgroup": ("grew out of", "led on to"),
+               "teacher": ("was taught by", "taught"), "founder": ("founded", "was founded by"), "tribute": ("paid tribute to", "was honoured by")}
+
+    def lineage(self, name, n=10):
+        """Who an artist descends from or worked with: [(other, how)], from MusicBrainz relations, Wikidata's
+        "influenced by" and Discogs credits kept in the knowledge base. Nearest kinds first."""
+        k = "lin:" + T.norm(name)
+        if k in self.mem:
+            return self.mem[k]
+        out = {}
+        try:
+            rec = self.mb.artist(name) or {}
+            mbid = rec.get("mbid") or (self.wikidata(name) or {}).get("mbid")
+            if mbid:
+                d = self.mb.get(f"/artist/{mbid}", inc="artist-rels") or {}
+                for r in d.get("relations") or []:
+                    other = (r.get("artist") or {}).get("name")
+                    words = self.LINEAGE.get(r.get("type"))
+                    if other and words and T.norm(other) != T.norm(name):
+                        out.setdefault(other, words[0] if r.get("direction") != "backward" else words[1])
+        except Exception:
+            pass
+        try:
+            for other in (self.wikidata(name) or {}).get("influences") or []:
+                out.setdefault(other, "was influenced by")
+        except Exception:
+            pass
+        try:
+            for b, role, src, via in (self.kb.links(name) if self.kb else [])[:30]:
+                out.setdefault(b, "made records with")
+        except Exception:
+            pass
+        order = ["was in", "had in the band", "grew out of", "led on to", "was influenced by", "worked with", "sang with",
+                 "played with", "was backed by", "was taught by", "taught", "founded", "was founded by", "made records with"]
+        res = sorted(out.items(), key=lambda x: order.index(x[1]) if x[1] in order else 99)[:n]
+        self.mem[k] = res
+        return res
 
     def listenbrainz_tags(self, mbid):
         d = self.web.get(f"https://api.listenbrainz.org/1/metadata/artist/?artist_mbids={mbid}&inc=tag")

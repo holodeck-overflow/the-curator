@@ -59,7 +59,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.20.24"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.20.25"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -1515,6 +1515,77 @@ def update_taste_note():
         print("Couldn't update the taste note:", e)
 
 
+MARK_T1, MARK_T2 = "<!-- threads:start -->", "<!-- threads:end -->"
+THREAD_LINE = re.compile(r"^- \[( |x|X)\] \*\*(.+?)\*\*", re.M)
+
+
+def muted_threads():
+    """Threads you've unticked in the Taste model note: new signals stop following them."""
+    try:
+        text = (SIGNALS / TASTE_NOTE).read_text(encoding="utf-8")
+    except OSError:
+        return set()
+    return {m.group(2).strip().lower() for m in THREAD_LINE.finditer(text) if m.group(1) == " "}
+
+
+def write_threads(ths):
+    """The threads the curator has learned, written into the Taste model note where you can see and untick them."""
+    path = SIGNALS / TASTE_NOTE
+    if not path.is_file():
+        return
+    muted = muted_threads()
+    lines = [MARK_T1, "## Threads the curator follows", "",
+             "What your favourite songs share, strongest first. New signals follow these; untick one (change `[x]` to "
+             "`[ ]`) and they stop following it.", ""]
+    for th in ths:
+        if th.get("lean"):
+            continue
+        tags = ", ".join(t for t, _ in th["tags"])
+        era = f"; {th['era'][0]}–{th['era'][1]}" if th.get("era") else ""
+        lines.append(f"- [{' ' if th['name'].lower() in muted else 'x'}] **{th['name']}** — carried best by {th['anchor']}"
+                     f" ({len(th.get('anchors') or [])} songs{era}); tags: {tags}")
+    for name in sorted(muted - {th["name"].lower() for th in ths}):
+        lines.append(f"- [ ] **{name}** — not among the strongest threads right now")
+    lines.append(MARK_T2)
+    section = "\n".join(lines)
+    try:
+        text = path.read_text(encoding="utf-8")
+        if MARK_T1 in text and MARK_T2 in text:
+            a, b = text.index(MARK_T1), text.index(MARK_T2) + len(MARK_T2)
+            new = text[:a] + section + text[b:]
+        else:
+            new = text.rstrip("\n") + "\n\n" + section + "\n"
+        if new != text:
+            path.write_text(new, encoding="utf-8")
+    except OSError as e:
+        print("Couldn't write the threads:", e)
+
+
+def threads_view():
+    try:
+        text = (SIGNALS / TASTE_NOTE).read_text(encoding="utf-8")
+    except OSError:
+        return {"threads": []}
+    out = []
+    if MARK_T1 in text:
+        part = text[text.index(MARK_T1):text.index(MARK_T2) if MARK_T2 in text else len(text)]
+        for line in part.splitlines():
+            m = THREAD_LINE.match(line)
+            if m:
+                out.append({"name": m.group(2).strip(), "on": m.group(1) != " ", "about": line[m.end():].strip(" —")})
+    return {"threads": out}
+
+
+def thread_toggle(d):
+    path = SIGNALS / TASTE_NOTE
+    name = clean(d.get("name"), 120)
+    text = path.read_text(encoding="utf-8")
+    want = "x" if d.get("on") else " "
+    new = re.sub(rf"^- \[( |x|X)\] \*\*{re.escape(name)}\*\*", f"- [{want}] **{name}**", text, count=1, flags=re.M)
+    path.write_text(new, encoding="utf-8")
+    return threads_view()
+
+
 def schedule_taste_update(delay=30):
     """Rewrite the note 30 s after listening goes quiet, not on every event."""
     global taste_timer
@@ -2707,6 +2778,10 @@ def generate(data):
             raise ValueError("Already generating a signal. Give it a moment.")
     query = clean(data.get("query") or data.get("label"), 300)
     lean = [clean(t, 60) for t in (data.get("feeling") or []) if clean(t, 60)][:5]
+    if data.get("seeds") and not query:
+        query = clean(data["seeds"][0].get("label"), 300)
+    if data.get("playlist") and not query:
+        query = "the playlist " + clean(data["playlist"], 200).rsplit(".md", 1)[0]
     if not query and not data.get("id") and not lean:
         raise ValueError("Pick a song to start from, or say how you feel.")
     if not query and not data.get("id"):
@@ -2722,6 +2797,21 @@ def _generate(data):
     try:
         lean = [clean(t, 60) for t in (data.get("feeling") or []) if clean(t, 60)][:5]
         lean_text = clean(data.get("feeling_text"), 200)
+        more = []
+        if data.get("playlist"):                # a whole playlist: its song plus the ones you loved most
+            ps = parse(signal_path(data["playlist"]))
+            picks = sorted([t for t in ps["tracks"] if not t["removed"] and not t["pending"]],
+                           key=lambda t: -({"love": 3, "up": 2}.get(t["feel"], 0) + (t["you"] or 0)))
+            seeds_ = ([{"id": ps["sourceId"], "label": ps["source"]}] if ps["sourceId"] else []) + \
+                     [{"id": t["id"], "label": t["label"]} for t in picks if t["feel"] in ("love", "up")]
+            seeds_ = seeds_ or [{"id": t["id"], "label": t["label"]} for t in picks[:3]]
+            data = dict(data, seeds=seeds_[:4], **{"from": data["playlist"]})
+        if data.get("seeds"):                   # several songs: the first is the source, the rest pull with it
+            ss = [s for s in data["seeds"] if s.get("label")][:4]
+            if not ss:
+                raise ValueError("Pick the songs to start from.")
+            data = dict(data, id=ss[0].get("id"), label=ss[0]["label"])
+            more = [clean(s["label"], 200) for s in ss[1:]]
         if data.get("id") and data.get("label"):
             vid, label = str(data["id"]), clean(data["label"], 200)
         elif data.get("query"):
@@ -2780,9 +2870,16 @@ def _generate(data):
                                           knowledge(), DATA / "cache" / "sources", lastfm_key=settings().get("lastfm_key", ""),
                                           discogs_token=settings().get("discogs_token", ""))
             ths = curator_threads.learn(thread_evidence(sigs + deleted_signals() + radio_signals()), mb, progress=progress)
+            write_threads(ths)
+            muted = muted_threads()
+            ths = [th for th in ths if th["name"].lower() not in muted]
             if lean:
                 ths = [curator_feeling.thread(lean, lean_text)] + ths
-            res = eng.grow_threads(artist, title, ths, mb, taste=taste, exclude=exclude)
+            res = eng.grow_threads(artist, title, ths, mb, taste=taste, exclude=exclude, more=more)
+            if more:
+                res["took"].insert(0, f"Grown from {len(more) + 1} songs together: {label}; " + "; ".join(more) + ".")
+            if muted:
+                res["took"].append("Not following the threads you unticked: " + ", ".join(sorted(muted)) + ".")
             if mb.failed:
                 res["took"].append(f"MusicBrainz couldn't be reached for {len(mb.failed)} lookups "
                                    f"({', '.join(mb.failed[:4])}); they'll be tried again next time.")
@@ -2829,6 +2926,45 @@ def _generate(data):
     except Exception as e:
         with gen_lock:
             gen.update(running=False, error=str(e) or "Something went wrong.", stage="")
+
+
+def liner_notes(q):
+    """A song's liner notes: what Wikipedia says about it (or its artist), its year and sound, and who played on it."""
+    artist, title = clean(q.get("artist", [""])[0], 120), clean(q.get("title", [""])[0], 160)
+    out = {"artist": artist, "title": title, "song": "", "about": "", "tags": [], "year": None, "credits": [], "links": [], "lineage": []}
+    try:
+        rec = knowledge().get("song:" + curator_threads.norm(f"{artist} {title}"), fresh=False) or \
+              knowledge().get("artist:" + curator_threads.norm(artist), fresh=False)
+        if rec:
+            out["tags"] = sorted(rec["tags"], key=lambda t: -rec["tags"][t])[:6]
+            out["year"] = rec.get("era")
+        seen = set()
+        for b, role, src, via in knowledge().links(artist)[:40]:
+            if (b, role) not in seen:
+                seen.add((b, role)); out["credits"].append({"name": b, "role": role, "on": via})
+        out["credits"] = out["credits"][:14]
+    except Exception:
+        pass
+    r = researcher()
+    if r:
+        try:
+            out["song"] = r.about_song(artist, title)
+            if out["song"]:
+                out["links"].append("https://en.wikipedia.org/wiki/" + urllib.parse.quote(r.wiki_title(f"{title} {artist} song").replace(" ", "_")))
+            out["about"] = r.about_artist(artist, 600, record=False)
+            page = r.artist_page(artist)
+            if page:
+                out["links"].append("https://en.wikipedia.org/wiki/" + urllib.parse.quote(page.replace(" ", "_")))
+        except Exception:
+            pass
+    try:
+        mb = curator_sources.Ensemble(curator_threads.MusicBrainz(DATA / "cache" / "musicbrainz", kb=knowledge()),
+                                      knowledge(), DATA / "cache" / "sources", lastfm_key=settings().get("lastfm_key", ""),
+                                      discogs_token=settings().get("discogs_token", ""))
+        out["lineage"] = [{"name": o, "how": h} for o, h in mb.lineage(artist)[:8]]
+    except Exception:
+        pass
+    return out
 
 
 def norm_eq(a, b):
@@ -3113,6 +3249,10 @@ class Handler(SimpleHTTPRequestHandler):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             self.send_json(curator_extras.year_review(read_listens(), int(q.get("year", [datetime.now().year])[0]),
                                                       [{"title": s["title"], "created": s["created"]} for s in all_signals()]))
+        elif self.path.startswith("/api/liner"):
+            self.send_json(liner_notes(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)))
+        elif self.path.startswith("/api/threads"):
+            self.send_json(threads_view())
         elif self.path.startswith("/api/blocked"):
             self.send_json({"blocked": blocked_artists()})
         elif self.path.startswith("/api/signals"):
@@ -3149,7 +3289,7 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/gain": lambda d: GAINS.set(d.get("id"), d.get("gain", 1)),
                   "/api/share": lambda d: {"code": curator_extras.share_code(parse(signal_path(d.get("file"))))},
                   "/api/import": import_shared, "/api/lastfm": lastfm_action,
-                  "/api/radio": radio, "/api/health-fix": fix_library, "/api/tools/setup": setup_tools, "/api/redownload": redownload,
+                  "/api/radio": radio, "/api/health-fix": fix_library, "/api/thread-toggle": thread_toggle, "/api/tools/setup": setup_tools, "/api/redownload": redownload,
                   "/api/export-m3u": export_m3u, "/api/album-feel": album_feel, "/api/album-delete": delete_album, "/api/block": block_action, "/api/private": private_action, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
                   "/api/relink": relink, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),

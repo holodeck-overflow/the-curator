@@ -448,6 +448,8 @@ def why(c, src, era0, decade):
     when = f", from the {decade(era)}" if era and era0 and abs(era - era0) >= 15 else ""
     if c["ring"] == 0:
         return f"More {src}, past the obvious hits."
+    if c.get("lineage"):                         # a link between artists says more than shared tags
+        return c["lineage"][0].upper() + c["lineage"][1:] + when + "."
     if th:
         what = phrase(c["tshared"]) or th["name"]
         return f"{what}{when}: the thread in {th['anchor']}, {th['anchor_why']}."

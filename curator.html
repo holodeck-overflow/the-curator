@@ -124,6 +124,17 @@
   .profmenu hr{border:0;border-top:1px solid var(--faint);margin:6px 4px}
   /* a fresh profile: start from one song */
   .first{display:none;max-width:560px;margin:40px 0 0}
+  .leohi{width:120px;height:120px;margin:0 0 14px;border-radius:16px;overflow:hidden}
+  .leohi svg{width:100%;height:100%;display:block}
+  .pickbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 4px}
+  .pickbar[hidden]{display:none}
+  .pickbar span{font-size:12px;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.08)}
+  .pickbar button{all:unset;cursor:pointer;font-size:12px;padding:5px 12px;border-radius:999px;background:var(--ink);color:#111}
+  .sug .pk{all:unset;cursor:pointer;float:right;font-size:14px;padding:0 8px;color:var(--mute)}
+  .sug .pk.on{color:var(--ink)}
+  .liner p{font-size:13px;line-height:1.55;margin:6px 0}
+  .liner .tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.liner .tags span{font-size:11px;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,.08)}
+  .liner a{color:var(--ink)}
   .first.on{display:block}
   .first h2{font-size:26px;font-weight:400;margin:0 0 8px}
   .first p{color:var(--mute);margin:0 0 22px;line-height:1.55}
@@ -697,7 +708,8 @@
       <button role="tab" id="vRecent" aria-selected="false">Recent</button>
       <button role="tab" id="vAlbums" aria-selected="false">Albums</button></div>
     <div class="first" id="first">
-      <h2>Start with one song</h2>
+      <div class="leohi" id="leoHi"></div>
+      <h2>Hi, I’m Leo. Start with one song</h2>
       <p>Pick a song you love. The Curator generates your first signal playlist from it: songs close to it first, then further out. How you listen shapes every signal after that.</p>
       <form id="firstForm"><input id="firstIn" placeholder="Artist — Title, or a YouTube link" autocomplete="off"><button type="submit">Generate my first signal</button></form>
     </div>
@@ -730,6 +742,7 @@
   <h3>Generate a new signal</h3><p class="sub">From a song you love, any song, or how you feel right now.</p>
   <input id="favQ" class="favq" placeholder="Search your favourites" autocomplete="off" aria-label="Search your favourites">
   <div class="favs" id="growSug"></div>
+  <div class="pickbar" id="pickBar" hidden></div>
   <div class="lean" id="lean" hidden></div>
   <form id="growForm"><div class="inwrap"><input id="growIn" placeholder="A song, a YouTube link, or a feeling: rainy, late night…" autocomplete="off"
     aria-label="A song, a YouTube link, or a feeling"><div class="finds" id="finds" aria-live="polite"></div></div><button class="go" id="growGo" type="submit">Generate</button></form>
@@ -778,6 +791,7 @@
         </button>
         <div class="menu" role="menu">
           <button role="menuitem" id="mLyrics">Lyrics, full screen</button>
+          <button role="menuitem" id="mLiner">Liner notes</button>
           <button role="menuitem" id="mWhy">Why did it stop?</button>
           <button role="menuitem" id="mCopy">Copy YouTube link</button>
           <button role="menuitem" id="mReplace">Replace with…</button>
@@ -1944,7 +1958,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-20.24';
+const PAGE_VERSION = '2026-12-20.25';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2501,6 +2515,14 @@ function showFinds() {
 
 /* every favourite, searchable */
 let favs = [];
+let gPicks = [];
+function showPicks() {
+  const bar = $('pickBar'); bar.innerHTML = ''; bar.hidden = !gPicks.length;
+  gPicks.forEach(p => bar.appendChild(el('span', null, p.label)));
+  if (gPicks.length === 1) bar.appendChild(el('small', null, 'Pick one to three more with +'));
+  if (gPicks.length > 1) { const go = el('button', null, `Generate from these ${gPicks.length} songs`);
+    go.onclick = () => { const s = gPicks.map(p => ({ id: p.id, label: p.label })); gPicks = []; showPicks(); grow({ seeds: s }); }; bar.appendChild(go); }
+}
 function showFavs() {
   const q = $('favQ').value.trim().toLowerCase(), el = $('growSug'); el.innerHTML = '';
   const hit = favs.filter(x => !q || x.label.toLowerCase().includes(q));
@@ -2508,6 +2530,10 @@ function showFavs() {
   if (!hit.length) { const d = document.createElement('p'); d.className = 'none'; d.textContent = 'Nothing here matches. Type it below to find it in the catalogue.'; el.appendChild(d); return; }
   const row = x => { const b = document.createElement('button'); b.className = 'sug'; b.textContent = x.label;
     const sm = document.createElement('small'); sm.textContent = x.reason; b.appendChild(sm);
+    const pk = document.createElement('span'); pk.className = 'pk' + (gPicks.some(p => p.id === x.id) ? ' on' : ''); pk.textContent = gPicks.some(p => p.id === x.id) ? '✓' : '+';
+    pk.title = 'Mix it with other songs'; b.prepend(pk);
+    pk.onclick = e => { e.stopPropagation(); const i = gPicks.findIndex(p => p.id === x.id);
+      if (i >= 0) gPicks.splice(i, 1); else if (gPicks.length < 4) gPicks.push(x); else toast('Up to four songs at once'); showFavs(); showPicks(); };
     b.onclick = () => grow({ id: x.id, label: x.label, from: x.from }); el.appendChild(b); };
   const fav = hit.filter(x => x.group !== 'played'), played = hit.filter(x => x.group === 'played');
   if (fav.length && played.length) { const h = document.createElement('div'); h.className = 'grp'; h.textContent = 'Favourites'; el.appendChild(h); }
@@ -2517,7 +2543,7 @@ function showFavs() {
 $('favQ').addEventListener('input', showFavs);
 async function openGrow() {
   $('growIn').value = ''; $('favQ').value = ''; $('finds').classList.remove('on'); setLean([], '', '');
-  favs = []; $('growSug').innerHTML = ''; $('growbox').classList.add('on'); setTimeout(() => $('growIn').focus(), 30);
+  favs = []; gPicks = []; showPicks(); $('growSug').innerHTML = ''; $('growbox').classList.add('on'); setTimeout(() => $('growIn').focus(), 30);
   try { favs = await api('/api/seeds?all=1'); } catch {}
   const nf = favs.filter(x => x.group !== 'played').length;
   $('favQ').placeholder = nf ? `Search your ${nf} favourites${favs.length > nf ? ' and ' + (favs.length - nf) + ' more' : ''}` : 'Search songs you’ve played';
@@ -2878,6 +2904,7 @@ function songMenu(t) {
     { label: 'Copy YouTube link', icon: '', act: () => copy(ytLink(t), 'YouTube link') },
     !t.isSource && !sig?.virtual && inList && { label: 'Remove from playlist', icon: '✕', act: () => removeTrack(t) },
     t.id && !t.pending && signals.length && { label: 'Add to a playlist…', icon: '+', act: () => addToPlaylist(t) },
+    { label: 'Liner notes', icon: '❝', act: () => linerNotes(t) },
     t.artist && { label: `Never play ${t.artist}…`, icon: '⊘', act: () => blockArtist(t.artist) },
   ] };
 }
@@ -2889,6 +2916,7 @@ function playlistMenu(s) {
     { label: 'Play', icon: '▶', act: playFirst },
     '-',
     { label: 'Grow a new signal from its song', icon: '✦', act: () => grow({ id: s.sourceId, label: s.source, from: s.file }) },
+    { label: 'Grow a new signal from the whole playlist', icon: '✦', act: () => grow({ playlist: s.file }) },
     { label: 'Change cover…', icon: '▣', act: () => openCover(sourceTrack(s)) },
     { label: 'Export as M3U', icon: '', act: () => exportM3u({ what: 'playlist', file: s.file }) },
     { label: s.private ? 'Let it shape my taste again' : 'Keep private (doesn’t shape my taste)', icon: '◌', on: !!s.private,
@@ -3707,6 +3735,7 @@ async function showPlayback() {
   });
   pre.onchange = () => { const g = EQ_PRESETS[pre.value]; if (!g) return; setEq({ bass: g[0], mid: g[1], treble: g[2] });
     ['bass', 'mid', 'treble'].forEach((k, i) => { sliders[k].r.value = g[i]; sliders[k].say(); }); };
+  await showThreads(box);
   // blocked artists
   if (BLOCKED.size) {
     const bh = document.createElement('div'); bh.className = 'eqrow'; bh.textContent = 'Never played: '; box.appendChild(bh);
@@ -4157,6 +4186,43 @@ async function openReview(year = new Date().getFullYear()) {
   if (r.newArtistNames.length) listOf('New to you', [r.newArtistNames.join(', ')]);
   if (r.weekday) box.appendChild(el('p', 'shnote', `You listened most on ${r.weekday}s${r.hour != null ? `, around ${r.hour}:00` : ''}.`));
   box.appendChild(el('p', 'shnote', r.counting));
+}
+
+/* ================= liner notes: what a song is, who made it, and why it's here ================= */
+async function linerNotes(t) {
+  closeMenus(); if (!t) return;
+  const box = $('apvBody'); box.innerHTML = '<p class="aempty">Reading up on it…</p>'; $('apv').classList.add('on');
+  let r; try { r = await api('/api/liner?' + new URLSearchParams({ artist: t.artist || '', title: t.title })); } catch (e) { closeAlbumPreview(); toast(e.message); return; }
+  box.innerHTML = ''; box.classList.add('liner');
+  const top = el('div', 'apvTop'); const im = el('div', 'apvCv'); artFor(t).then(u => { if (u) im.style.backgroundImage = `url("${proxied(sized(u, 200))}")`; });
+  const tt = el('div'); tt.append(el('b', null, t.title), el('small', null, [t.artist, r.year].filter(Boolean).join(' · '))); top.append(im, tt); box.appendChild(top);
+  if (r.tags.length) { const g = el('div', 'tags'); r.tags.forEach(x => g.appendChild(el('span', null, x))); box.appendChild(g); }
+  if (t.why) { box.appendChild(el('p', 'shsub', 'Why it’s here')); box.appendChild(el('p', null, t.why)); }
+  if (r.song) { box.appendChild(el('p', 'shsub', 'The song')); box.appendChild(el('p', null, r.song)); }
+  if (r.about) { box.appendChild(el('p', 'shsub', 'The artist')); box.appendChild(el('p', null, r.about)); }
+  if (r.lineage.length) { box.appendChild(el('p', 'shsub', 'Lineage')); box.appendChild(el('p', null, r.lineage.map(l => `${t.artist} ${l.how} ${l.name}`).join(' · '))); }
+  if (r.credits.length) { box.appendChild(el('p', 'shsub', 'On their records')); box.appendChild(el('p', null, r.credits.map(c => `${c.name} (${c.role.toLowerCase()})`).join(', '))); }
+  if (!r.song && !r.about && !r.tags.length && !r.credits.length) box.appendChild(el('p', 'shnote', 'Nothing written about this one yet. The Curator learns more each time it generates signals around it.'));
+  r.links.forEach(u => { const a = el('a', null, decodeURIComponent(u.split('/wiki/')[1] || u).replace(/_/g, ' ') + ' on Wikipedia'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; const p = el('p'); p.appendChild(a); box.appendChild(p); });
+}
+$('mLiner').onclick = () => linerNotes(now);
+new MutationObserver(() => { if (!$('apv').classList.contains('on')) $('apvBody').classList.remove('liner'); }).observe($('apv'), { attributes: true, attributeFilter: ['class'] });
+
+/* ================= Leo says hello on a fresh profile ================= */
+function leoHello() { if ($('first').classList.contains('on') && !$('leoHi').childElementCount) leoSpot('discovery').then(h => { if (h) { $('leoHi').innerHTML = h.svg; $('leoHi').style.background = h.bg; } }).catch(() => {}); }
+setTimeout(leoHello, 800); new MutationObserver(leoHello).observe($('first'), { attributes: true, attributeFilter: ['class'] });
+
+/* ================= your threads, in Settings: untick one and new signals stop following it ================= */
+async function showThreads(box) {
+  let r; try { r = await api('/api/threads'); } catch { return; }
+  if (!r.threads.length) return;
+  const hd = el('div', 'eqrow', 'Threads new signals follow (from the songs you love):'); box.appendChild(hd);
+  r.threads.forEach(th => {
+    const l = document.createElement('label'); l.append(th.name); l.title = th.about;
+    const c = document.createElement('input'); c.type = 'checkbox'; c.checked = th.on;
+    c.onchange = async () => { try { await api('/api/thread-toggle', { name: th.name, on: c.checked }); toast(c.checked ? 'Following ' + th.name + ' again' : 'New signals won’t follow ' + th.name); } catch (e) { toast(e.message); } };
+    l.appendChild(c); box.appendChild(l);
+  });
 }
 
 </script>
