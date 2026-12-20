@@ -27,12 +27,18 @@ object Media {
     @Volatile var art: Bitmap? = null
     private var artUrl = ""
     var send: ((String, Long?) -> Unit)? = null      // set by MainActivity: runs window.mediaAction in the page
+    @Volatile var headsetAt = 0L                     // when headphones last connected
+    @Volatile var resumeOnHeadset = true             // the page's setting: may connecting headphones start the music?
 
     fun session(ctx: Context): MediaSession {
         session?.let { return it }
         val s = MediaSession(ctx, "TheCurator")
         s.setCallback(object : MediaSession.Callback() {
-            override fun onPlay() { send?.invoke("play", null) }
+            override fun onPlay() {
+                // headphones often send "play" as they connect; the setting decides whether that starts the music
+                if (!resumeOnHeadset && System.currentTimeMillis() - headsetAt < 6000) return
+                send?.invoke("play", null)
+            }
             override fun onPause() { send?.invoke("pause", null) }
             override fun onSkipToNext() { send?.invoke("next", null) }
             override fun onSkipToPrevious() { send?.invoke("prev", null) }
@@ -41,7 +47,23 @@ object Media {
         })
         s.isActive = true
         session = s
+        watchHeadphones(ctx.applicationContext)
         return s
+    }
+
+    private fun watchHeadphones(ctx: Context) {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        val kinds = setOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_USB_HEADSET)
+        am.registerAudioDeviceCallback(object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) {
+                if (added.any { it.isSink && it.type in kinds }) headsetAt = System.currentTimeMillis()
+            }
+        }, main)
+        // unplugged or disconnected: pause rather than play out of the speaker
+        ctx.registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { if (playing) send?.invoke("pause", null) }
+        }, android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY))
     }
 
     /** Called by the page. */
@@ -76,6 +98,9 @@ object Media {
                 }
             }
         }
+
+        @JavascriptInterface
+        fun headsetResume(on: Boolean) { resumeOnHeadset = on }
 
         @JavascriptInterface
         fun position(isPlaying: Boolean, posMs: Long, durMs: Long) {

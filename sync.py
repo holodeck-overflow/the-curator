@@ -39,7 +39,7 @@ SKEW = 300                           # signed requests older than five minutes a
 AUTO_EVERY = 300                     # paired devices in sight sync every five minutes, and on changes
 SKIP_NOTES = {"Taste model (learned).md"}   # each device learns its own taste
 PREF_KEYS = ["curator-fx", "curator-leo", "curator-xfade", "curator-wander", "curator-even", "curator-endless",
-             "curator-shuffle", "curator-repeat", "curator-grow-small"]
+             "curator-shuffle", "curator-repeat", "curator-grow-small", "curator-eq", "curator-gapless"]
 BUNDLE = b"CURATORP1\n"              # profile files start with this
 ROW_LINK = re.compile(r"^\|[^|]*\|\s*\[([^\]]+)\]\((https?://[^)]+)\)")
 VID = re.compile(r"(?:v=|youtu\.be/)([\w-]{11})")

@@ -58,7 +58,7 @@ def row_id(cell):
     return None, None
 WIKI_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 SOURCE_NOTES = "**Your notes on the source:**"
-VERSION = "2026.12.20.22"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.20.23"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -154,6 +154,7 @@ def parse(path, deleted=False):
         "carrier": meta.get("carrier", ""), "validated": meta.get("validated", ""),
         "sourceNotes": source_notes, "tracks": tracks, "notes": notes,
         "playlistUrl": playlist_url(meta.get("source_id", ""), tracks),
+        "private": str(meta.get("private", "")).lower() in ("true", "yes", "1"),
     }
 
 
@@ -2050,7 +2051,8 @@ def radio(data):
         if parent and " — " in parent["source"]:
             evidence.append({"artist": parent["source"].split(" — ")[0], "label": parent["source"],
                              "weight": 3 * anchor, "why": "the song this signal grew from"})
-        avoid = {label_of[i].split(" — ")[0].lower() for i, w in weight.items() if w < 0 and i in label_of}
+        avoid = {label_of[i].split(" — ")[0].lower() for i, w in weight.items() if w < 0 and i in label_of} \
+            | {a.lower() for a in blocked_artists()}
 
         have = {t["label"] for s in all_signals() + deleted_signals() + radio_signals() for t in s["tracks"]}
         have |= {s["source"] for s in all_signals() + radio_signals()}
@@ -2236,6 +2238,8 @@ def engine_taste(sigs, keep=None):
     score = {}
     songs, _ = listening_stats()
     for s in sigs:
+        if s.get("private"):
+            continue                                # a private playlist doesn't shape your taste
         for t in s["tracks"]:
             artist = t["artist"] or t["label"].split(" — ")[0]
             st = songs.get(t["id"], {})
@@ -2247,7 +2251,7 @@ def engine_taste(sigs, keep=None):
                 bad += 1                            # skipped early again and again, and never liked
             score[artist] = score.get(artist, 0) + good - bad
     liked = {a for a, v in score.items() if v > 0}
-    disliked = {a for a, v in score.items() if v < 0} - set(keep or ())
+    disliked = ({a for a, v in score.items() if v < 0} | set(blocked_artists())) - set(keep or ())
     reach, why = 1.0, ""
     try:
         b = insights()["bands"]
@@ -2260,6 +2264,42 @@ def engine_taste(sigs, keep=None):
     except Exception:
         pass
     return {"liked_artists": sorted(liked - disliked), "disliked_artists": sorted(disliked), "reach": reach}, why
+
+
+BLOCKED_NOTE = "Blocked artists.md"
+
+
+def blocked_artists():
+    """Artists you never want played or suggested: a note beside your signals (so it syncs, and you can edit it)."""
+    p = SIGNALS / BLOCKED_NOTE
+    try:
+        return [l[2:].strip() for l in p.read_text(encoding="utf-8").splitlines() if l.startswith("- ") and l[2:].strip()]
+    except OSError:
+        return []
+
+
+def block_action(d):
+    artist = clean(d.get("artist"), 120)
+    if not artist:
+        raise ValueError("Which artist?")
+    names = blocked_artists()
+    low = {a.lower() for a in names}
+    if d.get("action") == "remove":
+        names = [a for a in names if a.lower() != artist.lower()]
+    elif artist.lower() not in low:
+        names.append(artist)
+    SIGNALS.mkdir(parents=True, exist_ok=True)
+    (SIGNALS / BLOCKED_NOTE).write_text(
+        "---\ntype: curator-blocked\ntags:\n  - music\n---\n\n# Blocked artists\n\n"
+        "The Curator never plays or suggests these artists. Delete a line to let one back in.\n\n"
+        + "".join(f"- {a}\n" for a in sorted(names, key=str.lower)), encoding="utf-8")
+    return {"blocked": names}
+
+
+def private_action(d):
+    path = signal_path(d.get("file"))
+    set_front(path, "private", "true" if d.get("on") else "false")
+    return parse(path)
 
 
 def deleted_signals():
@@ -2803,6 +2843,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json(research_preview(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)))
         elif self.path.startswith("/api/tools"):
             self.send_json(tools_status())
+        elif self.path.startswith("/api/blocked"):
+            self.send_json({"blocked": blocked_artists()})
         elif self.path.startswith("/api/signals"):
             try:
                 self.send_json(load_signals())
@@ -2837,7 +2879,7 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/gain": lambda d: GAINS.set(d.get("id"), d.get("gain", 1)),
                   "/api/share": lambda d: {"code": curator_extras.share_code(parse(signal_path(d.get("file"))))},
                   "/api/import": import_shared, "/api/lastfm": lastfm_action,
-                  "/api/radio": radio, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
+                  "/api/radio": radio, "/api/block": block_action, "/api/private": private_action, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
                   "/api/relink": relink, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
                   "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action, "/api/feeling": read_feeling,
