@@ -82,7 +82,23 @@ class MainActivity : AppCompatActivity() {
         web.addJavascriptInterface(Media.Bridge(applicationContext), "CuratorNative")
         Media.send = { a, ms -> runOnUiThread { web.evaluateJavascript("window.mediaAction && mediaAction('$a', ${ms ?: "null"})", null) } }
         Media.session(applicationContext)
-        setContentView(web)
+        // Android 15 draws apps edge to edge: keep the page clear of the status bar, the gesture bar,
+        // camera cut-outs and the keyboard, so nothing is cut off at the top or bottom.
+        val root = android.widget.FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#0B0B0C")) }
+        root.addView(web, android.widget.FrameLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val t = androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                androidx.core.view.WindowInsetsCompat.Type.displayCutout() or androidx.core.view.WindowInsetsCompat.Type.ime()
+            val b = insets.getInsets(t)
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            androidx.core.view.WindowInsetsCompat.CONSUMED
+        }
+        setContentView(root)
+        androidx.core.view.WindowCompat.getInsetsController(window, root).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         web.loadData(LOADING, "text/html", "utf-8")
         waitForCurator()
 
