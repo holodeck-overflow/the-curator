@@ -17,6 +17,8 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
+import store
+
 # name: (what it's called, default weight, what it means)
 FEATURES = {
     "thread": ("Your threads", .15, "how well a song follows the threads learned from songs you love"),
@@ -73,16 +75,10 @@ class Tuner:
                          "liked": 1 if c.get("liked") else 0,
                          "hit": 1 if (c.get("ring") == 0 and c.get("pos") == 0) or (c.get("ring") in (1, 2) and c.get("nth", 0) == 0) else 0})
         with self.lock:
-            with open(self.picks_path, "a", encoding="utf-8") as f:
-                for r in rows:
-                    f.write(json.dumps(r, ensure_ascii=False) + "\n")
+            store.append_rows(self.picks_path, rows)
 
     def picks(self):
-        try:
-            with open(self.picks_path, encoding="utf-8") as f:
-                return [json.loads(l) for l in f if l.strip().startswith("{")]
-        except (OSError, ValueError):
-            return []
+        return store.read_rows(self.picks_path)
 
     def merge(self, rows):
         """Picks written down on another device (Wi-Fi sync): add the ones this device doesn't have."""
@@ -92,9 +88,7 @@ class Tuner:
             new = [r for r in rows if isinstance(r, dict) and r.get("key") and (r.get("ts"), r.get("key"), r.get("kind")) not in have]
             if new:
                 allr = sorted(mine + new, key=lambda r: str(r.get("ts")))
-                tmp = self.picks_path.with_suffix(".tmp")
-                tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in allr), encoding="utf-8")
-                os.replace(tmp, self.picks_path)
+                store.write_rows(self.picks_path, allr)
         return len(new)
 
     # ----- learning

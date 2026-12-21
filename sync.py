@@ -31,11 +31,15 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import store
+
 SYNC_PORT = int(os.environ.get("CURATOR_SYNC_PORT") or 8779)
 FIND_PORT = 8780
 HELLO = "curator-sync-1"
 PIN_LIFE = 180                       # a pairing code works for three minutes
 SKEW = 300                           # signed requests older than five minutes are refused
+PROTO = 3                            # how playlists are compared; both devices must agree
+MAX_LOST = 2                         # more playlists than this vanishing at once is treated as a loss, not a wish
 AUTO_EVERY = 300                     # paired devices in sight sync every five minutes, and on changes
 SKIP_NOTES = {"Taste model (learned).md"}   # each device learns its own taste
 PREF_KEYS = ["curator-fx", "curator-leo", "curator-xfade", "curator-wander", "curator-even", "curator-endless",
@@ -125,8 +129,8 @@ def _richness(row):
 
 # ---------------- playlists are known by their uid, not their file name (names change when they're renumbered)
 UID_RE = re.compile(r"^uid:[ \t]*([\w-]+)[ \t]*$", re.M)
-NUMBERING = [("title", re.compile(r"^title:")), ("signal", re.compile(r"^signal:")), ("from", re.compile(r"^from:")),
-             ("h1", re.compile(r"^# ")), ("sigline", re.compile(r"^Signal \d{3},"))]
+NUMBERING = [("signal", re.compile(r"^signal:")), ("sigline", re.compile(r"^Signal \d{3},"))]
+NAMED = re.compile(r"^(title:|#) .* \d{3}\s*$")     # the name counts as content (renames sync), its number doesn't
 LINKNUM = re.compile(r"(\[\[[^\]|#]*?) \d{3}(?=[\]|#])")
 
 
@@ -144,6 +148,8 @@ def canon(text):
         if kind and kind not in seen:
             seen.add(kind)
             out.append("\x00" + kind)
+        elif NAMED.match(ln):
+            out.append(re.sub(r" \d{3}\s*$", " ###", ln))
         else:
             out.append(LINKNUM.sub(r"\1 ###", ln))
     return "\n".join(out)
@@ -151,19 +157,28 @@ def canon(text):
 
 def restore(ctext, *sources):
     """Put the numbering lines back, taken from the first source note that has them."""
-    lines = {}
+    lines, links, number = {}, {}, None
     for src in sources:
-        for ln in (src or "").replace("\r", "").split("\n"):
+        src = (src or "").replace("\r", "")
+        for ln in src.split("\n"):
             kind = next((k for k, rx in NUMBERING if rx.match(ln)), None)
             if kind and kind not in lines:
                 lines[kind] = ln
+            m = re.match(r"^title: .* (\d{3})\s*$", ln)
+            if m and number is None:
+                number = m.group(1)
+        for m in re.finditer(r"\[\[([^\]|#]*?) (\d{3})(?=[\]|#])", src):
+            links.setdefault(m.group(1), m.group(2))
     out = []
     for ln in ctext.split("\n"):
         if ln.startswith("\x00"):
             if ln[1:] in lines:
                 out.append(lines[ln[1:]])
-        else:
-            out.append(ln)
+        elif re.match(r"^(title:|#) .* ###$", ln):
+            out.append(ln[:-4] + (" " + number if number else ""))
+        else:                                            # a link whose number nobody knows loses it, and is found by name
+            out.append(re.sub(r"\[\[([^\]|#]*?) ###(?=[\]|#])",
+                              lambda m: "[[" + m.group(1) + (" " + links[m.group(1)] if m.group(1) in links else ""), ln))
     return "\n".join(out)
 
 
@@ -200,19 +215,20 @@ def derive_uid(text):
     return hashlib.sha1(f"{pick('created')[:10]}|{pick('source_id')}|{','.join(ids)}".encode()).hexdigest()[:12]
 
 
+@store.locked
 def ensure_uids(folder):
     """Give every playlist note a uid (written into it), deriving it for older notes."""
     folder, n = Path(folder), 0
     for p in folder.rglob("*.md") if folder.is_dir() else []:
         try:
-            text = p.read_text(encoding="utf-8")
+            text = store.read(p)
         except OSError:
             continue
         if UID_RE.search(text) or not re.search(r"^type:\s*(signal|radio|deleted-signal)\s*$", text, re.M):
             continue
         new = re.sub(r"^(type:\s*(?:signal|radio|deleted-signal)\s*)$", lambda m: m.group(1) + "\nuid: " + derive_uid(text),
                      text, count=1, flags=re.M)
-        p.write_text(new, encoding="utf-8")
+        store.write(p, new)
         n += 1
     return n
 
@@ -223,7 +239,7 @@ def uid_names(folder):
     folder, names, notes = Path(folder), {}, []
     for p in sorted(folder.rglob("*.md")) if folder.is_dir() else []:
         try:
-            text = p.read_text(encoding="utf-8")
+            text = store.read(p)
         except OSError:
             continue
         m = UID_RE.search(text)
@@ -280,13 +296,14 @@ def fix_listen_rows(rows, folder):
     return changed
 
 
+@store.locked
 def fold_duplicates(folder):
     """Several notes with one uid are copies of one playlist: merge them (keeping every heart and thumb, and the
     most plays) into the live copy, and remove the rest. Returns how many copies went."""
     folder, groups = Path(folder), {}
     for p in folder.rglob("*.md") if folder.is_dir() else []:
         try:
-            text = p.read_text(encoding="utf-8")
+            text = store.read(p)
         except OSError:
             continue
         m = UID_RE.search(text)
@@ -308,31 +325,91 @@ def fold_duplicates(folder):
         merged = re.sub(r"^plays:\s*\d+", f"plays: {most}", merged, count=1, flags=re.M)
         new = restore(merged, keep_text)
         if new != keep_text:
-            keep_path.write_text(new, encoding="utf-8")
+            store.write(keep_path, new)
         for p, _ in copies:
             if p != keep_path:
                 try:
-                    p.unlink()
+                    store.remove(p)
                     gone += 1
                 except OSError:
                     pass
     return gone
 
 
+def _props(lines):
+    """A note's properties as ordered blocks: {key: its line and any list lines under it}; and where they end."""
+    if not lines or lines[0].strip() != "---":
+        return {}, 0
+    out, key = {}, None
+    for i, ln in enumerate(lines[1:], 1):
+        if ln.strip() == "---":
+            return out, i + 1
+        m = re.match(r"^(\x00?[\w-]+)(?::|$)", ln)
+        if m:
+            key = m.group(1)
+            out.setdefault(key, [ln])
+        elif key and ln.strip():
+            out[key].append(ln)
+    return {}, 0
+
+
+def _merge_props(b, m, t, prefer_mine):
+    out = {}
+    for k in list(m) + [k for k in t if k not in m]:
+        bv, mv, tv = b.get(k), m.get(k), t.get(k)
+        if mv == tv or tv == bv:
+            v = mv
+        elif mv == bv:
+            v = tv
+        elif k in ("plays", "last_played", "validated") and mv and tv:       # both went up: the later one
+            num = lambda x: (len(re.sub(r"\D", "", x[0])), re.sub(r"\D", "", x[0]))
+            v = max(mv, tv, key=num)
+        else:                                            # both changed it: a mark beats none, then the newer side
+            said = lambda x: bool(x and x[0].partition(":")[2].strip().strip('"'))
+            v = (mv if prefer_mine else tv) if said(mv) == said(tv) else (mv if said(mv) else tv)
+        if v:
+            out[k] = v
+    return out
+
+
+def _parts(lines):
+    """The note under its properties: everything but song rows and your comments, and the comments."""
+    rest, said, section = [], [], ""
+    for ln in lines:
+        if ln.startswith("## "):
+            section = ln[3:].strip().lower()
+        if section == "your notes" and ln.startswith("- "):
+            said.append(ln)
+        elif not _row_key(ln):
+            rest.append(ln)
+    return rest, said
+
+
 def merge_note(base, mine, theirs, prefer_mine=True):
-    """Three-way merge: each song row comes from whichever side changed it since the last agreed version;
-    the rest of the note likewise, and the newer side wins where both changed the same thing."""
-    _, b_rows, b_rest = _split(base)
-    m_lines, m_rows, m_rest = _split(mine)
-    t_lines, t_rows, t_rest = _split(theirs)
-    if m_rest == b_rest:
-        frame, frame_rows = t_lines, t_rows
-    elif t_rest == b_rest or prefer_mine:
-        frame, frame_rows = m_lines, m_rows
+    """Three-way merge, piece by piece: each song row, each property and each comment comes from whichever side
+    changed it since the last agreed version. Comments from both sides are all kept. Where both changed the same
+    thing, the newer side wins."""
+    (_, b_rows, _), (m_lines, m_rows, _), (t_lines, t_rows, _) = _split(base), _split(mine), _split(theirs)
+    b_lines = (base or "").split("\n")
+    (b_prop, b_at), (m_prop, m_at), (t_prop, t_at) = _props(b_lines), _props(m_lines), _props(t_lines)
+    (b_rest, b_said), (m_rest, m_said), (t_rest, t_said) = _parts(b_lines[b_at:]), _parts(m_lines[m_at:]), _parts(t_lines[t_at:])
+    squeeze = lambda ls: [x for x in ls if x.strip()]
+    note = lambda ls: next((x for x in ls if x.startswith("**Your notes on the source:**")), None)
+    drop = lambda ls: [x for x in squeeze(ls) if not x.startswith("**Your notes on the source:**") and x.strip() != "## Your notes"]
+    if drop(m_rest) == drop(b_rest) and drop(t_rest) != drop(b_rest):
+        frame = t_lines[t_at:]
+    elif drop(t_rest) == drop(b_rest) or prefer_mine:
+        frame = m_lines[m_at:]
     else:
-        frame, frame_rows = t_lines, t_rows
+        frame = t_lines[t_at:]
+    # the order of the songs: from the side that moved them
+    order = lambda rows: [k for k in rows if k in b_rows]
+    lead = t_rows if order(m_rows) == [k for k in b_rows if k in m_rows] and order(t_rows) != [k for k in b_rows if k in t_rows] else \
+        m_rows if order(t_rows) == [k for k in b_rows if k in t_rows] else (m_rows if prefer_mine else t_rows)
     merged = {}
-    for k in set(b_rows) | set(m_rows) | set(t_rows):
+    for k in list(lead) + [k for k in list(m_rows) + list(t_rows) if k not in lead]:
+        if k in merged:
+            continue
         b, m, t = b_rows.get(k), m_rows.get(k), t_rows.get(k)
         if m == t:
             v = m
@@ -342,25 +419,71 @@ def merge_note(base, mine, theirs, prefer_mine=True):
             v = m
         elif m and t and b is None and _richness(m) != _richness(t):
             v = m if _richness(m) > _richness(t) else t      # no common version: the row with your marks on it
-        else:                                       # both changed it: keep whichever exists, else the preferred
-            v = (m if prefer_mine else t) if (m and t) else (m or t)
+        elif m and t:                                        # both changed it: cell by cell, so no mark is lost
+            v = _merge_row(b, m, t, prefer_mine)
+        else:
+            v = m or t
         if v:
             merged[k] = v
-    out, last_row, used = [], -1, set()
+    told = note(m_rest) if note(t_rest) == note(b_rest) else note(t_rest) if note(m_rest) == note(b_rest) else \
+        (note(m_rest) if prefer_mine else note(t_rest))
+    said = [x for x in m_said if x in t_said or x not in b_said]
+    said += [x for x in t_said if x not in said and (x in m_said or x not in b_said)]
+    said.sort(key=lambda x: x[2:12])
+    out, rows_in, said_in, section = [], False, False, ""
+    table_at = None
     for ln in frame:
-        k = _row_key(ln)
-        if k:
-            if k in merged and k not in used:
-                out.append(merged[k])
-                used.add(k)
-                last_row = len(out) - 1
+        if ln.startswith("## "):
+            section = ln[3:].strip().lower()
+        if _row_key(ln):
+            if not rows_in:
+                out += list(merged.values())
+                rows_in = True
             continue
+        if section == "your notes" and ln.startswith("- "):
+            if not said_in:
+                out += said
+                said_in = True
+            continue
+        if ln.startswith("**Your notes on the source:**") and told is not None:
+            ln = told
         out.append(ln)
-    extra = [merged[k] for k in (list(m_rows) + list(t_rows)) if k in merged and k not in used and not used.add(k)]
-    if extra:
-        at = last_row + 1 if last_row >= 0 else len(out)
-        out[at:at] = extra
-    return "\n".join(out)
+        if re.match(r"^\|[\s:|-]+\|\s*$", ln):
+            table_at = len(out)
+    if merged and not rows_in:
+        at = table_at if table_at is not None else len(out)
+        out[at:at] = list(merged.values())
+    if said and not said_in:
+        while out and not out[-1].strip():
+            out.pop()
+        if not any(x.strip().lower() == "## your notes" for x in out):
+            out += ["", "## Your notes", ""]
+        else:
+            at = next(i for i, x in enumerate(out) if x.strip().lower() == "## your notes")
+            out[at + 1:at + 1] = said
+            said = []
+        out += said + [""]
+    props = _merge_props(b_prop, m_prop, t_prop, prefer_mine)
+    head = ["---"] + [x for v in props.values() for x in v] + ["---"] if props else []
+    return "\n".join(head + out)
+
+
+def _merge_row(b, m, t, prefer_mine):
+    cut = lambda r: re.split(r"(?<!\\)\|", r) if r else []
+    B, M, T = cut(b), cut(m), cut(t)
+    if len(M) != len(T) or len(M) < 6:
+        return m if prefer_mine else t
+    B = B if len(B) == len(M) else [""] * len(M)
+    out = []
+    for i, (x, y, z) in enumerate(zip(B, M, T)):
+        x_, y_, z_ = x.strip(), y.strip(), z.strip()
+        if y_ == z_ or z_ == x_:
+            out.append(y)
+        elif y_ == x_:
+            out.append(z)
+        else:
+            out.append((y if prefer_mine else z) if bool(y_) == bool(z_) else (y if y_ else z))
+    return "|".join(out)
 
 
 # ---------------- profile files
@@ -373,14 +496,14 @@ def pack_profile(name, folder, listens_path, with_history):
             if p.name in SKIP_NOTES or rel.split("/")[0] == "Deleted":
                 continue
             try:
-                notes[rel] = p.read_text(encoding="utf-8")
+                notes[rel] = store.read(p)
             except OSError:
                 pass
     rows = []
     if with_history:
         try:
-            rows = [json.loads(l) for l in open(listens_path, encoding="utf-8") if l.strip().startswith("{")]
-        except (OSError, ValueError):
+            rows = store.read_rows(listens_path)
+        except OSError:
             rows = []
     data = {"name": name, "made": datetime.now().isoformat(timespec="seconds"), "notes": notes, "listens": rows}
     return BUNDLE + zlib.compress(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), 9)
@@ -419,6 +542,7 @@ class Sync:
         self.lock = threading.RLock()
         self.busy = threading.Lock()                 # one sync at a time, from either side
         self.busy_since = 0.0
+        self.busy_by, self.busy_seen = "", 0.0       # who's running it, and when we last heard from them
         self.cfg = self._load()
         self.nearby = {}                             # id -> {name, addr, seen, paired}
         self.pin = None                              # {code, nonce, until, tries, profile}
@@ -435,10 +559,7 @@ class Sync:
 
     # ----- settings, kept in sync/sync.json (with the pair secrets; nothing here leaves the device)
     def _load(self):
-        try:
-            c = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            c = {}
+        c = store.read_json(self.path, {})
         c.setdefault("id", secrets.token_hex(8))
         c.setdefault("name", default_name(self.android))
         c.setdefault("enabled", False)
@@ -449,9 +570,7 @@ class Sync:
 
     def _save(self):
         with self.lock:
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.cfg, indent=1), encoding="utf-8")
-            os.replace(tmp, self.path)
+            store.write_json(self.path, self.cfg)
 
     def step(self, peer_name, text, done=None, total=None, by="here"):
         self.stage = {"peer": peer_name, "text": text, "done": done, "total": total, "by": by,
@@ -747,7 +866,7 @@ class Sync:
                     continue
                 try:
                     rel = p.relative_to(folder).as_posix()
-                    text = p.read_text(encoding="utf-8")
+                    text = store.read(p)
                 except (OSError, ValueError):
                     continue
                 out.setdefault(note_key(rel, text), {"rel": rel, "sha": lsha(rel, text)})
@@ -755,16 +874,15 @@ class Sync:
 
     def _bases(self, peer):
         try:
-            return json.loads((self.dir / "base" / f"{peer}.json").read_text(encoding="utf-8"))
+            d = store.read_json(self.dir / "base" / f"{peer}.json", {})
         except (OSError, ValueError):
             return {}
+        return d if isinstance(d, dict) else {}
 
     def _save_bases(self, peer, bases):
         p = self.dir / "base" / f"{peer}.json"
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(bases, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, p)
+        store.write_json(p, bases, indent=None, keep=False)
 
     def _place(self, folder, mine, key, rel, text):
         """Write a note that came from the other device: over this device's copy of the same playlist (moving it
@@ -780,7 +898,7 @@ class Sync:
         n = 2
         while (folder / target).exists() and not (cur and target == cur["rel"]):
             try:
-                if note_key(target, (folder / target).read_text(encoding="utf-8")) == key:
+                if note_key(target, store.read(folder / target)) == key:
                     break
             except OSError:
                 pass
@@ -788,40 +906,50 @@ class Sync:
             n += 1
         self._write(self._safe(folder, target), text)
         if cur and cur["rel"] != target:
-            self._safe(folder, cur["rel"]).unlink(missing_ok=True)
+            store.remove(self._safe(folder, cur["rel"]))
         mine[key] = {"rel": target, "sha": lsha(target, text)}
         return target
 
-    def _base_path(self, peer, rel):
-        return self.dir / "base" / peer / rel
-
-    def _base_read(self, peer, rel):
+    @staticmethod
+    def _now_at(folder, mine, key):
+        """(path in the profile, text) of a playlist right now, wherever a rename or a delete has just put it."""
+        rel = (mine.get(key) or {}).get("rel")
         try:
-            return self._base_path(peer, rel).read_text(encoding="utf-8")
+            if rel:
+                text = store.read(folder / rel)
+                if note_key(rel, text) == key:
+                    return rel, text
         except OSError:
-            return None
-
-    def _base_write(self, peer, rel, text):
-        p = self._base_path(peer, rel)
-        if text is None:
+            pass
+        for p in sorted(folder.rglob("*.md")) if folder.is_dir() else []:
+            if p.name in SKIP_NOTES or not p.is_file():
+                continue
+            r = p.relative_to(folder).as_posix()
             try:
-                p.unlink()
+                text = store.read(p)
             except OSError:
-                pass
-            return
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text, encoding="utf-8")
+                continue
+            if note_key(r, text) == key:
+                mine[key] = {"rel": r, "sha": lsha(r, text)}
+                return r, text
+        return None
 
-    def _base_manifest(self, peer):
-        root = self.dir / "base" / peer
-        return {p.relative_to(root).as_posix(): _sha(p.read_bytes()) for p in root.rglob("*.md")} if root.is_dir() else {}
+    def _let_go(self, folder, rel):
+        """The other device no longer has this one: a playlist goes to Deleted, where it can still be found."""
+        path = self._safe(folder, rel)
+        if where(rel) == "":
+            text = re.sub(r"^type:\s*signal\s*$", f"type: deleted-signal\ndeleted: {datetime.now():%Y-%m-%d}", store.read(path), count=1, flags=re.M)
+            (folder / "Deleted").mkdir(exist_ok=True)
+            dest, n = folder / "Deleted" / path.name, 2
+            while dest.exists():
+                dest, n = folder / "Deleted" / f"{path.stem} ({n}).md", n + 1
+            store.write(dest, text)
+        store.remove(path)
 
     @staticmethod
     def _write(path, text):
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".sync-tmp")
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
+        store.write(path, text)
 
     # ----- listening logs
     @staticmethod
@@ -829,10 +957,7 @@ class Sync:
         return f"{r.get('ts')}|{r.get('event')}|{r.get('id')}|{r.get('at')}"
 
     def _read_rows(self, path):
-        try:
-            return [json.loads(l) for l in open(path, encoding="utf-8") if l.strip().startswith("{")]
-        except (OSError, ValueError):
-            return []
+        return store.read_rows(path)                     # raises if it's there but can't be read: never taken as empty
 
     def _rows_since(self, path, since):
         return [r for r in self._read_rows(path) if str(r.get("ts", "")) >= since]
@@ -843,7 +968,7 @@ class Sync:
         with self.h["listen_lock"]:
             mine = self._read_rows(path)
             have = {self._key(r): i for i, r in enumerate(mine)}
-            added = 0
+            added, oldest = 0, ""
             for r in rows:
                 if not isinstance(r, dict) or not r.get("ts"):
                     continue
@@ -852,6 +977,7 @@ class Sync:
                     have[k] = len(mine)
                     mine.append(r)
                     added += 1
+                    oldest = min(oldest or str(r["ts"]), str(r["ts"]))
                 else:                                # same listen; keep the name of a playlist that exists here
                     old = mine[have[k]]
                     if old.get("file") != r.get("file") and (folder / str(r.get("file") or "")).is_file() \
@@ -859,11 +985,12 @@ class Sync:
                         mine[have[k]] = r
             fix_listen_rows(mine, folder)            # each play under this device's name for its playlist
             mine.sort(key=lambda r: str(r.get("ts", "")))
-            tmp = Path(str(path) + ".sync-tmp")
-            with open(tmp, "w", encoding="utf-8") as f:
-                for r in mine:
-                    f.write(json.dumps(r, ensure_ascii=False) + "\n")
-            os.replace(tmp, path)
+            if added:
+                store.write_rows(path, mine)
+        if oldest:                                       # older plays that arrived late still reach the other devices
+            for p in self.cfg["peers"].values():
+                if p.get("cursor", "") > oldest:
+                    p["cursor"] = oldest
         return added
 
     # ----- player settings that follow you
@@ -893,35 +1020,19 @@ class Sync:
         ids = set()
         for p in folder.rglob("*.md") if folder.is_dir() else []:
             try:
-                ids.update(VID.findall(p.read_text(encoding="utf-8")))
+                ids.update(VID.findall(store.read(p)))
             except OSError:
                 pass
         return ids
-
-    @staticmethod
-    def _same_playlist(a, b):
-        pick = lambda t, k: ((re.search(rf"^{k}:[ \t]*(.*?)\s*$", t.replace("\r", ""), re.M) or [None, None])[1] or "").strip('"') or None
-        if pick(a, "source_id") and pick(a, "source_id") == pick(b, "source_id") and (pick(a, "created") or "")[:10] == (pick(b, "created") or "")[:10]:
-            return True                          # the same seed on the same day: one playlist, not two
-        return all(pick(a, k) == pick(b, k) for k in ("created", "source_id", "source")) and pick(a, "created") is not None
-
-    def _safe_name_bits(self, s):
-        return re.sub(r'[\\/:*?"<>|]+', "", s).strip() or "other device"
-
-    def _free_name(self, folder, rel, theirs, who):
-        stem, n = rel[:-3], 0
-        while True:
-            cand = f"{stem} (from {self._safe_name_bits(who)}{'' if not n else ' ' + str(n + 1)}).md"
-            if not (folder / cand).exists() and cand not in theirs:
-                return cand
-            n += 1
 
     # ----- the sync itself
     def sync_with(self, pid, why="asked"):
         if pid not in self.cfg["peers"] or not self.running:
             return {"error": "Not paired."}
+        self._free_dead()
         if not self.busy.acquire(blocking=False):
             return {"busy": True}
+        self.busy_by = "here"
         self.busy_since = _now()
         peer = self.cfg["peers"][pid]
         self.stage = None
@@ -990,68 +1101,91 @@ class Sync:
         started = datetime.now()
         name = self.cfg["peers"][pid]["name"]
         self.step(name, "Comparing playlists")
-        mine, bases = self.manifest(folder), self._bases(pid)
+        if self.h.get("backup"):
+            self.h["backup"]()
+        with store.NOTES:                                # nothing half-numbered is ever compared
+            mine, bases = self.manifest(folder), self._bases(pid)
         theirs = self._call(pid, "/sync/manifest" + ("?songs=1" if self.cfg["songs"] else ""), timeout=60)
-        if theirs.get("proto") != 2:
+        if theirs.get("proto") != PROTO:
             raise ValueError(f"Update The Curator on {name} first: it syncs the older way.")
         files, their_prefs, their_songs_on = theirs["files"], theirs.get("prefs") or {}, theirs.get("songs")
-        got = sent = merged = gone = 0
+        got = sent = merged = gone = back = 0
         todo = sorted(set(mine) | set(files) | set(bases), key=lambda k: (files.get(k) or mine.get(k) or {"rel": k})["rel"])
-        fetch = lambda key: self._call(pid, "/sync/file?" + urllib.parse.urlencode({"k": key}), raw=True).decode("utf-8")
+        fetch = lambda key: store.decode(self._call(pid, "/sync/file?" + urllib.parse.urlencode({"k": key}), raw=True))
+        sha_of = lambda key: (lambda d, x: d + "|" + csha(x) if x is not None else None)(*base_unpack(bases.get(key)))
+        # A playlist deleted in the app moves to Deleted. One that has vanished altogether was more likely lost: a
+        # couple are taken at their word, but several at once are put back from the other device instead.
+        lost_there = [k for k in todo if k not in files and k in mine and sha_of(k) == mine[k]["sha"]]
+        lost_here = [k for k in todo if k not in mine and k in files and sha_of(k) == files[k]["sha"]]
+        put_back = set(lost_there if len(lost_there) > MAX_LOST else []) | set(lost_here if len(lost_here) > MAX_LOST else [])
+        for key in put_back:
+            bases.pop(key, None)
+        back = len(put_back)
         for k_, key in enumerate(todo):
-            bdir, bt = base_unpack(bases.get(key))
-            b = (bdir + "|" + csha(bt)) if bt is not None else None
-            m = (mine.get(key) or {}).get("sha")
             t = (files.get(key) or {}).get("sha")
             label = (files.get(key) or mine.get(key) or {"rel": key})["rel"]
-            if m != t:
+            if (mine.get(key) or {}).get("sha") != t:
                 self.step(name, "Playlists: " + label[:-3].split("/")[-1], k_ + 1, len(todo))
-            if m == t:
-                if m is None:
-                    bases.pop(key, None)
-                elif b != m:
-                    bases[key] = base_pack(mine[key]["rel"], (folder / mine[key]["rel"]).read_text(encoding="utf-8"))
-                continue
-            if m == b:                                      # only they changed it
-                if t is None:
-                    self._safe(folder, mine[key]["rel"]).unlink(missing_ok=True)
-                    mine.pop(key, None)
+            b = sha_of(key)
+            tt = fetch(key) if t is not None and t != b and t != (mine.get(key) or {}).get("sha") else None
+            send = drop = None
+            with store.NOTES:                            # as the note is this very moment, not when we first looked
+                cur = self._now_at(folder, mine, key)
+                m = lsha(cur[0], cur[1]) if cur else None
+                bdir, bt = base_unpack(bases.get(key))
+                if m == t:
+                    if m is None:
+                        bases.pop(key, None)
+                    elif b != m:
+                        bases[key] = base_pack(cur[0], cur[1])
+                    continue
+                if t is not None and t != b and tt is None:
+                    continue                             # it changed here just now: next time round
+                if m == b:                               # only they changed it
+                    if t is None:
+                        self._let_go(folder, cur[0])
+                        mine.pop(key, None)
+                        bases.pop(key, None)
+                        gone += 1
+                    else:
+                        self._place(folder, mine, key, files[key]["rel"], tt)
+                        bases[key] = base_pack(files[key]["rel"], tt)
+                        got += 1
+                elif t == b:                             # only this device changed it
+                    if m is None:
+                        drop = True
+                    else:
+                        send = cur
+                        sent += 1
+                else:                                    # both changed: merge piece by piece, numbering aside
+                    if cur is None or tt is None:        # deleted on one side, changed on the other: keep it
+                        text = cur[1] if cur else tt
+                    else:
+                        try:
+                            newer = (folder / cur[0]).stat().st_mtime >= float(theirs.get("mtimes", {}).get(key, 0))
+                        except OSError:
+                            newer = True
+                        text = restore(merge_note(canon(bt or ""), canon(cur[1]), canon(tt), prefer_mine=newer), cur[1], tt)
+                    # where it ends up: the side that moved it (into Deleted, say) wins; otherwise this device's place
+                    if not cur:
+                        rel = files[key]["rel"]
+                    elif t and where(cur[0]) == bdir and where(files[key]["rel"]) != bdir:
+                        rel = files[key]["rel"]
+                    else:
+                        rel = cur[0]
+                    send = (self._place(folder, mine, key, rel, text), text)
+                    merged += 1
+            if drop:
+                if self._call(pid, "/sync/delete", {"k": key, "was": t}).get("kept"):
+                    bases.pop(key, None)                 # it was changed there meanwhile: it comes back next time
+                else:
                     bases.pop(key, None)
                     gone += 1
-                else:
-                    text = fetch(key)
-                    self._place(folder, mine, key, files[key]["rel"], text)
-                    bases[key] = base_pack(files[key]["rel"], text)
-                    got += 1
-            elif t == b:                                    # only this device changed it
-                if m is None:
-                    self._call(pid, "/sync/delete", {"k": key})
-                    bases.pop(key, None)
-                    gone += 1
-                else:
-                    text = (folder / mine[key]["rel"]).read_text(encoding="utf-8")
-                    self._call(pid, "/sync/put", {"k": key, "p": mine[key]["rel"], "text": text})
-                    bases[key] = base_pack(mine[key]["rel"], text)
-                    sent += 1
-            else:                                           # both changed: merge song by song, numbering aside
-                mt = (folder / mine[key]["rel"]).read_text(encoding="utf-8") if m else None
-                tt = fetch(key) if t else None
-                if mt is None or tt is None:               # deleted on one side, changed on the other: keep it
-                    text = mt or tt
-                else:
-                    mine_newer = (folder / mine[key]["rel"]).stat().st_mtime >= float(theirs.get("mtimes", {}).get(key, 0))
-                    text = restore(merge_note(canon(bt or ""), canon(mt), canon(tt), prefer_mine=mine_newer), mt, tt)
-                # where it ends up: the side that moved it (into Deleted, say) wins; otherwise this device's place
-                if not m:
-                    rel = files[key]["rel"]
-                elif t and where(mine[key]["rel"]) == bdir and where(files[key]["rel"]) != bdir:
-                    rel = files[key]["rel"]
-                else:
-                    rel = mine[key]["rel"]
-                rel = self._place(folder, mine, key, rel, text)
-                self._call(pid, "/sync/put", {"k": key, "p": rel, "text": text})
-                bases[key] = base_pack(rel, text)
-                merged += 1
+            elif send:
+                self._call(pid, "/sync/put", {"k": key, "p": send[0], "text": send[1], "was": t})
+                bases[key] = base_pack(send[0], send[1])
+            if k_ % 10 == 9:
+                self._save_bases(pid, bases)             # a sync cut short remembers what it had agreed
         self._save_bases(pid, bases)
         if got or merged or gone:
             self.version += 1
@@ -1064,6 +1198,8 @@ class Sync:
         added = self._merge_rows(listens, rows_in, folder)
         self._call(pid, "/sync/listens", {"rows": self._rows_since(listens, since)}, timeout=60)
         self.cfg["peers"][pid]["cursor"] = started.isoformat(timespec="seconds")
+        if added:
+            self.dirty = True                            # the notes' own play counts follow the log
         # player settings: whichever changed last
         if float(their_prefs.get("ts") or 0) > float(self.cfg["prefs"].get("ts") or 0):
             self.cfg["prefs"] = their_prefs
@@ -1090,6 +1226,8 @@ class Sync:
         result = ("playlists " + ", ".join(bits)) if bits else "playlists already the same"
         if added:
             result += f"; {added} listens added"
+        if back:
+            result += f"; put back {back} playlists that had gone missing on one device"
         if self.cfg["songs"] or their_songs_on:
             result += self._songs(pid, folder, theirs.get("songs_list") or {}, pull=self.cfg["songs"], push=their_songs_on)
         return result
@@ -1130,16 +1268,22 @@ class Sync:
         bits = [f"{n} {w}" for n, w in ((done_in, "in"), (done_out, "out")) if n]
         return ("; songs " + ", ".join(bits)) if bits else ""
 
+    def _free_dead(self):
+        """A sync the other device started and then dropped (closed, or out of range) stops blocking this one."""
+        if self.busy.locked() and self.busy_by == "them" and _now() - self.busy_seen > 75:
+            self.busy_by = ""
+            self.stage = None
+            try:
+                self.busy.release()
+            except RuntimeError:
+                pass
+
     def _auto_loop(self):
         changed_at = {}
         while self.running:
             time.sleep(15)
             now = _now()
-            if self.busy.locked() and now - self.busy_since > 900:      # a sync that died part-way
-                try:
-                    self.busy.release()
-                except RuntimeError:
-                    pass
+            self._free_dead()
             for pid, p in list(self.cfg["peers"].items()):
                 near = self.nearby.get(pid)
                 if not near or now - near["seen"] > 40:
@@ -1260,11 +1404,16 @@ class Sync:
                     if u.path == "/sync/offer":
                         return self._send(svc._take_offer(json.loads(body or b"{}"), ip))
                     pid = self._peer(body)
+                    svc.busy_seen = _now()
                     d = json.loads(body) if body and not u.path.startswith("/sync/song-in") else {}
                     if u.path == "/sync/begin":
+                        svc._free_dead()
                         if not svc.busy.acquire(blocking=False):
                             return self._send({"error": "busy"}, 409)
+                        svc.busy_by, svc.busy_seen = "them", _now()
                         svc.busy_since = _now()
+                        if svc.h.get("backup"):
+                            svc.h["backup"]()
                         svc.stage = None
                         svc.step(svc.cfg["peers"][pid]["name"], svc.cfg["peers"][pid]["name"] + " is syncing with this device", by="them")
                         return self._send({"ok": True})
@@ -1274,6 +1423,7 @@ class Sync:
                                                      result="up to date (they started the sync)")
                         svc._save()
                         svc.stage = None
+                        svc.busy_by = ""
                         try:
                             svc.busy.release()
                         except RuntimeError:
@@ -1291,14 +1441,15 @@ class Sync:
                         return self._send({"ok": True})
                     folder, listens = svc._folder(pid)
                     if u.path == "/sync/manifest":
-                        man = svc.manifest(folder)
+                        with store.NOTES:
+                            man = svc.manifest(folder)
                         mt = {}
                         for key, f in man.items():
                             try:
                                 mt[key] = (folder / f["rel"]).stat().st_mtime
                             except OSError:
                                 pass
-                        out = {"proto": 2, "files": man, "mtimes": mt, "prefs": svc.cfg["prefs"], "songs": svc.cfg["songs"],
+                        out = {"proto": PROTO, "files": man, "mtimes": mt, "prefs": svc.cfg["prefs"], "songs": svc.cfg["songs"],
                                "sound_ids": svc.h["sound"].ids() if svc.h.get("sound") else None,
                                "picks": len(svc.h["tuner"].picks()) if svc.h.get("tuner") else None}
                         if svc.cfg["songs"] or q.get("songs"):         # only when someone copies songs
@@ -1308,21 +1459,31 @@ class Sync:
                         key = (q.get("k") or [None])[0] if u.path == "/sync/file" else d.get("k")
                         if not key:
                             return self._send({"error": "Update The Curator on both devices: they sync the older way."}, 409)
-                        man = svc.manifest(folder)
-                        bases = svc._bases(pid)
                         if u.path == "/sync/file":
-                            if key not in man:
+                            cur = svc._now_at(folder, {}, key)
+                            if not cur:
                                 return self._send({"error": "No such playlist here."}, 404)
-                            return self._send(None, raw=(folder / man[key]["rel"]).read_bytes(), ctype="text/markdown")
-                        if u.path == "/sync/put":
-                            text = str(d.get("text") or "")
-                            svc._place(folder, man, key, str(d.get("p") or man.get(key, {}).get("rel") or ""), text)
-                            bases[key] = text
-                        else:
-                            if key in man:
-                                svc._safe(folder, man[key]["rel"]).unlink(missing_ok=True)
-                            bases.pop(key, None)
-                        svc._save_bases(pid, bases)
+                            return self._send(None, raw=cur[1].encode("utf-8"), ctype="text/markdown")
+                        with store.NOTES:
+                            man, bases = {}, svc._bases(pid)
+                            cur = svc._now_at(folder, man, key)
+                            here = lsha(cur[0], cur[1]) if cur else None
+                            touched = "was" in d and here != d["was"]        # changed here since they looked
+                            if u.path == "/sync/put":
+                                text, rel = store.decode(str(d.get("text") or "").encode("utf-8")), str(d.get("p") or (cur or [""])[0])
+                                if touched and cur:
+                                    bt = base_unpack(bases.get(key))[1]
+                                    svc._place(folder, man, key, rel, restore(merge_note(canon(bt or ""), canon(cur[1]), canon(text)), cur[1], text))
+                                else:
+                                    svc._place(folder, man, key, rel, text)
+                                bases[key] = base_pack(rel, text)            # what they have now; ours goes out next time
+                            elif touched and cur:
+                                return self._send({"ok": True, "kept": True})
+                            else:
+                                if cur:
+                                    svc._let_go(folder, cur[0])
+                                bases.pop(key, None)
+                            svc._save_bases(pid, bases)
                         svc.version += 1
                         svc.dirty = True
                         return self._send({"ok": True})

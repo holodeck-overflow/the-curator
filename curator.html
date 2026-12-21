@@ -585,6 +585,8 @@
   .sydev{margin:8px 0 2px;padding:8px 10px;border:1px solid var(--faint);border-radius:8px}
   .sydev b{color:var(--ink);font-weight:500}.sydev .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#555;margin-right:6px}
   .sydev .dot.on{background:#7fd18b}.sydev button{margin-right:12px}
+  .bakrow{display:flex;gap:6px;align-items:center;margin-top:6px}
+  .bakrow select{flex:1;min-width:0;font:inherit;font-size:12px;background:#161412;color:var(--ink);border:1px solid var(--faint);border-radius:6px;padding:5px 6px}
   .fx label.shchk{display:flex;gap:8px;align-items:flex-start;color:var(--ink);font-size:12px;line-height:1.45}
   .fx label.shchk input{flex:none;margin:2px 0 0;accent-color:#e9e2d6}
   .lyf{position:fixed;inset:0;z-index:40;background:#0b0a09;display:flex;flex-direction:column}
@@ -752,6 +754,7 @@
   <div class="fxdl" id="fxDl"></div>
   <div class="fxdl" id="fxSync"></div>
   <div class="fxdl" id="fxSound"></div>
+  <div class="fxdl" id="fxBak"></div>
   <div class="fxdl" id="fxUp"></div>
 </aside>
 
@@ -1396,6 +1399,8 @@ function listen(t) {
 
 /* ---------------- playlists */
 function loadSignal(s, keepId) {
+  if (saveNow) { clearTimeout(saveTimer); saveNow(); }     // a change made just before switching is kept
+  s.seen = asSaved(s);
   sig = s; upNext = []; radioSession = null; radioFrom = s.file; radioWait = false;
   if ($('aKeepRadio')) $('aKeepRadio').hidden = true;
   document.body.classList.remove('virtual');
@@ -1439,21 +1444,35 @@ async function refresh(keepFile, keepId) {
 }
 
 /* save every change straight into the signal note */
-let saveTimer;
+let saveTimer, saveNow = null;
+const asSaved = s => ({ sourceNotes: s.sourceNotes || '', tracks: s.tracks.map(t => ({ id: t.id, you: t.you, removed: !!t.removed, feel: t.feel || '' })) });
 function persist() {
   if (sig?.virtual) return;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    const order = list.filter(t => !t.isSource);
-    const gone = tracks.filter(t => t.removed);
+  const S = sig, L = list, T = tracks;                    // this playlist, even if another is opened before it's saved
+  saveNow = async () => {
+    saveNow = null;
+    const order = L.filter(t => !t.isSource && !t.radio), gone = T.filter(t => t.removed), was = S.seen || asSaved(S);
+    const body = { file: S.file, sourceNotes: S.sourceNotes || '', was,
+      tracks: [...order, ...gone].map(t => ({ id: t.id, you: t.you, removed: !!t.removed, feel: t.feel || '' })) };
     try {
-      const s = await api('/api/save', { file: sig.file, sourceNotes: sig.sourceNotes,
-        tracks: [...order, ...gone].map(t => ({ id: t.id, you: t.you, removed: !!t.removed, feel: t.feel || '' })) });
-      sig = s; const i = signals.findIndex(x => x.file === s.file); if (i >= 0) signals[i] = s;
+      const s = await api('/api/save', body);
+      s.seen = asSaved(s);
+      // marks made in another window or on another device meanwhile show up here too
+      const sent = new Map(body.tracks.map(t => [t.id, t])); let moved = false;
+      for (const t of s.tracks) {
+        const p = T.find(x => x.id === t.id), b = sent.get(t.id);
+        if (!p) { const n = { ...t }; T.push(n); if (!n.removed && L === list) L.push(n); moved = true; continue; }
+        if (b && (p.feel || '') === b.feel && b.feel !== (t.feel || '')) { p.feel = t.feel; moved = true; }
+        if (b && !!p.removed === b.removed && b.removed !== !!t.removed) { p.removed = t.removed; moved = true; const k = L.indexOf(p); if (t.removed && k >= 0 && p !== now) L.splice(k, 1); }
+      }
+      const i = signals.findIndex(x => x.file === s.file); if (i >= 0) signals[i] = s;
+      if (sig === S) { sig = s; if (moved) renderShelf(); }
       $('saved').textContent = 'Saved'; $('saved').classList.add('on');
       setTimeout(() => $('saved').classList.remove('on'), 1600);
     } catch (e) { $('saved').textContent = 'Not saved: ' + e.message; $('saved').classList.add('on'); }
-  }, 350);
+  };
+  saveTimer = setTimeout(() => saveNow?.(), 350);
 }
 
 /* ---------------- shelf */
@@ -2029,7 +2048,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-21.3';
+const PAGE_VERSION = '2026-12-21.4';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2172,11 +2191,15 @@ let stopWhy = '';
 async function diagnoseFile(id) {
   const t = [now, ...list].find(x => x && x.id === id) || now;
   let code = 0; try { code = (await fetch(aud.src, { method: 'HEAD', cache: 'no-store' })).status; } catch { code = -1; }
-  stopWhy = code === 404 ? `The file for “${t.title}” is missing from your library (moved or deleted). It's being downloaded again.`
-    : code === -1 ? 'The Curator itself stopped answering. If it keeps happening, restart the app.'
-    : `The file for “${t.title}” is damaged and couldn't be played. A fresh copy is downloading.`;
+  let r = {}; if (code !== -1) { try { r = await api('/api/redownload', { id, label: t.label || name(t), playlist: sig?.title || '' }); } catch (e) { r = { message: e.message }; } }
+  stopWhy = code === -1 ? 'The Curator itself stopped answering. If it keeps happening, restart the app.'
+    : r.fine ? `“${t.title}” couldn't be read just then, but its file is fine. Try it again.`
+    : r.kept ? `The file for “${t.title}” is damaged. A new copy downloads once you're online.`
+    : r.need === 'tools' ? `The file for “${t.title}” is missing, and the downloader isn't set up: see Settings → Downloader.`
+    : code === 404 ? `The file for “${t.title}” is missing from your library (moved or deleted). It's being downloaded again.`
+    : `The file for “${t.title}” is damaged and couldn't be played. A new copy is downloading.`;
   toast(stopWhy, null, false, 'puzzled');
-  if (code !== -1) { try { await api('/api/redownload', { id, label: t.label || name(t), playlist: sig?.title || '' }); } catch {} if (list.some(x => x.local && x.id !== id)) step(1); }
+  if (code !== -1 && list.some(x => x.local && x.id !== id)) step(1);
 }
 function whyStopped() {
   closeMenus();
@@ -2327,6 +2350,29 @@ if (window.CuratorNative) {
   setTimeout(phoneAutoUpdate, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(phoneAutoUpdate, 1500); });
 }
+
+
+/* ---------------- settings: backups of everything you've made */
+async function showBackups() {
+  const box = $('fxBak'); let b; try { b = await api('/api/backups'); } catch { return; }
+  const when = x => new Date(x.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  box.innerHTML = ''; box.appendChild(el('h3', null, 'Backups'));
+  box.appendChild(el('div', 'shnote', 'Your playlists, comments, listening history and settings are copied every day, and before a delete or a sync.'));
+  box.appendChild(el('div', null, b.backups.length ? `Last one: ${when(b.backups[0])}` : 'None yet'));
+  const now_ = el('button', null, 'Back up now');
+  now_.onclick = async () => { now_.disabled = true; try { await api('/api/backup', { action: 'now' }); toast('Backed up', null, false, 'kiss'); } catch (e) { toast(e.message); } showBackups(); };
+  box.appendChild(now_);
+  if (!b.backups.length) return;
+  const sel = el('select'); sel.setAttribute('aria-label', 'Which backup');
+  b.backups.forEach(x => { const o = el('option', null, `${when(x)}${x.why && x.why !== 'daily' ? ' · ' + x.why : ''}`); o.value = x.name; sel.appendChild(o); });
+  const go = el('button', null, 'Restore…');
+  go.onclick = () => { const x = b.backups.find(y => y.name === sel.value);
+    ask(`Put playlists back as they were on ${when(x)}? Playlists made since then stay, and today's are backed up first.`, null, 'Restore', async () => {
+      const r = await api('/api/backup', { action: 'restore', name: x.name }); await refresh(); showBackups();
+      toast(r.restored ? `Restored ${r.restored} playlist${r.restored === 1 ? '' : 's'}` : 'Everything already matches that backup', null, false, 'kiss'); }); };
+  const row = el('div', 'bakrow'); row.append(sel, go); box.appendChild(row);
+}
+$('gear').addEventListener('click', () => { if ($('fx').classList.contains('on')) showBackups(); });
 
 
 /* ---------------- settings: the downloader (yt-dlp + ffmpeg, run by the curator) */

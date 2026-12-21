@@ -38,3 +38,8 @@ sync/
 sound.json
 soundlib/
 pip/
+# safety copies
+backups/
+*.bak
+*.damaged-*
+*.tmp

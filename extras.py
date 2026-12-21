@@ -6,6 +6,8 @@ Kept apart from server.py so it stays readable; server.py wires these to /api/â€
 import base64
 import hashlib
 import json
+
+import store
 import re
 import threading
 import time
@@ -136,7 +138,7 @@ class Gains:
         with self.lock:
             d = self.all()
             d[vid] = round(g, 3)
-            self.path.write_text(json.dumps(d), encoding="utf-8")
+            store.write_json(self.path, d, indent=None, keep=False)
         return {"id": vid, "gain": d[vid]}
 
 
@@ -349,6 +351,6 @@ class LastFM:
                 pass
             left = batch[sent:]
             try:
-                self.queue_path.write_text(json.dumps(left), encoding="utf-8")
+                store.write_json(self.queue_path, left, indent=None, keep=False)
             except OSError:
                 pass
