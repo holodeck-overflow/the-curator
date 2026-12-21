@@ -371,11 +371,29 @@
   .acard .ab[disabled]{cursor:default;color:var(--mute);border-color:transparent;padding-left:0}
   .aempty{color:var(--mute);font-size:13px;margin:0}
   .rhead{color:var(--mute);font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin:22px 0 8px}
-  .sumcard{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px;padding:18px 20px;border:1px solid var(--faint);border-radius:14px;margin-bottom:10px}
-  .sumcard b{display:block;font-size:26px;font-weight:500;color:var(--ink)}
-  .sumcard span{color:var(--mute);font-size:12px}
-  .sumcard ol{margin:6px 0 0;padding-left:18px;color:var(--ink);font-size:13px;line-height:1.7}
-  .sumcard ol small{color:var(--mute)}
+  .sthead{margin:14px 0 26px}.sthead b{display:block;font-size:34px;font-weight:300;letter-spacing:-.01em;margin-bottom:4px}.sthead span{display:block;color:var(--mute);font-size:13px;line-height:1.6}
+  .stpair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:34px 48px;margin-bottom:34px}
+  .st h3{margin:0 0 8px;font-size:11px;font-weight:400;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+  .st>.shnote{margin:0 0 10px;max-width:60ch}.st .lrow+.shnote,.st .abar+.shnote{margin-top:12px}
+  .stsay{margin:0 0 16px;font-size:15px;line-height:1.55;max-width:52ch}
+  .stday{margin:18px 0 4px;font-size:13px;color:var(--ink)}
+  .lrow.four{grid-template-columns:44px minmax(0,1fr) auto 18px}.lrow .lx{color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .mtip{min-height:18px;font-size:12px;color:var(--mute);margin-bottom:8px;font-variant-numeric:tabular-nums}
+  .mrow{display:flex;align-items:flex-end;height:84px;border-bottom:1px solid var(--faint)}
+  .mb{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;cursor:default}
+  .mb i{display:block;width:calc(100% - 2px);max-width:22px;border-radius:3px 3px 0 0;background:rgba(244,241,236,.6)}.mb i.none{background:none}.mb.on i{background:var(--ink)}
+  .mends{position:relative;height:18px;margin-top:5px;font-size:11px;color:var(--mute)}.mends span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+  .abar{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;padding:8px 0;cursor:pointer}.abar.flat{cursor:default}
+  .abar b{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.abar small{color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
+  button.abar:hover b,button.abar:focus-visible b{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+  .abt{grid-column:1/-1;height:4px;border-radius:4px;background:rgba(244,241,236,.1);overflow:hidden}.abt i{display:block;height:100%;border-radius:4px;background:rgba(244,241,236,.6)}
+  .axis{display:grid;grid-template-columns:62px 1fr 62px;gap:12px;align-items:center;padding:7px 0;font-size:12px;color:var(--mute)}.axis>span:last-child{text-align:right}
+  .axl{position:relative;height:12px}.axl::before{content:"";position:absolute;left:0;right:0;top:5.5px;height:1px;background:var(--faint)}
+  .axl u{position:absolute;left:50%;top:2px;height:8px;width:1px;background:rgba(244,241,236,.35)}.axl i{position:absolute;top:1px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--ink)}
+  .axis.faint .axl i{background:none;box-shadow:inset 0 0 0 1.5px rgba(244,241,236,.5)}
+  @media(max-width:640px){.st .lrow .ls{white-space:normal}}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}.chips span{padding:4px 10px;border:1px solid var(--faint);border-radius:999px;font-size:12px}
+  @media(max-width:760px){.stpair{grid-template-columns:minmax(0,1fr);gap:30px}.periods{flex-wrap:wrap}.sthead b{font-size:28px}}
   .periods{display:flex;gap:4px;margin:0 0 12px}
   .periods button{all:unset;cursor:pointer;padding:4px 10px;border-radius:999px;color:var(--mute);font-size:12px}
   .periods button.on{background:rgba(255,255,255,.09);color:var(--ink)}
@@ -1669,7 +1687,8 @@ function nextFrom(d, auto) {
     if (auto && (repeat === 'off' || endless) && (j >= n || j < 0)) return null;
     if (shuffle && d > 0 && j >= n) {                 // round again: a fresh order, not the same one
       if (!nextRound || nextRound.length !== n || !nextRound.every(t => list.includes(t))) {
-        nextRound = dealShuffle(null); if (nextRound[0] === now && n > 1) nextRound.push(nextRound.shift());
+        nextRound = dealShuffle(null); const at = nextRound.indexOf(now);
+        if (at >= 0 && n > 1) { nextRound.splice(at, 1); nextRound.splice(Math.ceil(n / 2) + Math.floor(Math.random() * (n / 2)), 0, now); }     // the one just heard comes round again later on
       }
       wrapped = true;
       return nextRound.find(t => t.local && t !== now && !isBlocked(t)) || null;
@@ -2144,7 +2163,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-21.7';
+const PAGE_VERSION = '2026-12-21.8';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2949,7 +2968,8 @@ window.curatorBack = () => {
 function renderHome() {
   const all = signals.flatMap(s => s.tracks.filter(t => !t.removed));
   const plays = signals.reduce((n, s) => n + (s.stats?.plays || 0), 0);
-  const loves = all.filter(t => t.feel === 'love').length, ups = all.filter(t => t.feel === 'up').length;
+  const by = f => new Set([...all.filter(t => t.feel === f).map(songKey), ...signals.filter(s => s.sourceFeel === f).map(s => songKey(sourceTrack(s)))]).size;      // a song counts once, however many playlists it's in
+  const loves = by('love'), ups = by('up');
   const mins = signals.reduce((n, s) => n + (s.stats?.minutes || 0), 0);
   const parts = [`${signals.length} playlists`, `${all.length + signals.length} songs`];
   if (loves) parts.push(`${loves} loved`); if (ups) parts.push(`${ups} thumbs up`);
@@ -3117,19 +3137,37 @@ async function applySourceFeel(t, f) {
   const s = signals.find(x => x.file === file); if (s) s.sourceFeel = v;
   if (sig && sig.file === file) sig.sourceFeel = v;
   [t, ...list, ...tracks].forEach(x => { if (x && x.isSource && x.id === t.id) x.feel = v; });
+  feelEverywhere(t, v);
   syncFeel();
   if (document.body.classList.contains('athome')) renderHome(); else renderShelf();
-  if (t !== now) toast(v ? (v === 'love' ? 'Loved ' : 'Liked ') + t.title : 'Heart removed from ' + t.title, null, false, v === 'love' ? 'heart' : v ? 'kiss' : 'heartline');
+  feelToast(t, v);
+}
+/* a mark belongs to the song: every copy of it on the page shows the same, whichever playlist it's in */
+const songKey = t => bkey((t.artist || '') + ' ' + (t.title || ''));
+function feelEverywhere(t, v) {
+  const k = songKey(t), same = x => x && x !== t && (x.id === t.id || (t.artist && songKey(x) === k));
+  signals.forEach(s => {
+    const [a, ...b] = (s.source || '').split(' — ');
+    if (same({ id: s.sourceId, artist: b.length ? a : '', title: b.join(' — ') || a }) || s.sourceId === t.id) { if (v !== 'down') s.sourceFeel = v; if (sig?.file === s.file && v !== 'down') sig.sourceFeel = v; }
+    s.tracks.forEach(x => { if (same(x)) x.feel = v; });
+  });
+  myAlbums.forEach(a => a.tracks.forEach(x => { if (same({ ...x, artist: x.artist || a.artist })) x.feel = v; }));
+  [...list, ...tracks, ...upNext, now].forEach(x => { if (same(x) && !(x.isSource && v === 'down')) x.feel = v; });
+  if (sig?.seen) sig.seen.tracks.forEach(x => { const y = tracks.find(z => z.id === x.id); if (y && y !== t && same(y)) x.feel = v; });     // the server has these already
+}
+/* the popup: Leo with a heart when you love a song, blowing a kiss for a thumbs up */
+function feelToast(t, v) {
+  toast(v === 'love' ? 'Loved ' + t.title : v === 'up' ? 'Liked ' + t.title : v === 'down' ? 'Noted: less like this' : 'Heart removed from ' + t.title, null, false, v === 'love' ? 'inlove' : v === 'up' ? 'kiss' : 'heartoff');
 }
 /* hearts and thumbs on any song, wherever it's shown, saved in the playlist it lives in */
 const fileOf = t => t.file || (sig && !sig.virtual ? sig.file : '');
 async function albumFeel(t, f) {
   const v = t.feel === f ? '' : f;
   [t, ...list.filter(x => x.id === t.id && x.album === t.album)].forEach(x => x.feel = v);
+  feelEverywhere(t, v);
   const a = myAlbums.find(x => x.key === t.album); const at = a && a.tracks.find(x => x.id === t.id); if (at) at.feel = v;
   try { await api('/api/album-feel', { key: t.album, id: t.id, feel: v }); } catch (e) { toast('Not saved: ' + e.message); return; }
-  if (t === now) show(now);
-  toast(v ? (v === 'love' ? 'Loved ' : v === 'up' ? 'Liked ' : 'Noted: less like this — ') + t.title : 'Heart removed from ' + t.title, null, false, v === 'love' ? 'heart' : v === 'up' ? 'kiss' : v ? 'heartoff' : 'heartline');
+  syncFeel(); feelToast(t, v);
 }
 async function applyFeel(t, f) {
   if (!t) return;
@@ -3139,12 +3177,13 @@ async function applyFeel(t, f) {
   const same = x => x && x.id === t.id && fileOf(x) === file;
   [t, ...list.filter(same), ...tracks.filter(same)].forEach(x => x.feel = v);
   signals.find(x => x.file === file)?.tracks.forEach(x => { if (x.id === t.id) x.feel = v; });
+  feelEverywhere(t, v);
   if (sig && !sig.virtual && file === sig.file) persist();
   else if (file) { try { await api('/api/feel', { file, id: t.id, feel: v }); } catch (e) { toast('Not saved: ' + e.message); } }
   syncFeel();
   if (document.body.classList.contains('athome')) renderHome(); else renderShelf();
-  if (v === 'down') { toast('Noted: less like this', null, false, 'heartoff'); if (t === now) step(1); }
-  else if (v) { toast((v === 'love' ? 'Loved ' : 'Liked ') + t.title, null, false, v === 'love' ? 'heart' : 'kiss'); }
+  feelToast(t, v);
+  if (v === 'down' && t === now) step(1);
 }
 
 function songMenu(t) {
@@ -3634,37 +3673,109 @@ document.addEventListener('keydown', e => {
 
 /* ================= Recent: what you played lately, and a summary ================= */
 let sumPeriod = 'month';
+const PERIODS = [['week', 'This week'], ['month', 'This month'], ['year', 'This year'], ['all', 'All time']];
+const SOUND_SAYS = { tempo: ['slow', 'fast'], energy: ['calm', 'intense'], brightness: ['dark', 'bright'], noisiness: ['smooth', 'rough'], dynamics: ['steady', 'swelling'] };
+const much = m => m >= 90 ? `${Math.round(m / 6) / 10} hours` : `${m} minute${m === 1 ? '' : 's'}`;
+const times = n => n === 2 ? 'twice' : n + ' times';
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
+/* small bars on one baseline; the exact figure shows on hover, focus or tap */
+function minibars(items, label) {
+  const w = el('div', 'mbars'), tip = el('div', 'mtip'), row = el('div', 'mrow'), max = Math.max(1, ...items.map(i => i.v)); tip.setAttribute('aria-live', 'polite');
+  row.setAttribute('role', 'img'); row.setAttribute('aria-label', label + ': ' + items.filter(i => i.v).map(i => i.say).join('; '));
+  items.forEach(i => { const c = el('span', 'mb'); const f = el('i'); f.style.height = i.v ? Math.max(4, i.v / max * 100) + '%' : '1px'; if (!i.v) f.className = 'none'; c.appendChild(f);
+    const on = () => { tip.textContent = i.say; row.querySelector('.on')?.classList.remove('on'); c.classList.add('on'); }; c.onpointerenter = on; c.onclick = on; row.appendChild(c); });
+  row.onpointerleave = () => { tip.textContent = rest; row.querySelector('.on')?.classList.remove('on'); };
+  const best = items.reduce((a, b) => b.v > a.v ? b : a, items[0]), rest = best?.v ? 'Most: ' + best.say : ''; tip.textContent = rest;
+  const ends = el('div', 'mends'); items.filter(i => i.tick).forEach(i => { const s = el('span', null, i.tick); s.style.left = (items.indexOf(i) + .5) / items.length * 100 + '%'; ends.appendChild(s); });
+  w.append(tip, row, ends); return w;
+}
+function songById() {
+  const m = new Map(allSongs().map(t => [t.id, t]));
+  myAlbums.forEach(a => albumTracks(a).forEach(t => { if (!m.has(t.id)) m.set(t.id, { ...t, from: a.title }); }));
+  return m;
+}
+const songOf = (by, x) => { const [a, ...b] = (x.label || '').split(' — '); return by.get(x.id) || { id: x.id, artist: b.length ? a : '', title: b.join(' — ') || a, label: x.label, local: '' }; };
+const playAny = t => { const a = t.album && myAlbums.find(x => x.key === t.album); if (a) openAlbum(a, t.id); else if (t.file) playSong(t); else toast('That song isn’t in your library any more.'); };
+function storyRow(t, line, right) {
+  const r = songRow({ ...t, from: '' }, () => playAny(t)); r.querySelector('.ls').textContent = [t.artist, line].filter(Boolean).join(' · ');
+  if (right != null) { const f = r.querySelector('.lf'); f.before(el('span', 'lx', right)); r.classList.add('four'); }
+  onMenu(r, () => songMenu(t)); return r;
+}
 async function renderRecent() {
   const box = $('recent'); box.innerHTML = '';
-  const per = document.createElement('div'); per.className = 'periods';
-  [['month', 'This month'], ['year', 'This year'], ['all', 'All time']].forEach(([k, l]) => {
-    const b = document.createElement('button'); b.textContent = l; b.classList.toggle('on', k === sumPeriod);
-    b.onclick = () => { sumPeriod = k; renderRecent(); }; per.appendChild(b);
-  });
+  const per = el('div', 'periods');
+  PERIODS.forEach(([k, l]) => { const b = el('button', k === sumPeriod ? 'on' : '', l); b.onclick = () => { sumPeriod = k; renderRecent(); }; per.appendChild(b); });
   const yr = el('button', null, 'Your year, honestly'); yr.onclick = () => openReview(); per.appendChild(yr);
   box.appendChild(per);
-  let sm, rc;
-  try { [sm, rc] = await Promise.all([api('/api/summary?period=' + sumPeriod), api('/api/recent')]); } catch { return; }
-  const card = document.createElement('div'); card.className = 'sumcard';
-  const stat = (big, small) => { const d = document.createElement('div'); const b = document.createElement('b'); b.textContent = big; const s = document.createElement('span'); s.textContent = small; d.append(b, s); return d; };
-  card.append(stat(sm.plays, sm.plays === 1 ? 'play' : 'plays'),
-    sm.hours >= 1 ? stat(sm.hours, 'hours listening') : stat(sm.minutes, sm.minutes === 1 ? 'minute listening' : 'minutes listening'),
-    stat(sm.songs, 'different songs'), stat(sm.days, sm.days === 1 ? 'day' : 'days'));
-  if (sm.when) card.append(stat(sm.when, 'when you listen most'));
-  const top = (title, items) => {
-    const d = document.createElement('div'); const s = document.createElement('span'); s.textContent = title; d.appendChild(s);
-    const ol = document.createElement('ol');
-    items.forEach(([l, n]) => { const li = document.createElement('li'); li.append(l + ' '); const sm2 = document.createElement('small'); sm2.textContent = '· ' + n; li.appendChild(sm2); ol.appendChild(li); });
-    if (!items.length) { const li = document.createElement('li'); li.textContent = 'Nothing yet'; ol.appendChild(li); }
-    d.appendChild(ol); return d;
-  };
-  card.append(top('Top artists', sm.topArtists.map(a => [a.name, a.plays])), top('Top songs', sm.topSongs.map(a => [a.label, a.plays])));
-  box.appendChild(card);
-  const h = document.createElement('div'); h.className = 'rhead'; h.textContent = 'Recently played'; box.appendChild(h);
-  const byId = new Map(allSongs().map(t => [t.id, t]));
-  const rows = rc.map(r => byId.get(r.id)).filter(Boolean);
-  if (!rows.length) { const p = document.createElement('p'); p.className = 'lempty'; p.textContent = 'Songs you play show up here.'; box.appendChild(p); }
-  rows.forEach(t => box.appendChild(songRow(t)));
+  const want = sumPeriod; let s; try { s = await api('/api/story?period=' + sumPeriod); } catch (e) { box.appendChild(el('p', 'lempty', 'Couldn’t read your listening: ' + e.message)); return; }
+  if (want !== sumPeriod || box.firstChild !== per) return;
+  const by = songById(), n = s.now;
+  if (!n.plays) { box.appendChild(el('p', 'lempty', 'Nothing played in this stretch yet. Songs you play show up here.')); return; }
+  const sec = (title, note) => { const d = el('section', 'st'); d.append(el('h3', null, title)); if (note) d.append(el('p', 'shnote', note)); return d; };
+  const pair = (...x) => { const d = el('div', 'stpair'); d.append(...x.filter(Boolean)); box.appendChild(d); };
+
+  // the headline
+  const head = el('div', 'sthead'); head.append(el('b', null, much(n.minutes)), el('span', null, `${plural(n.plays, 'play')} · ${plural(n.songs, 'song')} · ${plural(n.artists, 'artist')} · ${plural(n.days, 'day')}`));
+  if (s.was && s.was.minutes) { const d = n.minutes - s.was.minutes; head.append(el('span', null, Math.abs(d) < 5 ? 'About the same as the stretch before' : `${much(Math.abs(d))} ${d > 0 ? 'more' : 'less'} than by this point the ${sumPeriod} before`)); }
+  box.appendChild(head);
+
+  // when
+  const short = (d, o) => new Date(d + 'T12:00').toLocaleDateString([], o || { weekday: 'short', day: 'numeric', month: 'short' });
+  const days = s.days.map((d, i, all) => ({ v: d.min, say: `${d.week ? 'Week of ' : ''}${short(d.at, d.week ? { day: 'numeric', month: 'short' } : undefined)}: ${much(d.min)}`, tick: all.length <= 7 ? short(d.at, { weekday: 'short' }) : i === 0 || i === all.length - 1 || (all.length > 14 && i === all.length >> 1) ? short(d.at, { day: 'numeric', month: 'short' }) : '' }));
+  const hrs = h => new Date(2026, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' });
+  const d1 = days.length > 1 ? sec(s.days[0].week ? 'Week by week' : 'Day by day') : null; d1?.appendChild(minibars(days, 'Listening by day'));
+  const d2 = sec('Through the day'); d2.appendChild(minibars(s.hours.map((m, h) => ({ v: m, say: `${hrs(h)} to ${hrs((h + 1) % 24)}: ${much(m)}`, tick: h % 6 ? '' : hrs(h) })), 'Listening by hour'));
+  pair(d1, d2);
+
+  // what
+  const t1 = sec('Most played'); s.top.forEach(x => t1.appendChild(storyRow(songOf(by, x), '', plural(x.plays, 'play'))));
+  const t2 = sec('Artists'), top = Math.max(1, ...s.artists.map(a => a.min));
+  s.artists.forEach(a => { const r = el('button', 'abar'); const f = el('i'); f.style.width = Math.max(2, a.min / top * 100) + '%'; const bar = el('span', 'abt'); bar.appendChild(f);
+    r.append(el('b', null, a.name), el('small', null, `${much(a.min)} · ${plural(a.songs, 'song')}`), bar); r.onclick = () => openArtist(a.name); t2.appendChild(r); });
+  if (s.fresh?.length) t2.appendChild(el('p', 'shnote', 'New to you: ' + s.fresh.join(', ') + '.'));
+  if (s.styles) { const p = el('p', 'shnote', 'Styles you spent it in: ' + s.styles.list.map(x => x.name).join(', ') + '.'); if (s.styles.covers < 90) p.title = `Known for ${s.styles.covers}% of this listening`; t2.appendChild(p); }
+  pair(t1, t2);
+
+  // how it sounds
+  if (s.sound) {
+    const q = s.sound, d = sec('How it sounds', q.axes.length ? `The ${q.kept} songs you kept (hearted, liked, came back to or turned up), against all ${q.library} the audio engine has measured in your library. The line’s middle is your library’s middle${q.axes.some(a => !a.sure) ? '; a hollow dot is too close to it to call' : ''}.` : `Measured by the audio engine from ${q.songs} songs you played.`);
+    const say = [!q.axes.length ? '' : q.lean.length ? `The songs you keep are ${q.lean.join(' and ')} than the rest.` : 'The songs you keep sound much like the rest: no lean clear enough to call.',
+      q.tempo ? `Everything you played has a pulse around ${q.tempo} beats a minute` + (q.minor != null ? `, and ${q.minor}% of it is in a minor key.` : '.') : '',
+      q.parts ? `Your ${q.parts.calm} are calmer than your ${q.parts.loud}.` : ''].filter(Boolean).join(' ');
+    d.appendChild(el('p', 'stsay', say));
+    const ax = el('div', 'axes'); q.axes.forEach(a => { const r = el('div', 'axis'); const [lo, hi] = SOUND_SAYS[a.key]; const l = el('span', 'axl'); const m = el('i'); m.style.left = a.at + '%'; l.append(el('u'), m);
+      r.append(el('span', null, lo), l, el('span', null, hi)); r.title = !a.sure ? 'No clear lean' : `On average, further towards ${a.at > 50 ? hi : lo} than ${a.at > 50 ? a.at : 100 - a.at}% of your library`; r.setAttribute('role', 'img'); r.setAttribute('aria-label', `${lo} to ${hi}: ${r.title}`); r.classList.toggle('faint', !a.sure); ax.appendChild(r); });
+    if (q.axes.length) d.appendChild(ax);
+    const e = q.heart && sec('By ear'); if (e) { e.append(storyRow(songOf(by, q.heart), 'the closest to everything you played'), storyRow(songOf(by, q.odd), 'the one that sounds least like the rest'));
+      const f = el('button', 'arMore', 'More that sound like the first'); f.onclick = () => soundsLike(songOf(by, q.heart)); e.appendChild(f); }
+    pair(d, e);
+  }
+
+  // what the Curator took from it
+  const WHAT = { returned: x => `you came back to it another day${x.n > 1 ? `, ${times(x.n)}` : ''}`, louder: x => 'you turned it up' + (x.n > 1 ? ' ' + times(x.n) : ''), rewound: x => `you went back to ${fmt(x.at)}`, early: x => `you moved on within half a minute, ${times(x.n)}` };
+  const w1 = sec('What the Curator noticed', 'Signs like these count towards the next signal, along with your hearts and thumbs.');
+  s.noticed.forEach(x => w1.appendChild(storyRow(songOf(by, x), WHAT[x.what](x))));
+  if (!s.noticed.length) w1.appendChild(el('p', 'shnote', 'Nothing yet: come back to a song, turn one up or skip one, and it shows here.'));
+  const w2 = sec('How its picks are landing', 'Of the songs it chose that you tried: how many you finished, hearted or liked.');
+  [['close', 'Close to the source'], ['middle', 'In between'], ['far', 'Adventurous']].forEach(([k, l]) => { const x = s.landing[k]; if (!x.tried) return; const p = Math.round(x.landed / x.tried * 100);
+    const r = el('div', 'abar flat'), bar = el('span', 'abt'), f = el('i'); f.style.width = p + '%'; bar.appendChild(f); r.append(el('b', null, l), el('small', null, `${x.landed} of ${x.tried}`), bar); w2.appendChild(r); });
+  const nx = s.next, lines = [];
+  lines.push(nx.reach ? nx.reach.replace('so this one reaches', 'so the next signal reaches').replace('so this one stays', 'so the next signal stays') : 'The next signal keeps its usual spread of close and far.');
+  if (nx.loved) lines.push(`It compares candidates with the sound of ${plural(nx.loved, 'song')} you’ve hearted or liked.`);
+  if (!nx.tuned) lines.push(`It isn’t adjusting its own weights yet: it has ${plural(nx.good, 'liked pick')} and ${plural(nx.bad, 'skipped one')} to go on, and waits for 5 of each.`);
+  w2.appendChild(el('p', 'shnote', lines.join(' ')));
+  if (nx.threads.length) { const c = el('div', 'chips'); nx.threads.forEach(t => { const x = el('span', null, t.name); x.title = t.about || ''; c.appendChild(x); }); w2.append(el('p', 'shnote', 'Threads it’s following:'), c); }
+  const more = el('button', 'arMore', 'See how it’s learning'); more.onclick = () => openLearning(); w2.appendChild(more);
+  pair(w1, w2);
+
+  // the trail
+  const tr = sec('Recently played'); let day = '', shown = 0;
+  const END = x => x.end === 'complete' ? 'heard to the end' : x.end === 'skip' && x.at != null ? `skipped at ${fmt(x.at)}` : (x.end === 'leave' || x.end === 'next') && x.at != null ? `left at ${fmt(x.at)}` : '';
+  const put = upto => { for (; shown < Math.min(upto, s.trail.length); shown++) { const x = s.trail[shown], at = new Date(x.ts), d = at.toDateString();
+    if (d !== day) { day = d; const now_ = new Date(), y = new Date(now_ - 864e5); tr.appendChild(el('div', 'stday', d === now_.toDateString() ? 'Today' : d === y.toDateString() ? 'Yesterday' : at.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }))); }
+    tr.appendChild(storyRow(songOf(by, x), END(x), at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))); } };
+  put(15); if (s.trail.length > 15) { const m = el('button', 'arMore', 'Show more'); m.onclick = () => { m.remove(); put(60); }; tr.appendChild(m); }
+  box.appendChild(tr);
 }
 $('vRecent').onclick = () => setView('recent');
 const _applyView = applyView;

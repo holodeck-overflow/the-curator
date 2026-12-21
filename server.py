@@ -66,7 +66,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.21.7"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.21.8"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -1625,7 +1625,7 @@ def my_albums():
         busy, pct = set(queue_ids), dict(active)
     with album_lock:
         jobs = {k: dict(v) for k, v in album_jobs.items()}
-    out = []
+    out, feels = [], feel_map()
     for man_path in root.glob("*/*/album.json"):
         m = read_json(man_path, {})
         if not m.get("tracks"):
@@ -1634,6 +1634,7 @@ def my_albums():
         j = jobs.get(m.get("deezer"), {})
         for t in m["tracks"]:
             t["local"] = local.get(t["id"], "") if t.get("id") else ""
+            t["feel"] = feels.get(t.get("id")) or feels.get("n:" + song_key(f"{t.get('artist') or m.get('artist', '')} — {t['title']}"), "")
             t["state"] = ("here" if t["local"] else "downloading" if t.get("id") in pct else "queued" if t.get("id") in busy
                           else "failed" if t.get("id") in bad else "missing" if t.get("id")
                           else "finding" if j and not j.get("finished") else "notfound")
@@ -1644,6 +1645,7 @@ def my_albums():
     return out
 
 
+@store.locked
 def album_feel(data):
     """A heart or thumb on an album song, kept in the album's own album.json."""
     key = str(data.get("key") or "")
@@ -1656,6 +1658,9 @@ def album_feel(data):
         if t.get("id") == data.get("id"):
             t["feel"] = feel
     store.write_json(man, m, keep=False)
+    t = next((t for t in m.get("tracks", []) if t.get("id") == data.get("id")), None)
+    if t:
+        spread_feel(t["id"], f"{t.get('artist') or m.get('artist', '')} — {t['title']}", feel)
     return {"ok": True}
 
 
@@ -1702,10 +1707,12 @@ def load_signals():
     out = parse_all(SIGNALS)
     out.sort(key=lambda s: (s["signal"] or 9999, s["title"].lower()))
     songs, lists = listening_stats()
+    feels = feel_map()
     for s in out:
         s["sourceLocal"] = local.get(s["sourceId"], "")
         s["sourceStats"] = songs.get(s["sourceId"], {})
         s["stats"] = lists.get(s["file"], {})
+        feel_shown(s, feels)
         for t in s["tracks"]:
             t["local"] = local.get(t["id"], "")
             t["stats"] = songs.get(t["id"], {})
@@ -2626,6 +2633,77 @@ def fetch_image(url):
         return r.read(4_000_000), r.headers.get("Content-Type", "image/jpeg")
 
 
+FEEL_RANK = {"love": 3, "up": 2, "down": 1, "": 0}
+
+
+def song_key(label):
+    return curator_engine.norm(label)
+
+
+def feel_map():
+    """How you feel about each song, wherever you said it: by its video, and by its name for another upload of it."""
+    out = {}
+    def add(vid, label, f):
+        if f:
+            for k in (vid, "n:" + song_key(label) if " — " in (label or "") else ""):
+                if k and FEEL_RANK.get(f, 0) > FEEL_RANK.get(out.get(k, ""), 0):
+                    out[k] = f
+    for s in all_signals() + radio_signals():
+        add(s["sourceId"], s["source"], s.get("sourceFeel"))
+        for t in s["tracks"]:
+            add(t["id"], t["label"], t["feel"])
+    for a in album_manifests():
+        for t in a["tracks"]:
+            add(t.get("id"), f"{t.get('artist') or a.get('artist', '')} — {t['title']}", t.get("feel"))
+    return out
+
+
+def feel_shown(s, m=None):
+    """A playlist as the page shows it: a heart given to a song in one place shows in every place it appears. The note
+    itself isn't changed, so one heart still counts once when the Curator learns."""
+    m = feel_map() if m is None else m
+    get = lambda vid, label: m.get(vid) or m.get("n:" + song_key(label), "")
+    f = get(s["sourceId"], s["source"])
+    s["sourceFeel"] = f if f != "down" else s.get("sourceFeel", "")
+    for t in s["tracks"]:
+        t["feel"] = get(t["id"], t["label"])
+    return s
+
+
+def album_manifests():
+    root = albums_root()
+    out = []
+    for p in root.glob("*/*/album.json") if root.is_dir() else []:
+        m = read_json(p, {})
+        if m.get("tracks"):
+            out.append(dict(m, path=p))
+    return out
+
+
+def spread_feel(vid, label, feel, but=""):
+    """You changed your mind about a song: wherever else you'd marked it, that mark follows."""
+    key = song_key(label) if " — " in (label or "") else ""
+    same = lambda i, l: i == vid or (key and song_key(l) == key)
+    for s in all_signals() + radio_signals():
+        path = signal_path(s["file"])
+        if s.get("sourceFeel") and same(s["sourceId"], s["source"]) and s["file"] != but:
+            set_front(path, "source_feel", feel if feel != "down" else "")
+        hits = {t["id"] for t in s["tracks"] if t["feel"] and t["feel"] != feel and same(t["id"], t["label"])}
+        if hits and s["file"] != but:
+            save({"file": s["file"], "sourceNotes": s.get("sourceNotes", ""), "quiet": True,
+                  "tracks": [{"id": t["id"], "you": t["you"], "removed": t["removed"], "feel": feel if t["id"] in hits else t["feel"]}
+                             for t in [x for x in s["tracks"] if not x["removed"]] + [x for x in s["tracks"] if x["removed"]]]})
+        elif s["file"] == but and s.get("sourceFeel") and s["sourceId"] != vid and same(s["sourceId"], s["source"]):
+            set_front(path, "source_feel", feel if feel != "down" else "")
+    for a in album_manifests():
+        path, hit = a.pop("path"), False
+        for t in a["tracks"]:
+            if t.get("feel") and t["feel"] != feel and same(t.get("id"), f"{t.get('artist') or a.get('artist', '')} — {t['title']}"):
+                t["feel"], hit = feel, True
+        if hit:
+            store.write_json(path, a, keep=False)
+
+
 @store.locked
 def set_feel(data):
     """A heart, thumbs up or thumbs down on one song in any playlist, without opening it (right-click menus,
@@ -2639,13 +2717,16 @@ def set_feel(data):
         if feel == "down":                       # the song a playlist grew from can be loved, not marked down
             raise ValueError("A signal's own song can be loved or given a thumbs up.")
         set_front(path, "source_feel", feel)     # kept in the note's header, beside source and source_id
+        spread_feel(vid, s["source"], feel, rel_name(path))
         return parse(path)
     if not any(t["id"] == vid for t in s["tracks"]):
         raise ValueError("That song isn't in this playlist.")
     rows = [t for t in s["tracks"] if not t["removed"]] + [t for t in s["tracks"] if t["removed"]]
-    return save({"file": rel_name(path), "sourceNotes": s.get("sourceNotes", ""),
-                 "tracks": [{"id": t["id"], "you": t["you"], "removed": t["removed"],
-                             "feel": feel if t["id"] == vid else t["feel"]} for t in rows]})
+    out = save({"file": rel_name(path), "sourceNotes": s.get("sourceNotes", ""), "quiet": True,
+                "tracks": [{"id": t["id"], "you": t["you"], "removed": t["removed"],
+                            "feel": feel if t["id"] == vid else t["feel"]} for t in rows]})
+    spread_feel(vid, next(t["label"] for t in s["tracks"] if t["id"] == vid), feel, rel_name(path))
+    return out
 
 
 def merge_page(data, was, old):
@@ -2685,6 +2766,9 @@ def save(data):
     old = parse(path)
     by_id = {t["id"]: t for t in old["tracks"]}
     was = data.get("was") if isinstance(data.get("was"), dict) else None
+    before = {str(t.get("id")): t.get("feel") or "" for t in (was or {}).get("tracks") or []}
+    turned = [(str(t.get("id")), t.get("feel") or "") for t in data.get("tracks", []) if str(t.get("id")) in before
+              and (t.get("feel") or "") != before[str(t.get("id"))]] if not data.get("quiet") else []
     if was:
         data = merge_page(dict(data), was, old)
     else:
@@ -2750,6 +2834,9 @@ def save(data):
     else:
         head = head.replace("\n---", f"\nvalidated: {today}\n---", 1)
     store.write(path, head + body + "\n")
+    for vid, feel in turned:
+        if vid in by_id:
+            spread_feel(vid, by_id[vid]["label"], feel, rel_name(path))
     return parse(path)
 
 
@@ -3823,6 +3910,7 @@ def _generate(data, token):
 import sound as curator_sound            # noqa: E402  (sound.py: listening to the songs themselves)
 import sharepage as curator_sharepage    # noqa: E402  (sharepage.py: a playlist as one web page)
 EARS = curator_sound.Ears(DATA, lambda: find_ffmpeg(), ANDROID, ua=UA)
+import story as curator_story            # noqa: E402  (story.py: your listening, told back to you)
 import tuning as curator_tuning          # noqa: E402  (tuning.py: the engine tunes its own weights from what you keep)
 TUNER = curator_tuning.Tuner(DATA)
 
@@ -3844,6 +3932,44 @@ def tuning_action(d):
         TUNER.set_on(d["on"])
     learn_weights()
     return learning_view()
+
+
+def listening_story(period):
+    sigs, songs, picks = all_signals(), {}, {}
+    feels = feel_map()
+    for s in sigs + radio_signals():
+        if s["sourceId"]:
+            songs.setdefault(s["sourceId"], {"label": s["source"]})
+        for t in s["tracks"]:
+            if not t["pending"] and not t["removed"]:
+                songs.setdefault(t["id"], {"label": t["label"]})
+                if not s.get("private") and band_of(t["curator"]):
+                    picks.setdefault(t["id"], band_of(t["curator"]))
+    for a in album_manifests():
+        for t in a["tracks"]:
+            if t.get("id"):
+                songs.setdefault(t["id"], {"label": f"{t.get('artist') or a.get('artist', '')} — {t['title']}"})
+    for i, x in songs.items():
+        x["feel"] = feels.get(i, "")
+    kb = knowledge()
+
+    def tags(artist, title):
+        a, t = curator_threads.norm(artist), curator_threads.norm(title)
+        for key in (f"mix-song:{a}|{t}", f"song:{a}|{t}", f"mix-artist:{a}", f"artist:{a}"):
+            r = kb.get(key, fresh=False)
+            if r and r["tags"]:
+                return r["tags"]
+        return {}
+    out = curator_story.tell(read_listens(), period, songs, EARS.store, tags, picks)
+    try:
+        taste, reach = engine_taste(sigs)
+    except Exception:
+        taste, reach = {"liked_artists": []}, ""
+    view = TUNER.view()
+    out["next"] = {"reach": reach, "threads": [t for t in threads_view()["threads"] if t["on"]][:6], "artists": len(taste["liked_artists"]),
+                   "loved": sum(1 for x in songs.values() if x["feel"] in ("love", "up") ), "good": view.get("good", 0), "bad": view.get("bad", 0),
+                   "tuned": bool(view.get("weights"))}
+    return out
 
 
 def learning_view():
@@ -4240,6 +4366,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json(insights())
         elif self.path.startswith("/api/recent"):
             self.send_json(curator_extras.recent(read_listens()))
+        elif self.path.startswith("/api/story"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            self.send_json(listening_story(q.get("period", ["month"])[0]))
         elif self.path.startswith("/api/summary"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             self.send_json(curator_extras.summary(read_listens(), q.get("period", ["month"])[0]))
@@ -4392,7 +4521,11 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             n = min(int(self.headers.get("Content-Length", 0)), 12_000_000 if self.path.startswith("/api/art-set") else
                     80_000_000 if self.path.startswith("/api/profile-import") else 200000)
-            self.send_json(fn(json.loads(self.rfile.read(n) or b"{}")))
+            r = fn(json.loads(self.rfile.read(n) or b"{}"))
+            for s in (r, r.get("signal")) if isinstance(r, dict) else ():        # a playlist on its way to the page
+                if isinstance(s, dict) and "tracks" in s and "sourceId" in s:
+                    feel_shown(s)
+            self.send_json(r)
         except ValueError as e:
             self.send_json({"error": str(e)}, 400)
         except Exception as e:
@@ -4438,7 +4571,7 @@ def restart_on_change(server):
     """When server.py is updated, stop cleanly with exit code 3; Start curator.bat runs it again."""
     files = [Path(__file__), HERE / "engine.py", HERE / "ai.py", HERE / "research.py", HERE / "threads.py",
              HERE / "sources.py", HERE / "kb.py", HERE / "updater.py", HERE / "net.py", HERE / "extras.py",
-             HERE / "sync.py", HERE / "sound.py", HERE / "sound_worker.py", HERE / "tuning.py", HERE / "sharepage.py", HERE / "store.py", HERE / "matching.py"]
+             HERE / "sync.py", HERE / "sound.py", HERE / "sound_worker.py", HERE / "tuning.py", HERE / "sharepage.py", HERE / "store.py", HERE / "matching.py", HERE / "story.py"]
     stamp = lambda: tuple(f.stat().st_mtime if f.is_file() else 0 for f in files)
     seen = stamp()
     while True:

@@ -734,7 +734,7 @@ def card(key, size=56):
 
 # ---- single poses, for toasts, empty states and small spots in the page
 POSE_ALL = {m[0]: m for m in MOODS + MOODS_NEW}
-SPOT_POSES = ("shufoff", "endoff", "heartoff", "sleepy", "discovery", "puzzled", "thinking", "kiss", "cool", "shuffle", "offline", "dlstack", "download", "dlring", "dlcloud", "hpclassic", "hpstudio", "hpfoam", "hpfoam2", "hpfoam3", "hpfoam4", "hppop")
+SPOT_POSES = ("shufoff", "endoff", "heartoff", "sleepy", "discovery", "puzzled", "thinking", "kiss", "inlove", "cool", "shuffle", "offline", "dlstack", "download", "dlring", "dlcloud", "hpclassic", "hpstudio", "hpfoam", "hpfoam2", "hpfoam3", "hpfoam4", "hppop")
 
 def pose_set(key, size=48):
     st = BY_KEY.get(key) or BY_KEY["app"]
