@@ -547,6 +547,7 @@
   .delrows>div{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:12px;align-items:center;padding:6px 4px}
   .delrows .ls{font-size:12px;color:var(--mute)}.delrows .lt,.delrows .ls{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .apvList.delrows button{display:block;width:auto;padding:7px 14px;border:1px solid var(--faint);border-radius:999px;font-size:12.5px}
+  .ask:focus,.apv:focus,.growbox:focus,.coverbox:focus,.lyf:focus{outline:none}
   .apvX{all:unset;cursor:pointer;position:absolute;right:12px;top:8px;font-size:22px;color:var(--mute);padding:2px 8px}
   .apvTop{display:flex;gap:14px;align-items:center;margin-bottom:12px;padding-right:26px}
   .apvCv{width:84px;height:84px;flex:none;border-radius:8px;background:#161412 center/cover}
@@ -667,6 +668,47 @@
   .fx label:has(select){display:block}
   .fx label select{display:block;margin-top:6px;width:100%;background:#161412;color:var(--ink);border:1px solid var(--faint);border-radius:6px;padding:3px 6px;font-size:12px}
   .toast button{all:unset;cursor:pointer;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+  .growbox .in,.coverbox .in{box-sizing:border-box;max-width:calc(100vw - 20px)}
+  .growbox input,.growbox .inwrap{min-width:0}
+  .growbox .in{grid-column:1;min-width:0}
+  .toast{width:max-content}
+  .healthLink{margin-bottom:14px}
+  /* a comment or lyric line when there's no room beside the cover: along the bottom of the art, one at a time */
+  .cap{left:0!important;right:0!important;top:auto!important;bottom:0!important;width:auto!important;max-width:none!important;box-sizing:border-box;padding:44px 18px 16px!important;
+       text-align:center!important;pointer-events:none;background:linear-gradient(transparent,rgba(5,4,4,.82))}
+  .lyric.cap{pointer-events:auto}
+  .float:has(.cap){z-index:2}
+  /* smaller windows: the artist gets a line of their own, and the buttons spread out below it */
+  @media (min-width:641px) and (max-height:980px),(min-width:641px) and (max-width:1100px){
+    :root{--size:min(64vh,58vw,calc(100vh - 376px))}
+    .meta{width:max(var(--size),400px)}
+    .meta .artist{grid-column:1 / -1;grid-row:2;width:100%}
+    .meta .nav{grid-column:1 / -1;grid-row:3;justify-content:space-between;margin:4px -8px 0}
+  }
+  /* a phone on its side: cover on the left, everything else beside it */
+  @media (min-width:641px) and (max-height:500px){
+    :root{--size:min(38vw,calc(100dvh - 84px))}
+    main{flex-direction:row;gap:28px;padding:44px 20px 16px;overflow-y:auto}
+    .coverwrap{flex:none}
+    .meta{width:min(440px,46vw)}
+    .shelf,.shelfhint,.dist,body:not(.athome) .status{display:none}
+    .vol #vol{width:44px}
+    .why{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .toast{bottom:16px}
+    .hwrap{padding-top:28px}
+    .fx{max-height:calc(100dvh - 64px)!important}
+  }
+  /* fingers: everything you tap answers across at least 44 px, without looking any bigger */
+  @media (pointer:coarse){
+    .ib,.crumb,.plname,.prof,.hviews button,.healthLink,.arlink,.toast button,.queue h4 button,.arMore,.arAct button,.ab,.apvGo,.gp .min,.gp .stop,.home .new,#newSig,#fxReset,.fx .fxdl button,.growbox .x,.coverbox button{position:relative}
+    .ib::after,.crumb::after,.plname::after,.prof::after,.hviews button::after,.healthLink::after,.arlink::after,.toast button::after,.queue h4 button::after,.arMore::after,.arAct button::after,.ab::after,.apvGo::after,.gp .min::after,.gp .stop::after,
+    #newSig::after,#fxReset::after,.fx .fxdl button::after,.growbox .x::after,.coverbox button::after,.gear::after,.apvX::after{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
+    .profmenu button,.panel button,.menu button,.ctx button,.growbox .sug,.apvList button{min-height:44px;box-sizing:border-box}
+    .profmenu button,.panel button,.ctx button{display:flex!important;align-items:center}
+    .meta .artist{padding:12px 0;margin:-12px 0}
+    .arAct{gap:12px 8px}
+    .hviews{gap:2px}
+  }
   /* ---------- phones: one centred column, stacked top to bottom, sized to fit the screen's height */
   @media (max-width:640px){
     :root{--w:min(calc(100vw - 32px),420px);
@@ -707,6 +749,8 @@
     .queue{left:10px;right:10px;width:auto;bottom:90px;max-height:56dvh}
     .pop{max-width:calc(100vw - 20px)}
     .toast{bottom:96px;max-width:calc(100vw - 20px)}
+    .profmenu{position:fixed;left:16px;right:16px;width:auto;box-sizing:border-box}
+    .hviews{overflow-x:auto;scrollbar-width:none;margin-right:-16px;padding-right:16px}.hviews::-webkit-scrollbar{display:none}.hviews button{flex:none}
     .mini{left:10px;right:10px;bottom:10px;transform:none;max-width:none}
     body.athome .hwrap{padding-bottom:110px}
     .lyfBody p{font-size:20px}
@@ -1218,7 +1262,7 @@ for (let i = 0; i < NS; i++) {
   PTW[i] = Math.random() * 6.28; PTS[i] = .5 + Math.random() * 2; PAGE[i] = 1;
 }
 
-let shock = null, beatNow = 0, lvl = 0, bass = 0, treble = 0, pulse = 0, peak = 0, lastDraw = 0, lastBeat = 0, hist = [];
+let restN = 0, shock = null, beatNow = 0, lvl = 0, bass = 0, treble = 0, pulse = 0, peak = 0, lastDraw = 0, lastBeat = 0, hist = [];
 function drawCover(img, alpha, scale) {
   if (!img || !img.naturalWidth || alpha <= 0) return;
   const s = Math.max(CW, CH) * scale;
@@ -1232,6 +1276,7 @@ const BANDS = { kick: [1, 4], snare: [5, 40], hat: [70, 200] };
 const flux = {}, fluxHist = {}, lastHit = {};
 for (const b in BANDS) { fluxHist[b] = []; lastHit[b] = 0; }
 let prevSpec = null, hits = [], events = [];
+const STILL = matchMedia('(prefers-reduced-motion: reduce)');
 function listen(t) {
   if (!analyser || aud.paused) { prevSpec = null; return; }
   analyser.getByteFrequencyData(bins);
@@ -1252,7 +1297,9 @@ function listen(t) {
   requestAnimationFrame(loop);
   listen(t);
   if (window.lyricsReady) tickLyrics();
-  if (t - lastDraw < 33) return;                                   // ~30 fps is plenty for light
+  const resting = aud.paused && lvl < .02 && sky.fade >= 1 && !sky.bloom;
+  if (t - lastDraw < (STILL.matches ? 1000 : resting ? 80 : 33) - 2) return;      // ~30 fps is plenty for light, 12 when nothing plays, still if you've asked for less motion
+  if (!$('lyf').hidden) return;                                    // the lyrics page covers it
   const dt = Math.min(.1, (t - lastDraw) / 1000); lastDraw = t;
 
   // ---- listen. Loudness is measured against the song's own recent peak (automatic gain), so a quiet
@@ -1303,7 +1350,8 @@ function listen(t) {
     if (Math.random() < dt * 5) addSmoke(Math.random() * GX, GY * (M0 + MS) + 1, 3.5, .18 + lvl * .3);
     if (Math.random() < dt * 1.5) addSmoke(gxOf(Math.random()), gyOf(Math.random()), 4, .1);   // stray wisps
     hits.length = 0;
-    turbulence((aud.paused ? .04 : .06 + bass * .3 + lvl * .16) * FX.breeze, dt);
+    if (!resting) turbulence((aud.paused ? .04 : .06 + bass * .3 + lvl * .16) * FX.breeze, dt);
+    else if ((restN = (restN + 1) % 4) === 0) turbulence(.04 * FX.breeze, dt * 4);      // a slow breeze needs working out less often
     airStep(dt);
   }
   if (sky.target) {
@@ -1372,7 +1420,7 @@ function listen(t) {
     const W = dc.width, H = dc.height, jit = treble * .0009;
     dx.lineCap = 'round';
     const gsx = GX * MS, gsy = GY * MS, ox = M0 * GX, oy = M0 * GY;
-    const nDust = Math.min(NS, FX.dust | 0);
+    const nDust = Math.min(NS, FX.dust * Math.min(1, W * H / 1300000) | 0);     // as thick on a phone as on a big window, not as many specks
     for (let q = 0; q < nDust; q++) {
       let fx = ox + PX[q] * gsx, fy = oy + PY[q] * gsy;              // the air at this speck: one bilinear lookup for both directions
       fx = fx < 0 ? 0 : fx > GX - 1.001 ? GX - 1.001 : fx; fy = fy < 0 ? 0 : fy > GY - 1.001 ? GY - 1.001 : fy;
@@ -1864,16 +1912,17 @@ function tickLyrics() {
   el.className = 'lyric' + (savedLyric(line.text) ? ' saved' : '');
   el.textContent = line.text;
   el.title = 'Click to keep this line as a comment';
-  const side = lyrRow % 2 ? 1 : -1, y = 16 + (lyrRow * 13) % 72; lyrRow++;      // clear of the playlist name above
+  const side = lyrRow % 2 ? 1 : -1, y = 16 + (lyrRow * 13) % 66; lyrRow++;      // clear of the playlist name above
+  const cap = tight(); if (cap) { lyrEls.forEach((e, k) => dropLyric(k)); shown.forEach((e, k) => unfloat(k)); el.classList.add('cap'); }
   Object.assign(el.style, side < 0 ? { right: `calc(100% + ${34 + Math.random() * 30}px)`, textAlign: 'right' } : { left: `calc(100% + ${34 + Math.random() * 30}px)` },
-    { top: y + '%', fontSize: (15 * FX.lyricSize).toFixed(1) + 'px', opacity: 0 });
+    { top: `max(${y}%,86px)`, fontSize: (15 * FX.lyricSize).toFixed(1) + 'px', opacity: 0 });
   el.onclick = e => { e.stopPropagation(); keepLyric(line, el); };
   $('float').appendChild(el);
   const key = 'L' + i + ':' + line.t;
   lyrEls.set(key, el);
   const stay = Math.max(2.2, Math.min(9, end + 1.2));
   // the line drifts slowly along its own winding path the whole time it's there, fading in and out as before
-  el.animate(windingPath(side, FX.lyricWind ?? 1), { duration: (stay + 1.9) * 1000, easing: 'linear', fill: 'forwards' });
+  if (!cap) el.animate(windingPath(side, FX.lyricWind ?? 1), { duration: (stay + 1.9) * 1000, easing: 'linear', fill: 'forwards' });
   requestAnimationFrame(() => { el.style.opacity = ''; el.classList.add('on'); });
   setTimeout(() => dropLyric(key), stay * 1000);
 }
@@ -1939,19 +1988,20 @@ function notesFor(t) {
 }
 let notes = [], shown = new Map(), roam = 0, lastRoam = 0;
 function resetNotes() { shown.forEach(el => el.remove()); shown.clear(); notes = now ? notesFor(now) : []; roam = 0; lastRoam = 0; }
+const tight = () => $('cover').getBoundingClientRect().left < 190;        // no room beside the cover
 function spot() {
   // left or right of the cover, a little in from the edge, never over the art itself
-  const side = Math.random() < .5 ? -1 : 1, y = 8 + Math.random() * 74;
-  return side < 0 ? { right: `calc(100% + ${28 + Math.random() * 60}px)`, top: y + '%' } : { left: `calc(100% + ${28 + Math.random() * 60}px)`, top: y + '%' };
+  const side = Math.random() < .5 ? -1 : 1, y = `max(${8 + Math.random() * 74}%,86px)`;
+  return side < 0 ? { right: `calc(100% + ${28 + Math.random() * 60}px)`, top: y } : { left: `calc(100% + ${28 + Math.random() * 60}px)`, top: y };
 }
 function float(n, key) {
   if (shown.has(key)) return;
   const el = document.createElement('div'); el.className = 'note';
   el.textContent = '“' + n.text + '”';
   const sm = document.createElement('small'); sm.textContent = (n.at != null ? fmt(n.at) + ' · ' : '') + n.date; el.appendChild(sm);
-  Object.assign(el.style, spot());
+  if (tight()) { if (lyrEls.size) return; shown.forEach((e, k) => unfloat(k)); el.classList.add('cap'); } else Object.assign(el.style, spot());
   $('float').appendChild(el); shown.set(key, el);
-  el.animate([{ transform: 'translate(0,8px)' }, { transform: `translate(${(Math.random() - .5) * 40}px,-14px)` }],
+  if (!el.classList.contains('cap')) el.animate([{ transform: 'translate(0,8px)' }, { transform: `translate(${(Math.random() - .5) * 40}px,-14px)` }],
              { duration: 14000, easing: 'ease-in-out', fill: 'forwards' });
   requestAnimationFrame(() => el.classList.add('on'));
 }
@@ -2044,7 +2094,7 @@ $('bMore').onclick = e => {
 };
 document.addEventListener('click', e => { if (!e.target.closest('.panel,.menu')) closeMenus(); if (!e.target.closest('.pop,.tile.missing')) closePop(); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { closeMenus(); closeAsk(); closePop(); }
+  if (e.key === 'Escape' && closeTop()) { e.preventDefault(); return; }
   if (/INPUT|TEXTAREA/.test(e.target.tagName) || e.target === seek) return;
   if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); toggle(); }
   if (e.shiftKey && e.code === 'ArrowRight') step(1);
@@ -2093,7 +2143,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-21.4';
+const PAGE_VERSION = '2026-12-21.5';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2670,13 +2720,13 @@ $('growIn').addEventListener('input', () => {
 });
 $('growIn').addEventListener('keydown', e => {
   if (e.key === 'ArrowUp' && $('finds').classList.contains('on')) { e.preventDefault(); const bs = $('finds').querySelectorAll('button'); bs[bs.length - 1]?.focus(); }
-  if (e.key === 'Escape') $('finds').classList.remove('on');
+  if (e.key === 'Escape' && $('finds').classList.contains('on')) { e.stopPropagation(); $('finds').classList.remove('on'); }
 });
 $('finds').addEventListener('keydown', e => {
   const bs = [...$('finds').querySelectorAll('button')], i = bs.indexOf(document.activeElement);
   if (e.key === 'ArrowDown') { e.preventDefault(); (bs[i + 1] || $('growIn')).focus(); }
   if (e.key === 'ArrowUp') { e.preventDefault(); (bs[i - 1] || bs[0]).focus(); }
-  if (e.key === 'Escape') { $('finds').classList.remove('on'); $('growIn').focus(); }
+  if (e.key === 'Escape') { e.stopPropagation(); $('finds').classList.remove('on'); $('growIn').focus(); }
 });
 function showFinds() {
   const el = $('finds'); el.innerHTML = '';
@@ -2876,15 +2926,20 @@ addEventListener('popstate', () => {
 $('toHome').onclick = () => goHome();
 // The phone's Back button: close whatever is open on top first, then go back to the home screen.
 // Returns false only on the home screen with nothing open, so the app can step aside (and keep playing).
-window.curatorBack = () => {
+/* close whatever is on top: one thing per press of Esc, or of Back on the phone */
+function closeTop() {
   const on = id => $(id) && $(id).classList.contains('on');
   if (ctxEl) { closeCtx(); return true; }
   if ($('lyf') && !$('lyf').hidden) { $('lyf').hidden = true; return true; }
   if (on('ask')) { closeAsk(); return true; }
   if (on('apv')) { closeAlbumPreview(); return true; }
-  for (const id of ['coverbox', 'growbox', 'fx', 'queue', 'profMenu', 'pop', 'finds'])
+  for (const id of ['coverbox', 'finds', 'growbox', 'fx', 'queue', 'profMenu', 'pop'])
     if (on(id)) { $(id).classList.remove('on'); if (id === 'fx') $('gear').setAttribute('aria-expanded', 'false'); return true; }
   if ($('hdr').classList.contains('open') || $('more').classList.contains('open')) { closeMenus(); return true; }
+  return false;
+}
+window.curatorBack = () => {
+  if (closeTop()) return true;
   if (!document.body.classList.contains('athome')) { goHome(); return true; }
   const search = $('hsearch');
   if (search && search.value) { search.value = ''; runSearch(); return true; }
@@ -3567,7 +3622,7 @@ function runSearch() {
 }
 $('hsearch').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 120); };
 $('hsearch').onkeydown = e => {
-  if (e.key === 'Escape') { $('hsearch').value = ''; runSearch(); $('hsearch').blur(); }
+  if (e.key === 'Escape') { e.stopPropagation(); $('hsearch').value = ''; runSearch(); $('hsearch').blur(); }
   if (e.key === 'Enter') { const first = $('results').querySelector('.lrow'); first?.click(); }
 };
 document.addEventListener('keydown', e => {
@@ -3666,7 +3721,6 @@ async function openCover(t) {
 }
 $('cbX').onclick = () => $('coverbox').classList.remove('on');
 $('coverbox').onclick = e => { if (e.target === $('coverbox')) $('coverbox').classList.remove('on'); };
-$('coverbox').addEventListener('keydown', e => { if (e.key === 'Escape') $('coverbox').classList.remove('on'); });
 $('cbLink').onsubmit = e => { e.preventDefault(); const u = $('cbUrl').value.trim(); if (u) setCover({ url: u }, 'Fetching the picture…'); };
 $('cbReset').onclick = () => setCover({ reset: true });
 $('cbFile').onchange = () => {
@@ -3731,7 +3785,7 @@ function renderMine() {
 $('apvX').onclick = closeAlbumPreview; $('apv').onclick = e => { if (e.target === $('apv')) closeAlbumPreview(); };
 function albumsHome() { albumArtist = null; $('aartists').innerHTML = ''; $('adisco').innerHTML = ''; $('afindIn').value = ''; closeAlbumPreview(); }
 $('afindIn').addEventListener('input', () => { if (!$('afindIn').value.trim()) albumsHome(); });
-$('afindIn').addEventListener('keydown', e => { if (e.key === 'Escape') { albumsHome(); $('afindIn').blur(); } });
+$('afindIn').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); albumsHome(); $('afindIn').blur(); } });
 $('afind').onsubmit = e => { e.preventDefault(); const q = $('afindIn').value.trim(); if (q) findArtist(q); };
 async function findArtist(q) {
   $('afindIn').value = q; setView('albums');
@@ -3782,6 +3836,21 @@ function discoGrid(rows) {
 }
 /* Album preview: the songs, each with a 30-second sample, before you download */
 let pvAud = null;
+/* dialogs: the keyboard goes into them, can't wander out behind them, and comes back to where it was */
+const DIALOGS = ['ask', 'coverbox', 'growbox', 'apv', 'lyf'], BEHIND = ['home', 'main', 'shelf', 'hdr'];
+let focusWas = null;
+const dialogOpen = () => DIALOGS.some(id => id === 'lyf' ? !$(id).hidden : $(id).classList.contains('on'));
+let dialogWas = false;
+const dialogWatch = new MutationObserver(() => {
+  const open = dialogOpen(); if (open === dialogWas) return; dialogWas = open;
+  if (open) { focusWas = document.activeElement; }
+  BEHIND.forEach(id => { $(id).inert = open; });
+  if (open) setTimeout(() => { const d = DIALOGS.map($).find(x => x.id === 'lyf' ? !x.hidden : x.classList.contains('on')); if (d && !d.contains(document.activeElement)) { d.tabIndex = -1; d.focus({ preventScroll: true }); } }, 60);
+  else if (focusWas?.isConnected && focusWas !== document.body) focusWas.focus({ preventScroll: true });
+});
+DIALOGS.forEach(id => dialogWatch.observe($(id), { attributes: true, attributeFilter: ['class', 'hidden'] }));
+/* after a click with the mouse or a finger, the button lets go of the keyboard, so Space plays and pauses instead of pressing it again */
+document.addEventListener('click', e => { if (e.detail > 0) e.target.closest('main button,.mini,.mini button,.shelf button,.queue button')?.blur(); });
 function closeAlbumPreview() { if (pvAud) { pvAud.pause(); pvAud = null; } $('apv').classList.remove('on', 'wide'); artistPage = null; }
 /* a playlist, album or Liked opened while something else plays: its songs with their covers, and play buttons;
    the music carries on until you choose */
