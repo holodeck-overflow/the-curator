@@ -24,6 +24,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import matching
 import store           # store.py: safe reading and writing, and backups
 
 PORT = int(os.environ.get("CURATOR_PORT") or 8778)
@@ -890,6 +891,8 @@ def worker():
             job["current"] = label
         ok, why = download_one(vid, label, folder)
         after_download(vid, ok)
+        if ok:
+            drop_swapped(vid)
         set_failure(vid, "" if ok else why)
         with job_lock:
             active.pop(vid, None); queue_ids.discard(vid)
@@ -976,6 +979,7 @@ def library_health():
                 items.append(dict(base, kind="missing", why="It was in your library, but the file has gone"))
             else:
                 items.append(dict(base, kind="waiting", why="Not downloaded yet"))
+    items = [dict(w, kind="wrong" if w["kind"] == "wrong" else "maybe") for w in wrong_songs() if w["id"] not in busy] + items
     for a in my_albums():
         miss = [t for t in a["tracks"] if t["state"] in ("failed", "missing", "notfound")]
         if miss and not a["busy"]:
@@ -1010,6 +1014,10 @@ def fix_library(data=None):
             for title, tracks in by_list.items():
                 start_downloads({"signal": title, "tracks": tracks, "force": True})
                 health_job["done"] += len(tracks)
+            wrong = [i for i in items if i["kind"] == "wrong"]
+            health_job["message"] = "Finding the right songs…" if wrong else health_job["message"]
+            _, lost = fix_wrong(wrong)
+            health_job["done"] += len(wrong)
             for i in items:
                 try:
                     if i["kind"] == "gone":
@@ -1022,7 +1030,7 @@ def fix_library(data=None):
                     print(f"Couldn't fix {i.get('label')}: {e}")
                 if i["kind"] in ("gone", "unfound", "album"):
                     health_job["done"] += 1
-            health_job["message"] = "Done: missing songs are downloading, and removed videos were replaced."
+            health_job["message"] = "Done: songs are downloading." + (f" Couldn't find the right one for: {', '.join(lost)}." if lost else "")
         finally:
             health_job["running"] = False
     threading.Thread(target=run, daemon=True).start()
@@ -1044,6 +1052,9 @@ def startup_check():
         for title, tracks in by_list.items():
             start_downloads({"signal": title, "tracks": tracks, "force": True})
         health_job["autofixed"] = len(todo)
+        wrong = [i for i in h["items"] if i["kind"] == "wrong" and not i.get("tried")]
+        if wrong and internet() and (find_ytdlp() or use_lib()):
+            fix_wrong(wrong)
     except Exception as e:
         print(f"Library check: {e}")
 
@@ -1173,7 +1184,6 @@ def download_state():
 
 # ---------------- albums: whole albums by an artist, found on Deezer, matched on YouTube, saved in the library
 # Each album lives in <library>/Albums/<Artist>/<Album (Year)>/, with album.json beside its tracks.
-ALBUM_NOISE = re.compile(r"\b(live|cover|karaoke|instrumental|remix|8d|sped up|slowed|reaction|tutorial|lesson|nightcore)\b", re.I)
 album_jobs = {}                       # Deezer album id -> {"stage", "done", "total", "error"}
 album_lock = threading.Lock()
 
@@ -1195,6 +1205,34 @@ def album_artists(q):
     for a in dz().data("/search/artist", q=q, limit=8):
         out.append({"id": a.get("id"), "name": a.get("name", ""), "picture": a.get("picture_medium", ""),
                     "fans": a.get("nb_fan", 0), "albums": a.get("nb_album", 0)})
+    return out
+
+
+def artist_page(name):
+    """An artist by name: their picture, best-known songs (with previews) and albums. An act of several is looked up
+    whole first, then by its first name; "others" are the rest."""
+    name = clean(name, 120)
+    if not name:
+        raise ValueError("Which artist?")
+    parts = [p.strip() for p in matching.SPLIT.split(name) if len(p.strip()) > 1]
+    hit = None
+    for want in dict.fromkeys([name] + parts):
+        key = re.sub(r"^the ", "", matching.fold(want))
+        same = [a for a in album_artists(want) if re.sub(r"^the ", "", matching.fold(a["name"])) == key]
+        if same:
+            hit = max(same, key=lambda a: a["fans"])     # namesakes: the one people know
+            break
+    out = {"name": hit["name"] if hit else name, "asked": name, "others": [p for p in parts if len(parts) > 1 and (not hit or matching.fold(p) != matching.fold(hit["name"]))],
+           "id": 0, "picture": "", "top": [], "albums": []}
+    if not hit:
+        return out
+    out.update(id=hit["id"], picture=hit["picture"], albums=album_list(hit["id"]))
+    try:                                                 # fetched fresh: the preview links expire
+        rows = (dz()._fetch(f"https://api.deezer.com/artist/{hit['id']}/top?limit=10") or {}).get("data") or []
+        out["top"] = [{"title": t.get("title", ""), "duration": t.get("duration", 0), "preview": t.get("preview", ""),
+                       "cover": (t.get("album") or {}).get("cover_medium", "")} for t in rows]
+    except Exception:
+        pass
     return out
 
 
@@ -1245,22 +1283,178 @@ def yt_candidates(query, n=5):
     return out
 
 
+def song_length(artist, title):
+    """How long the record is, from Deezer; 0 when it isn't there. Tells the song from its namesakes and hour-long mixes."""
+    try:
+        q = urllib.parse.quote(f'artist:"{matching.artist_names(artist)[0]}" track:"{matching.core(title)}"')
+        for r in (dz().get(f"/search?q={q}&limit=5") or {}).get("data") or []:
+            if matching.core(r.get("title")) == matching.core(title) and matching.artist_in(artist, (r.get("artist") or {}).get("name", "")) \
+                    and not (matching.OTHER.search(r.get("title", "")) and not matching.OTHER.search(title)):
+                return int(r.get("duration") or 0)
+    except Exception:
+        pass
+    return 0
+
+
+def find_uploads(artist, title, seconds=0, strict=False, exclude=(), n=8):
+    """What YouTube has for a song, best first, each with why it isn't the song ("" when it is)."""
+    seconds, found = seconds or song_length(artist, title), []
+    for q in (f"{artist} {title}", f"{artist} {title} topic audio", f'"{title}" "{artist}"'):
+        found += yt_candidates(q, n)
+        ranked = matching.rank(artist, title, seconds, found, strict, exclude)
+        if ranked and not ranked[0][5] and ranked[0][4] < 25:
+            break
+    return ranked
+
+
 def match_track(artist, title, seconds, taken=()):
-    """The YouTube upload that is this album track: the official audio when there is one, and the right length."""
-    best, best_cost = None, 1e9
-    for vid, channel, name, dur in yt_candidates(f"{artist} {title} audio"):
-        if vid in taken:
+    """The YouTube upload that is this album track, or None: title, artist and length must all fit."""
+    best = next((r for r in find_uploads(artist, title, seconds, True, taken) if not r[5]), None)
+    return (best[0] if best else None), bool(best)
+
+
+# ---------------- is each file the song it says it is?
+SONG_CHECKS = DATA / "song-checks.json"        # vid -> {"ok": true} (you said it's right, or picked it yourself) / {"tried": when}
+_tags, _swap = {}, {}                           # path -> (stamp, tags) ; new id -> the wrong one it replaces
+
+
+def tags_of(p):
+    st = p.stat()
+    stamp = (st.st_size, st.st_mtime_ns)
+    if _tags.get(str(p), (None,))[0] != stamp:
+        _tags[str(p)] = (stamp, matching.file_tags(p))
+    return _tags[str(p)][1]
+
+
+@store.locked
+def mark_song(vid, **kw):
+    c = read_json(SONG_CHECKS, {})
+    c[vid] = dict(c.get(vid) or {}, **kw)
+    store.write_json(SONG_CHECKS, c)
+
+
+def wrong_songs():
+    """Songs whose file is something else, by what the file itself says: in playlists, their seeds, and albums."""
+    have, checks, out, seen = local_files(), read_json(SONG_CHECKS, {}), [], set()
+    rows = []
+    for s in all_signals():
+        if s["sourceId"] and s["source"]:
+            rows.append((s["sourceId"], s["source"], 0, {"file": s["file"], "playlist": s["title"]}))
+        rows += [(t["id"], t["label"], 0, {"file": s["file"], "playlist": s["title"]}) for t in s["tracks"] if not t["removed"] and not t["pending"]]
+    for a in my_albums():
+        rows += [(t["id"], f"{t.get('artist') or a.get('artist', '')} — {t['title']}", t.get("duration") or 0,
+                  {"album": a["key"], "n": t["n"], "playlist": a.get("title", "")}) for t in a["tracks"] if t.get("id")]
+    for vid, label, seconds, where in rows:
+        if vid not in have or (checks.get(vid) or {}).get("ok") or (vid, label) in seen:
             continue
-        cost = abs((dur or 0) - seconds) if dur and seconds else 30
-        if channel.endswith(" - Topic"):
-            cost -= 8                                    # YouTube's own album audio
-        if ALBUM_NOISE.search(name) and not ALBUM_NOISE.search(title):
-            cost += 60
-        if curator_engine.norm(artist).split(" ")[0] not in curator_engine.norm(channel + " " + name):
-            cost += 15
-        if cost < best_cost:
-            best, best_cost = vid, cost
-    return best, best_cost <= 20
+        seen.add((vid, label))
+        try:
+            kind, why = matching.looks_wrong(label, tags_of(local_path(have[vid])), seconds)
+        except (OSError, AttributeError):
+            continue
+        if kind:
+            out.append(dict(where, id=vid, label=label, kind=kind, why=why, seconds=seconds, tried=(checks.get(vid) or {}).get("tried", "")))
+    return out
+
+
+def song_options(data):
+    """Uploads to choose from for "Not the right song?"."""
+    artist, title = matching.split_label(clean(data.get("label"), 200))
+    ranked = find_uploads(artist, title, int(data.get("seconds") or 0), False, (str(data.get("id") or ""),))
+    return {"options": [{"id": r[0], "channel": r[1], "title": r[2], "seconds": int(r[3] or 0), "why": r[5]} for r in ranked[:8]]}
+
+
+def right_song(data):
+    """Put the right upload in place of a wrong one, everywhere it's used under this name: playlists, seeds and albums.
+    {"id", "label", "new"}: new is an id or a link you picked; without it the best match is looked up."""
+    old, label = str(data.get("id") or ""), clean(data.get("label"), 200)
+    m = ID_RE.search(str(data.get("new") or "")) or re.fullmatch(r"([\w-]{11})", str(data.get("new") or ""))
+    new = m.group(1) if m else ""
+    if data.get("new") and not new:
+        raise ValueError("That isn't a YouTube link.")
+    if data.get("ok"):
+        mark_song(old, ok=True)
+        return {"ok": True}
+    if not new:
+        artist, title = matching.split_label(label)
+        r = next((r for r in find_uploads(artist, title, int(data.get("seconds") or 0), bool(data.get("seconds")), (old,)) if not r[5]), None)
+        if not r:
+            raise ValueError("YouTube doesn't seem to have it. If you know a link, paste it.")
+        new = r[0]
+    else:
+        mark_song(new, ok=True)
+    if new == old:
+        raise ValueError("That's the same video.")
+    where, places = "", 0
+    with store.NOTES:
+        for s in all_signals():
+            hit = s["sourceId"] == old and s["source"] == label
+            if not hit and not any(t["id"] == old and t["label"] == label for t in s["tracks"]):
+                continue
+            if any(t["id"] == new for t in s["tracks"]):
+                continue                                # it's already here in its own right
+            path = SIGNALS / s["file"]
+            store.write(path, store.read(path).replace(f"watch?v={old})", f"watch?v={new})"))
+            if hit:
+                set_front(path, "source_id", new)
+            fresh = parse(path)
+            if fresh.get("playlistUrl"):
+                set_front(path, "youtube_playlist", fresh["playlistUrl"])
+            where, places = where or s["title"], places + 1
+    album = None
+    for a in my_albums():
+        for t in a["tracks"]:
+            if t.get("id") == old and f"{t.get('artist') or a.get('artist', '')} — {t['title']}" == label:
+                man_path = library() / a["key"] / "album.json"
+                man = read_json(man_path, {})
+                for x in man.get("tracks", []):
+                    if x.get("id") == old and x["n"] == t["n"]:
+                        x["id"], x["sure"], places = new, True, places + 1
+                store.write_json(man_path, man, keep=False)
+                album = (a["key"], t)
+    if not places:
+        raise ValueError("That song isn't in a playlist or album any more.")
+    _swap[new] = old
+    set_failure(new, "")
+    if new in local_files():
+        drop_swapped(new)
+        dl = {"message": "Already in your library"}
+    elif album:
+        queue_album_track(new, f"{album[1]['n']:02d} {album[1]['title']}", label, album[0])
+        dl = dict(job)
+    else:
+        dl = start_downloads({"signal": where, "tracks": [{"id": new, "label": label}], "force": True})
+    return {"id": new, "old": old, "label": label, "places": places, "download": dl}
+
+
+def drop_swapped(new):
+    """The right song is here: the wrong file goes, unless something else still uses it."""
+    old = _swap.pop(new, "")
+    if not old or old not in local_files():
+        return
+    used = {s["sourceId"] for s in all_signals()} | {t["id"] for s in all_signals() for t in s["tracks"]} | \
+           {t.get("id") for a in my_albums() for t in a["tracks"]}
+    p = local_path(local_files()[old])
+    if old not in used and p and p.is_file():
+        for x in (p, p.with_suffix(".lrc")):
+            try:
+                x.unlink()
+            except OSError:
+                pass
+
+
+def fix_wrong(items):
+    """Find the right song for each; (fixed, not found). Each is tried by itself once: after that it's yours to pick."""
+    fixed, lost = 0, []
+    for i in items:
+        try:
+            right_song({"id": i["id"], "label": i["label"], "seconds": i.get("seconds") or 0})
+            fixed += 1
+        except Exception as e:
+            lost.append(i["label"])
+            print(f"Right song for {i['label']}: {e}")
+        mark_song(i["id"], tried=datetime.now().isoformat(timespec="seconds"))
+    return fixed, lost
 
 
 def album_folder(artist, title, year):
@@ -1838,6 +2032,23 @@ def resolve_track(query, exclude=()):
     m = ID_RE.search(query)
     typed = re.split(r"\s+[—–-]\s+", query, maxsplit=1)
     label = f"{typed[0]} — {typed[1]}" if len(typed) == 2 and not m else ""
+    if label:                                        # a song by name: it, or nothing
+        try:
+            ranked = find_uploads(typed[0], typed[1], exclude=exclude)
+        except subprocess.TimeoutExpired:
+            raise ValueError("YouTube took too long to answer. Try again, or paste a link.")
+        except ValueError:
+            raise
+        except Exception as e:
+            raise ValueError(f"YouTube didn't answer: {e}")
+        if not ranked:
+            raise ValueError("Nothing found on YouTube for that.")
+        if ranked[0][5]:                             # typed the other way round: "Runaway - Del Shannon"
+            turned = matching.rank(typed[1], typed[0], 0, [r[:4] for r in ranked], False, exclude)
+            if turned and not turned[0][5]:
+                return turned[0][0], f"{typed[1]} — {typed[0]}"
+            raise ValueError("Couldn't find that exact song on YouTube. Pick it yourself, or paste a link.")
+        return ranked[0][0], label
     target = f"https://www.youtube.com/watch?v={m.group(1)}" if m else f"ytsearch{6 if exclude else 1}:{query}"
     if use_lib():
         try:
@@ -1961,6 +2172,8 @@ def relink(data):
     vid, _ = resolve_track(query, exclude=(old,) if not old.startswith("q:") else ())
     if vid == old:
         raise ValueError("That's the same video. Try another link.")
+    if data.get("query"):
+        mark_song(vid, ok=True)
     with store.NOTES:
         text = store.read(path)
         if old.startswith("q:"):  # a song listed by name: swap its search link for the real one
@@ -3963,6 +4176,12 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json(research_preview(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)))
         elif self.path.startswith("/api/tools"):
             self.send_json(tools_status())
+        elif self.path.startswith("/api/by-artist?"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                self.send_json(artist_page((q.get("name") or [""])[0]))
+            except Exception as e:
+                self.send_json({"error": str(e) or "The music catalogue didn't answer."}, 400)
         elif self.path.startswith("/api/health"):
             self.send_json(library_health())
         elif self.path.startswith("/api/review"):
@@ -4029,7 +4248,7 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/import": import_shared, "/api/lastfm": lastfm_action,
                   "/api/radio": radio, "/api/health-fix": fix_library, "/api/sound": sound_action, "/api/tuning": tuning_action, "/api/thread-toggle": thread_toggle, "/api/tools/setup": setup_tools, "/api/redownload": redownload,
                   "/api/backup": backup_action, "/api/export-m3u": export_m3u, "/api/share-page": share_page, "/api/album-feel": album_feel, "/api/album-delete": delete_album, "/api/block": block_action, "/api/private": private_action, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
-                  "/api/relink": relink, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
+                  "/api/relink": relink, "/api/song-options": song_options, "/api/right-song": right_song, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
                   "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action, "/api/feeling": read_feeling,
                   "/api/album": get_album, "/api/album-retry": retry_album, "/api/art-set": set_art,
@@ -4087,7 +4306,7 @@ def restart_on_change(server):
     """When server.py is updated, stop cleanly with exit code 3; Start curator.bat runs it again."""
     files = [Path(__file__), HERE / "engine.py", HERE / "ai.py", HERE / "research.py", HERE / "threads.py",
              HERE / "sources.py", HERE / "kb.py", HERE / "updater.py", HERE / "net.py", HERE / "extras.py",
-             HERE / "sync.py", HERE / "sound.py", HERE / "sound_worker.py", HERE / "tuning.py", HERE / "sharepage.py", HERE / "store.py"]
+             HERE / "sync.py", HERE / "sound.py", HERE / "sound_worker.py", HERE / "tuning.py", HERE / "sharepage.py", HERE / "store.py", HERE / "matching.py"]
     stamp = lambda: tuple(f.stat().st_mtime if f.is_file() else 0 for f in files)
     seen = stamp()
     while True:
