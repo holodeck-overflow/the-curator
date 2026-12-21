@@ -21,6 +21,7 @@ FFMPEG = sys.argv[2] if len(sys.argv) > 2 else "ffmpeg"
 if LIB:
     sys.path.insert(0, LIB)                 # works even in Python's embeddable build, which ignores PYTHONPATH
     os.environ.setdefault("HF_HOME", os.path.join(LIB, "hf"))
+os.environ.setdefault("DISABLE_SAFETENSORS_CONVERSION", "1")   # don't fetch a second 800 MB copy of the model
 
 import numpy as np                          # noqa: E402
 import librosa                              # noqa: E402
@@ -29,21 +30,42 @@ SR = 22050
 KEYS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])   # Krumhansl–Kessler
 MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
+MODEL = os.environ.get("CURATOR_CLAP") or "laion/larger_clap_music"
 clap = None
+clap_error = ""
 
 
 def load_clap():
-    global clap
+    global clap, clap_error
     if clap is not None:
         return clap
     try:
         import torch  # noqa: F401
         from transformers import ClapModel, ClapProcessor
-        name = "laion/larger_clap_music"
-        clap = (ClapModel.from_pretrained(name).eval(), ClapProcessor.from_pretrained(name))
-    except Exception:
+
+        def get(**kw):
+            return ClapModel.from_pretrained(MODEL, **kw).eval(), ClapProcessor.from_pretrained(MODEL, **kw)
+        try:
+            clap = get(local_files_only=True)       # already downloaded: no need to ask the internet
+        except Exception:
+            clap = get()
+    except Exception as e:
+        clap_error = f"{type(e).__name__}: {e}"[:300]
         clap = False
     return clap
+
+
+def one_vector(out):
+    """The model's answer as one unit-length list. Older transformers return the tensor itself, newer ones an
+    object holding it."""
+    if not hasattr(out, "norm"):
+        out = out.pooler_output if getattr(out, "pooler_output", None) is not None else out[0]
+    v = out[0]
+    v = v / (v.norm() + 1e-9)
+    v = [round(float(x), 5) for x in v]
+    if not all(x == x for x in v):
+        raise ValueError("CLAP gave no usable answer.")
+    return v
 
 
 def decode(path, sr=SR, seconds=90):
@@ -95,11 +117,25 @@ def clap_audio(y):
         return None
     import torch
     model, proc = m
-    y48 = librosa.resample(y[: SR * 30], orig_sr=SR, target_sr=48000)
+    y48 = librosa.resample(y, orig_sr=SR, target_sr=48000)
+    # CLAP hears 10 seconds at a time, and picks where at random from anything longer: give it set places instead
+    # (up to three, spread through what was decoded), so the same song always gets the same answer
+    n = 480000
+    if len(y48) <= n:
+        parts = [y48]
+    else:
+        k = min(3, 1 + len(y48) // n)
+        parts = [y48[int(i * (len(y48) - n) / (k - 1)):][:n] for i in range(k)]
+    vs = []
     with torch.no_grad():
-        inp = proc(audios=[y48], sampling_rate=48000, return_tensors="pt")
-        v = model.get_audio_features(**inp)[0]
-    v = v / (v.norm() + 1e-9)
+        for p in parts:
+            try:
+                inp = proc(audio=[p], sampling_rate=48000, return_tensors="pt")
+            except (TypeError, ValueError):          # transformers before 4.5x called it "audios"
+                inp = proc(audios=[p], sampling_rate=48000, return_tensors="pt")
+            vs.append(one_vector(model.get_audio_features(**inp)))
+    v = np.mean(np.array(vs), axis=0)
+    v = v / (np.linalg.norm(v) + 1e-9)
     return [round(float(x), 5) for x in v]
 
 
@@ -111,16 +147,21 @@ def clap_text(words):
     model, proc = m
     with torch.no_grad():
         inp = proc(text=[" ".join(words)], return_tensors="pt", padding=True)
-        v = model.get_text_features(**inp)[0]
-    v = v / (v.norm() + 1e-9)
-    return [round(float(x), 5) for x in v]
+        return one_vector(model.get_text_features(**inp))
 
 
 def handle(req):
     if req.get("cmd") == "ping":
-        return {"ok": True, "clap": bool(load_clap()) if req.get("clap") else None}
+        if not req.get("clap"):
+            return {"ok": True, "clap": None}
+        try:                                       # not just "does it load": really listen to a second of tone, and read a word
+            tone = .2 * np.sin(2 * np.pi * 220 * np.arange(SR * 2) / SR).astype(np.float32)
+            ok = bool(clap_audio(tone)) and bool(clap_text(["calm"]))
+            return {"ok": True, "clap": ok, "clap_error": clap_error}
+        except Exception as e:
+            return {"ok": True, "clap": False, "clap_error": f"{type(e).__name__}: {e}"[:300]}
     if req.get("cmd") == "text":
-        return {"clap": clap_text([str(w) for w in req.get("words") or []][:12])}
+        return {"clap": clap_text([str(w) for w in req.get("words") or []][:12]), "clap_error": clap_error}
     if req.get("cmd") == "audio":
         path, tmp = req.get("path"), None
         if not path and req.get("url"):
@@ -133,7 +174,14 @@ def handle(req):
         try:
             y = decode(path, seconds=30 if tmp else 90)
             feat, vec = features(y)
-            return {"feat": feat, "vec": vec, "clap": clap_audio(y) if req.get("clap", True) else None}
+            out = {"feat": feat, "vec": vec, "clap": None}
+            if req.get("clap", True):              # if CLAP trips, what librosa measured still counts
+                try:
+                    out["clap"] = clap_audio(y)
+                    out["clap_error"] = clap_error
+                except Exception as e:
+                    out["clap_error"] = f"{type(e).__name__}: {e}"[:300]
+            return out
         finally:
             if tmp:
                 try:

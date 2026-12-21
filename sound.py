@@ -14,6 +14,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -57,11 +58,17 @@ class Ears:
         self.state = {"librosa": None, "clap": None}
         self.paused = False
         self.analysed_now = ""
+        self.todo = 0
         try:
             self.store = json.loads(self.store_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             self.store = {}
+        for k in [k for k, v in self.store.items() if v.get("error")]:
+            del self.store[k]                      # a song that couldn't be listened to gets another try each start
         self._dirty = 0
+        self.clap_error = ""                       # why deep listening isn't working, if it isn't
+        self.last_error = ""
+        self.clap_fails = 0
 
     # ----- what's here
     def save(self, force=False):
@@ -93,7 +100,8 @@ class Ears:
         return {"available": not self.android, "librosa": bool(self.installed()) if not self.android else False,
                 "clap": bool(self.deep()) if not self.android else False, "songs": songs,
                 "withClap": sum(1 for k, v in self.store.items() if not k.startswith("pv:") and v.get("clap")),
-                "job": dict(self.job), "paused": self.paused, "now": self.analysed_now}
+                "job": dict(self.job), "paused": self.paused, "now": self.analysed_now,
+                "clapError": self.clap_error, "todo": self.todo}
 
     # ----- the worker process
     def _start(self):
@@ -176,10 +184,15 @@ class Ears:
             self.job.update(running=True, error="", done=False)
             try:
                 self.lib.mkdir(parents=True, exist_ok=True)
-                if not self.installed() or not deep:
+                fix = deep and self.deep()         # the libraries are here: only check them again
+                if fix:
+                    self.job["step"] = "Checking deep listening"
+                elif deep and shutil.disk_usage(self.dir).free < 4e9:
+                    raise RuntimeError("deep listening needs about 4 GB free on this drive while it installs, and there's less than that")
+                if not fix and (not self.installed() or not deep):
                     self.job["step"] = "Installing librosa (about 250 MB)"
                     self._pip("librosa")
-                if deep:
+                if deep and not fix:
                     self.job["step"] = "Installing PyTorch and CLAP (about 1 GB)"
                     extra = [] if os.name == "nt" else ["--extra-index-url", "https://download.pytorch.org/whl/cpu"]
                     self._pip("torch", "transformers", *extra)
@@ -193,7 +206,10 @@ class Ears:
                 if not r or not r.get("ok"):
                     raise RuntimeError((r or {}).get("error") or "The listener didn't start.")
                 if deep and not r.get("clap"):
-                    raise RuntimeError("CLAP didn't load. Try again, or carry on with librosa alone.")
+                    self.clap_error = r.get("clap_error") or "It didn't start."
+                    raise RuntimeError("CLAP didn't work (" + (r.get("clap_error") or "no reason given") + "). Listening carries on with librosa alone.")
+                if deep:
+                    self.clap_error, self.clap_fails = "", 0
                 self.job.update(done=True, step="")
             except Exception as e:
                 self.job["error"] = f"Couldn't set up listening: {e}"
@@ -203,35 +219,52 @@ class Ears:
         return dict(self.status(), job=dict(self.job, running=True))
 
     # ----- listening
+    def use_deep(self):
+        return bool(self.deep() and not self.clap_error)
+
+    def _heard(self, r):
+        """Remember what went wrong, if anything did: CLAP failing is not the same as listening failing."""
+        if r and r.get("clap"):
+            self.clap_fails = 0
+        elif r and r.get("clap_error"):
+            self.clap_fails += 1
+            if self.clap_fails >= 3:               # one odd song is nothing; three in a row and it isn't working
+                self.clap_error = r["clap_error"]
+                print("Deep listening:", self.clap_error)
+        self.last_error = (r or {}).get("error") or ("" if r else "The listener didn't answer.")
+
     def analyse_file(self, vid, path):
-        r = self.ask({"cmd": "audio", "path": str(path), "clap": self.deep()})
+        r = self.ask({"cmd": "audio", "path": str(path), "clap": self.use_deep()})
+        self._heard(r)
         if r and r.get("feat"):
             self.store[vid] = {"feat": r["feat"], "vec": r["vec"], "clap": r.get("clap"), "at": int(time.time())}
             self.save()
             return self.store[vid]
-        if r and r.get("error"):
+        if r and r.get("error") and not self.store.get(vid, {}).get("feat"):     # never over a good measurement
             self.store[vid] = {"error": r["error"][:120], "at": int(time.time())}
             self.save()
         return None
 
     def analyse_preview(self, key, url):
         k = "pv:" + key
-        if k in self.store:
+        if k in self.store and (self.store[k].get("clap") or not self.use_deep()):
             return self.store[k]
-        r = self.ask({"cmd": "audio", "url": url, "clap": self.deep()}, timeout=90)
+        r = self.ask({"cmd": "audio", "url": url, "clap": self.use_deep()}, timeout=90)
+        self._heard(r)
         if r and r.get("feat"):
             self.store[k] = {"vec": r["vec"], "clap": r.get("clap"), "feat": r["feat"]}
             self.save()
             return self.store[k]
-        return None
+        return self.store.get(k)
 
     def text(self, words):
         k = "tx:" + hashlib.sha1(" ".join(words).encode()).hexdigest()[:12]
         if k in self.store:
             return self.store[k].get("clap")
-        if not self.deep():
+        if not self.use_deep():
             return None
         r = self.ask({"cmd": "text", "words": words})
+        self._heard(r)
         v = (r or {}).get("clap")
         if v:
             self.store[k] = {"clap": v}
@@ -247,7 +280,8 @@ class Ears:
                     time.sleep(120)
                     continue
                 todo = [(vid, url) for vid, url in local_files().items() if vid not in self.store
-                        or (self.deep() and not self.store[vid].get("clap") and not self.store[vid].get("error"))]
+                        or (self.use_deep() and not self.store[vid].get("clap") and not self.store[vid].get("error"))]
+                self.todo = len(todo)
                 if not todo:
                     self.analysed_now = ""
                     self.save(force=True)
@@ -260,6 +294,7 @@ class Ears:
                     if p and p.is_file():
                         self.analysed_now = p.stem[:80]
                         self.analyse_file(vid, p)
+                    self.todo = max(0, self.todo - 1)
                 self.save(force=True)
             except Exception as e:
                 print("Listening:", e)
@@ -277,12 +312,31 @@ class Ears:
             return None
         return {"vec": mean([h["vec"] for h in have]), "clap": mean([h.get("clap") for h in have]), "n": len(have)}
 
-    def score(self, cands, profile, words=None, progress=None, limit=48):
+    def alike(self, vid=None, vec=None, ids=(), n=24):
+        """The library's songs closest to one song (vid) or to words (vec, a CLAP text vector): [(id, how close)].
+        Closeness is by CLAP where both have it, else by librosa's measurements."""
+        me = self.store.get(vid) or {} if vid else {}
+        want = vec or me.get("clap")
+        out = []
+        if want:
+            out = [(i, cosine(want, self.store[i]["clap"])) for i in ids if i != vid and self.store.get(i, {}).get("clap")]
+        if len(out) < 4 and me.get("vec"):
+            have = [i for i in ids if self.store.get(i, {}).get("vec")]
+            if len(have) > 3:                      # each measurement on the same footing before comparing
+                cols = list(zip(*[self.store[i]["vec"] for i in have]))
+                mu = [sum(c) / len(c) for c in cols]
+                sd = [math.sqrt(sum((x - m) ** 2 for x in c) / len(c)) or 1 for c, m in zip(cols, mu)]
+                z = lambda v: [(x - m) / s for x, m, s in zip(v, mu, sd)]
+                mine = z(me["vec"])
+                out = [(i, cosine(mine, z(self.store[i]["vec"]))) for i in have if i != vid]
+        return sorted([(i, round(c, 4)) for i, c in out if c is not None], key=lambda x: -x[1])[:n]
+
+    def score(self, cands, profile, words=None, progress=None, limit=48, word_share=.3):
         """c["sound"] in -1..1 for candidates with a preview: how much more (or less) they sound like your
         favourites than the other candidates do. Returns how many were listened to."""
-        if not profile:
-            return 0
         wvec = self.text(words) if words else None
+        if not profile and not wvec:
+            return 0
         heard = []
         todo = [c for c in cands if c.get("preview")][:limit]
         for i, c in enumerate(todo):
@@ -291,24 +345,36 @@ class Ears:
             s = self.analyse_preview(str(c.get("dzid") or hashlib.sha1(c["preview"].encode()).hexdigest()[:16]), c["preview"])
             if not s:
                 continue
-            sim = cosine(s.get("clap"), profile.get("clap")) if s.get("clap") and profile.get("clap") else cosine(s["vec"], profile["vec"])
-            if sim is None:
-                continue
-            if wvec and s.get("clap"):
-                w = cosine(s["clap"], wvec)
-                if w is not None:
-                    sim = .7 * sim + .3 * w
-            heard.append((c, sim, s))
+            heard.append((c, s))
         self.save(force=True)
         if len(heard) < 4:
             return len(heard)
-        vals = [h[1] for h in heard]
-        mu = sum(vals) / len(vals)
-        sd = math.sqrt(sum((v - mu) ** 2 for v in vals) / len(vals)) or 1
-        for c, sim, s in heard:
-            c["sound"] = max(-1.0, min(1.0, (sim - mu) / (2 * sd)))
+
+        def spread(vals):                          # how far above or below the rest each one is
+            mu = sum(vals) / len(vals)
+            sd = math.sqrt(sum((v - mu) ** 2 for v in vals) / len(vals)) or 1
+            return [(v - mu) / (2 * sd) for v in vals]
+        # one yardstick for all of them (CLAP's and librosa's scales differ): CLAP if nearly every one has it
+        total, deep = len(heard), [(c, s) for c, s in heard if s.get("clap")]
+        by_clap = len(deep) >= max(4, .7 * total) and (wvec or (profile or {}).get("clap"))
+        if by_clap:
+            heard = deep
+        if not profile:
+            if not by_clap:
+                return 0
+            sims, word_share = [0.0] * len(heard), 1
+        else:
+            k = "clap" if by_clap and profile.get("clap") else "vec"
+            sims = spread([cosine(s[k], profile[k]) or 0 for _, s in heard])
+        if wvec and by_clap:                       # your words, against the sound itself
+            ws = spread([cosine(s["clap"], wvec) or 0 for _, s in heard])
+            sims = [(1 - word_share) * a + word_share * b for a, b in zip(sims, ws)]
+            for (c, _), w in zip(heard, ws):
+                c["sound_words"] = max(-1.0, min(1.0, w))
+        for (c, s), v in zip(heard, sims):
+            c["sound"] = max(-1.0, min(1.0, v))
             c["sound_feat"] = s.get("feat")
-        return len(heard)
+        return total
 
     # ----- Wi-Fi sync: what one device heard, the other gets
     def ids(self):

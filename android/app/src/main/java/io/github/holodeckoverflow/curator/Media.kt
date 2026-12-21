@@ -88,11 +88,11 @@ object Media {
                 try {
                     val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", java.io.File(path))
                     val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                        type = "application/octet-stream"
+                        type = if (path.endsWith(".html")) "text/html" else "application/octet-stream"
                         putExtra(android.content.Intent.EXTRA_STREAM, uri)
                         addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    ctx.startActivity(android.content.Intent.createChooser(send, "Share the profile")
+                    ctx.startActivity(android.content.Intent.createChooser(send, "Share")
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
                 } catch (_: Exception) {
                 }

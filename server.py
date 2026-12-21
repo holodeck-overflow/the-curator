@@ -63,7 +63,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.20.33"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.21.1"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -1033,6 +1033,71 @@ def export_m3u(data):
         p.write_text(text, encoding="utf-8")
         paths.append(str(p))
     return {"folder": str(folder), "files": paths, "count": len(paths)}
+
+
+def shared_picture(label, vid, big, _kept={}):
+    """A song's cover as text that fits inside a page; "" if there isn't one to be had."""
+    artist, _, title = label.partition(" — ")
+    if not title:
+        artist, title = "", label
+    try:
+        url = album_art(artist, title, vid if re.fullmatch(r"[\w-]{11}", str(vid or "")) else "")
+    except Exception:
+        url = ""
+    if not url:
+        return ""
+    px = 500 if big else 250
+    url = re.sub(r"\d+x\d+bb", f"{px + 100}x{px + 100}bb" if big else "200x200bb", url)
+    url = re.sub(r"/\d+x\d+-000000-80-0-0\.jpg$", f"/{px}x{px}-000000-80-0-0.jpg", url)
+    if url not in _kept:
+        try:
+            m = re.match(r"/api/cover\?f=([0-9a-f]{16}\.(?:jpg|png|webp|gif))$", url)
+            if m:
+                data, ctype = (COVERS / m.group(1)).read_bytes(), mimetypes.guess_type(m.group(1))[0] or "image/jpeg"
+            else:
+                data, ctype = fetch_image(url)
+            if not str(ctype).startswith("image/"):
+                return ""
+            if len(_kept) > 80:
+                _kept.clear()
+            _kept[url] = f"data:{ctype.split(';')[0]};base64," + base64.b64encode(data).decode("ascii")
+        except Exception:
+            return ""
+    return _kept[url]
+
+
+_pages = set()
+
+
+def share_page(d):
+    """One playlist as a web page in a single file (sharepage.py): {"preview": true} gives the page itself,
+    otherwise it's saved to Downloads (on the phone, handed to the share sheet)."""
+    if d.get("show"):                                  # open the folder with the file picked out
+        p = str(d["show"])
+        if p in _pages and os.name == "nt" and os.path.isfile(p):
+            subprocess.Popen(["explorer", "/select,", p])
+        return {"ok": True}
+    s = parse(signal_path(d.get("file")))
+    from concurrent.futures import ThreadPoolExecutor
+    songs = [(s["source"], s["sourceId"], True), (s["source"], s["sourceId"], False)] + \
+            [(t["label"], t["id"], False) for t in s["tracks"] if not t["removed"] and not t["pending"]]
+    with ThreadPoolExecutor(6) as ex:
+        got = dict(zip(songs, ex.map(lambda x: shared_picture(*x), songs)))
+    text = curator_sharepage.build(s, lambda *k: got.get(k, ""), curator_extras.share_code(s), hearts=d.get("hearts", True),
+                                   comments=d.get("comments", True), why=d.get("why", True))
+    missing = sum(1 for k, v in got.items() if not k[2] and not v)
+    if d.get("preview"):
+        return {"html": text, "missing": missing}
+    folder = (Path(os.environ.get("CURATOR_MUSIC") or DATA).parent / "Shared") if ANDROID else Path.home() / "Downloads"
+    folder.mkdir(parents=True, exist_ok=True)
+    title = re.sub(r"\s+\d{3}$", "", s["title"]) if s["signal"] else s["title"]
+    name = re.sub(r"[^\w .()-]+", "", title).strip(" .") or "playlist"
+    p, i = folder / f"{name}.html", 2
+    while p.exists() and str(p) not in _pages:         # never over a file this didn't make
+        p, i = folder / f"{name} ({i}).html", i + 1
+    p.write_text(text, encoding="utf-8")
+    _pages.add(str(p))
+    return {"path": str(p), "folder": str(folder), "name": p.name, "size": len(text.encode("utf-8")), "missing": missing}
 
 
 def download_state():
@@ -3137,6 +3202,7 @@ def _generate(data):
 
 
 import sound as curator_sound            # noqa: E402  (sound.py: listening to the songs themselves)
+import sharepage as curator_sharepage    # noqa: E402  (sharepage.py: a playlist as one web page)
 EARS = curator_sound.Ears(DATA, lambda: find_ffmpeg(), ANDROID, ua=UA)
 import tuning as curator_tuning          # noqa: E402  (tuning.py: the engine tunes its own weights from what you keep)
 TUNER = curator_tuning.Tuner(DATA)
@@ -3207,6 +3273,35 @@ def sound_action(d):
     return EARS.status()
 
 
+def sound_find(q):
+    """Songs in your library by sound: like one song (?id=), or like words (?words=, with deep listening)."""
+    vid, words = str(q.get("id", [""])[0]), clean(q.get("words", [""])[0], 120)
+    songs = {}
+    for s in all_signals() + radio_signals():
+        rows = ([{"id": s["sourceId"], "label": s["source"], "feel": s.get("sourceFeel", "")}] if s.get("sourceId") else []) + \
+               [t for t in s["tracks"] if not t["removed"] and not t["pending"]]
+        for t in rows:
+            if t["id"] not in songs or (t["feel"] and not songs[t["id"]]["feel"]):
+                a, _, b = t["label"].partition(" — ")
+                songs[t["id"]] = {"id": t["id"], "label": t["label"], "artist": a if b else "", "title": b or a, "feel": t["feel"],
+                                  "file": s["file"], "where": s["title"]}
+    vec = None
+    if words:
+        vec = EARS.text([words])
+        if not vec:
+            raise ValueError("Finding songs by words runs on your PC, with deep listening set up." if ANDROID else
+                             "Finding songs by words needs deep listening: Settings → Listening.")
+    elif not EARS.store.get(vid, {}).get("vec"):
+        raise ValueError("This song hasn't been listened to yet. " + ("It arrives from your PC through Wi-Fi sync." if ANDROID else
+                         "Songs are measured when they're downloaded and the music is quiet."))
+    got = EARS.alike(vid=vid or None, vec=vec, ids=list(songs))
+    have = sum(1 for i in songs if EARS.store.get(i, {}).get("clap"))
+    if not got:
+        raise ValueError("Not enough songs have been listened to yet. Try again once more are measured.")
+    return {"songs": [dict(songs[i], near=c, feat=EARS.store[i].get("feat")) for i, c in got], "deep": bool(vec or EARS.store.get(vid, {}).get("clap")),
+            "measured": have, "library": len(songs)}
+
+
 def loved_ids(sigs):
     return [t["id"] for s in sigs for t in s["tracks"] if t["feel"] == "love" and not t["removed"]] + \
            [s["sourceId"] for s in sigs if s.get("sourceFeel") == "love" and s["sourceId"]] + \
@@ -3219,7 +3314,7 @@ def comment_words(sigs):
     for s in sigs:
         for n in s.get("notes") or []:
             text = str(n.get("text") if isinstance(n, dict) else n).rsplit(" · ", 1)[-1].strip()
-            if text and not text.startswith("♪"):
+            if text and not text.startswith("♪") and not re.match(r"skipped at \d", text):
                 words.append(text[:40])
     return words[-8:]
 
@@ -3235,12 +3330,18 @@ def sound_hook(sigs, seed_id, lean):
             EARS.analyse_file(seed_id, p)
         ids = [seed_id, seed_id] + ids               # the seed counts double
     prof = EARS.profile(ids)
-    if not prof:
+    words = list(lean or []) or comment_words(sigs)       # a feeling you typed for this signal comes before old comments
+    if not prof and not (words and EARS.use_deep()):
         return None
-    words = list(lean or []) + comment_words(sigs)
     def hook(hood):
-        hood["words"] = bool(words and EARS.deep())
-        return EARS.score(hood["cands"], prof, words=words or None, progress=lambda st, dn, tt: gen.update(stage=st, done=dn, total=tt))
+        hood["words"] = bool(words and EARS.use_deep())
+        hood["lean_words"] = bool(lean)
+        n = EARS.score(hood["cands"], prof, words=words or None, word_share=.5 if lean else .25,
+                       progress=lambda st, dn, tt: gen.update(stage=st, done=dn, total=tt))
+        hood["words"] = any(c.get("sound_words") is not None for c in hood["cands"])
+        if not n and any(c.get("preview") for c in hood["cands"]):
+            hood["unheard"] = EARS.last_error or "no preview could be played"
+        return n
     return hook
 
 
@@ -3566,6 +3667,11 @@ class Handler(SimpleHTTPRequestHandler):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             self.send_json(curator_extras.year_review(read_listens(), int(q.get("year", [datetime.now().year])[0]),
                                                       [{"title": s["title"], "created": s["created"]} for s in all_signals()]))
+        elif self.path.startswith("/api/sound-find"):
+            try:
+                self.send_json(sound_find(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)))
+            except ValueError as e:
+                self.send_json({"error": str(e)}, 400)
         elif self.path.startswith("/api/sound"):
             self.send_json(EARS.status())
         elif self.path.startswith("/api/learning"):
@@ -3614,7 +3720,7 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/share": lambda d: {"code": curator_extras.share_code(parse(signal_path(d.get("file"))))},
                   "/api/import": import_shared, "/api/lastfm": lastfm_action,
                   "/api/radio": radio, "/api/health-fix": fix_library, "/api/sound": sound_action, "/api/tuning": tuning_action, "/api/thread-toggle": thread_toggle, "/api/tools/setup": setup_tools, "/api/redownload": redownload,
-                  "/api/export-m3u": export_m3u, "/api/album-feel": album_feel, "/api/album-delete": delete_album, "/api/block": block_action, "/api/private": private_action, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
+                  "/api/export-m3u": export_m3u, "/api/share-page": share_page, "/api/album-feel": album_feel, "/api/album-delete": delete_album, "/api/block": block_action, "/api/private": private_action, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
                   "/api/relink": relink, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
                   "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action, "/api/feeling": read_feeling,
@@ -3672,7 +3778,7 @@ def restart_on_change(server):
     """When server.py is updated, stop cleanly with exit code 3; Start curator.bat runs it again."""
     files = [Path(__file__), HERE / "engine.py", HERE / "ai.py", HERE / "research.py", HERE / "threads.py",
              HERE / "sources.py", HERE / "kb.py", HERE / "updater.py", HERE / "net.py", HERE / "extras.py",
-             HERE / "sync.py", HERE / "sound.py", HERE / "sound_worker.py", HERE / "tuning.py"]
+             HERE / "sync.py", HERE / "sound.py", HERE / "sound_worker.py", HERE / "tuning.py", HERE / "sharepage.py"]
     stamp = lambda: tuple(f.stat().st_mtime if f.is_file() else 0 for f in files)
     seen = stamp()
     while True:

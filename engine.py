@@ -497,7 +497,8 @@ class Engine:
         far = [t for t in res["tracks"] if t["close"] < -.1]
         if heard:
             lin_notes.append(f"Listened to {heard} of the candidates' previews and leaned towards the ones that sound "
-                             f"like the songs you love{' (and your own words for them)' if hood.get('words') else ''}.")
+                             f"like {'how you feel' if hood.get('lean_words') and hood.get('words') else 'the songs you love'}"
+                             f"{' (and your own words for them)' if hood.get('words') and not hood.get('lean_words') else ''}.")
             # what listening changed: the same choice with sound left out
             w0 = dict(self.weights or {}, sound=0)
             alt = self.choose(hood, taste, exclude, size, weights=w0)
@@ -513,7 +514,11 @@ class Engine:
                 lin_notes.append("Listening agreed with the other reasons: the picks would have been the same without it.")
             for c in res["tracks"]:
                 if (c.get("sound") or 0) >= .5 and "sound" not in c["why"].lower():
-                    c["why"] = c["why"].rstrip() + " Sounds close to the songs you love."
+                    c["why"] = c["why"].rstrip() + (" Sounds like how you feel." if hood.get("lean_words") and (c.get("sound_words") or 0) >= .5
+                                                    else " Sounds close to the songs you love.")
+        elif hood.get("unheard"):
+            lin_notes.append(f"Couldn't listen to the candidates' previews this time ({hood['unheard'][:100]}), so how they sound didn't count.")
+            res["sound_effect"] = {"heard": 0, "failed": hood["unheard"][:160], "in": [], "out": []}
         res["took"] = lin_notes + ([f"Left out {len(hood['filler'])} likely AI-made or filler artists ("
                                     + ", ".join(sorted(hood["filler"])[:3]) + ")."] if hood.get("filler") else []) + [
             "Your threads: " + "; ".join(f"{th['name']} (from {th['anchor']})" for th in threads[:4]) + "." if threads else

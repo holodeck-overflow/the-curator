@@ -537,6 +537,43 @@
   .apvList.peek span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .apvGo{all:unset;cursor:pointer;display:block;width:100%;box-sizing:border-box;text-align:center;margin-top:14px;padding:9px;border:1px solid var(--faint);border-radius:999px;font-size:13px}
   .apvGo:hover{background:rgba(255,255,255,.08)}.apvGo[disabled]{opacity:.4;cursor:default}
+  /* ---------- branches: which signal grew from which */
+  .branches{display:none}
+  body.branchview .branches{display:block}
+  body.branchview .grid,body.branchview .liked,body.branchview .recent,body.branchview .albums{display:none}
+  body.searching .branches{display:none!important}
+  .brscroll{overflow-x:auto;margin:0 -40px;padding:0 40px 8px;scrollbar-width:thin;scrollbar-color:rgba(244,241,236,.15) transparent}
+  .brtree{position:relative}
+  .brtree svg{position:absolute;inset:0;overflow:visible;pointer-events:none}
+  .brtree path{fill:none;stroke-linecap:round;transition:opacity .25s}
+  .brn{all:unset;position:absolute;box-sizing:border-box;cursor:pointer;display:flex;gap:12px;align-items:center;transition:opacity .25s}
+  .brn .bc{flex:none;width:var(--bs);height:var(--bs);border-radius:4px;background:#1f1b19 center/cover;display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:13px}
+  .brn .bx{min-width:0;flex:1}
+  .brn b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:400;font-size:14px;line-height:1.25}
+  .brn small{display:block;margin-top:2px;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .brn:focus-visible .bc,.brn[aria-pressed=true] .bc{outline:2px solid var(--ink);outline-offset:3px}
+  .brtree.pick .brn:not(.lit),.brtree.pick path:not(.lit){opacity:.28}
+  .brinfo{position:sticky;bottom:84px;margin-top:20px;background:rgba(20,18,16,.97);border:1px solid var(--faint);border-radius:12px;padding:16px 18px;max-width:680px}
+  .brinfo[hidden]{display:none}
+  .brinfo p{margin:4px 0 0;color:var(--mute);font-size:13px;line-height:1.5}.brinfo p.trail{color:var(--ink);font-size:14px;margin:0;padding-right:28px}
+  .brinfo .bracts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .brinfo .bracts button,.brinfo .brx{all:unset;cursor:pointer;font-size:13px;padding:6px 14px;border:1px solid var(--faint);border-radius:999px}
+  .brinfo .bracts button:hover{background:rgba(255,255,255,.08)}
+  .brinfo .brx{position:absolute;top:10px;right:10px;border:0;padding:4px 9px;color:var(--mute)}
+  .brinfo button:focus-visible{outline:2px solid var(--ink)}
+  .brnote{color:var(--mute);font-size:13px;max-width:62ch;margin:0 0 22px;line-height:1.5}
+  .brsolo{margin:34px 0 14px;font-size:14px;color:var(--mute)}
+  .brsolos{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px 20px}.brsolos .brn{position:static}
+  @media (prefers-reduced-motion:no-preference){.brtree.grow path{stroke-dasharray:1;stroke-dashoffset:1;animation:brgrow .5s ease-out forwards;animation-delay:var(--d)}
+    .brtree.grow .brn{opacity:0;animation:brshow .35s ease-out forwards;animation-delay:var(--d)}
+    @keyframes brgrow{to{stroke-dashoffset:0}}@keyframes brshow{to{opacity:1}}}
+  @media (max-width:640px){.brscroll{margin:0 -18px;padding:0 18px 8px}.brn{gap:9px}.brn b{font-size:13px}.brinfo{bottom:96px}}
+  /* ---------- the share page's preview, and finding songs by sound */
+  .shprev{position:relative;height:300px;overflow:hidden;border:1px solid var(--faint);border-radius:10px;background:#0a0908;margin:10px 0 4px}
+  .shprev iframe{position:absolute;left:0;top:0;width:1000px;border:0;transform-origin:0 0}
+  .shrow{display:flex;gap:8px;margin-top:10px}.shrow .apvGo{margin-top:0}
+  .sfind{display:flex;gap:8px;margin:8px 0}.sfind input{flex:1;min-width:0;background:#161412;color:var(--ink);border:1px solid var(--faint);border-radius:999px;padding:8px 14px;font:inherit;font-size:13px}
+  .sfind button{all:unset;cursor:pointer;padding:8px 16px;border:1px solid var(--faint);border-radius:999px;font-size:13px}.sfind button:hover{background:rgba(255,255,255,.08)}
   .shqr{display:flex;justify-content:center;margin:4px 0 10px}.shqr div{background:#fff;padding:8px;border-radius:8px;line-height:0}
   .shqr svg{width:min(240px,60vw);height:auto}
   .shcode{display:block;width:100%;box-sizing:border-box;height:62px;resize:none;background:#161412;color:var(--ink);border:1px solid var(--faint);border-radius:8px;padding:6px 8px;font:11px/1.4 ui-monospace,monospace;word-break:break-all}
@@ -736,6 +773,7 @@
     <div class="hviews" id="hviews" role="tablist" aria-label="Show">
       <button role="tab" id="vSig" class="on" aria-selected="true">Signals</button>
       <button role="tab" id="vLiked" aria-selected="false">Liked</button>
+      <button role="tab" id="vBranch" aria-selected="false">Branches</button>
       <button role="tab" id="vRecent" aria-selected="false">Recent</button>
       <button role="tab" id="vAlbums" aria-selected="false">Albums</button></div>
     <div class="first" id="first">
@@ -746,6 +784,7 @@
     </div>
     <div class="growing" id="growing" role="status" aria-live="polite"></div>
     <div class="grid" id="grid"></div>
+    <div class="branches" id="branches" role="tabpanel" aria-label="How your signals grew"></div>
     <div class="liked" id="liked" role="tabpanel" aria-label="Liked songs"></div>
     <div class="recent" id="recent" role="tabpanel" aria-label="Recently played"></div>
     <div class="albums" id="albums" role="tabpanel" aria-label="Albums">
@@ -1990,7 +2029,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-20.33';
+const PAGE_VERSION = '2026-12-21.1';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2969,6 +3008,7 @@ function songMenu(t) {
     !t.isSource && !sig?.virtual && inList && { label: 'Remove from playlist', icon: '✕', act: () => removeTrack(t) },
     t.id && !t.pending && signals.length && { label: 'Add to a playlist…', icon: '+', act: () => addToPlaylist(t) },
     { label: 'Liner notes', icon: '❝', act: () => linerNotes(t) },
+    /^[\w-]{11}$/.test(t.id || '') && { label: 'Songs that sound like this', icon: '≈', act: () => soundsLike(t) },
     t.artist && { label: `Never play ${t.artist}…`, icon: '⊘', act: () => blockArtist(t.artist) },
   ] };
 }
@@ -2982,6 +3022,7 @@ function playlistMenu(s) {
     { label: 'Grow a new signal from its song', icon: '✦', act: () => grow({ id: s.sourceId, label: s.source, from: s.file }) },
     { label: 'Grow a new signal from the whole playlist', icon: '✦', act: () => grow({ playlist: s.file }) },
     { label: 'Change cover…', icon: '▣', act: () => openCover(sourceTrack(s)) },
+    { label: 'Make a page to send…', icon: '', act: () => openSharePage(s) },
     { label: 'Export as M3U', icon: '', act: () => exportM3u({ what: 'playlist', file: s.file }) },
     { label: s.private ? 'Let it shape my taste again' : 'Keep private (doesn’t shape my taste)', icon: '◌', on: !!s.private,
       act: async () => { try { await api('/api/private', { file: s.file, on: !s.private }); await refresh(sig?.file); toast(s.private ? s.title + ' shapes your taste again' : s.title + ' is private: playing it won’t change your taste', null, false, s.private ? 'discovery' : 'sleepy'); } catch (e) { toast(e.message); } } },
@@ -3738,6 +3779,153 @@ applyView = function () {
 };
 try { if (localStorage.getItem('curator-view') === 'albums') homeView = 'albums'; } catch {}
 
+/* ================= branches: which signal grew from which ================= */
+let brOpen = null, brSeen = false;
+const stemOf = f => String(f || '').split('/').pop().replace(/\.md$/, '');
+function branchData() {
+  const by = new Map(signals.map(s => [stemOf(s.file), { s, kids: [], up: null }]));
+  const nodes = [...by.values()].sort((a, b) => String(a.s.created).localeCompare(String(b.s.created)) || a.s.signal - b.s.signal);
+  nodes.forEach((n, i) => { n.i = i; });
+  nodes.forEach(n => { const p = n.s.from && by.get(n.s.from); if (p && p.i < n.i) { n.up = p; p.kids.push(n); } });   // only ever from an older one: no loops
+  // what each one brought: artists that no earlier playlist had
+  const met = new Set();
+  nodes.forEach(n => { const mine = new Map();
+    [sourceTrack(n.s).artist, ...n.s.tracks.map(t => t.artist)].filter(Boolean).forEach(a => mine.set(a.toLowerCase(), a));
+    n.fresh = [...mine].filter(([k]) => !met.has(k)).map(([, a]) => a); mine.forEach((_, k) => met.add(k));
+    const tr = n.s.tracks.filter(t => !t.removed); n.likes = tr.filter(t => t.feel === 'love' || t.feel === 'up').length; });
+  return nodes;
+}
+function branchNode(n, small) {
+  const s = n.s, b = el('button', 'brn'); b.type = 'button'; b.setAttribute('aria-pressed', 'false');
+  const c = el('span', 'bc', initials(sourceTrack(s))), x = el('span', 'bx');
+  x.append(el('b', null, bare(s.title)), el('small', null, pad3(s.signal) + (n.likes ? ` · ${n.likes} liked` : '')));
+  b.append(c, x); b.setAttribute('aria-label', `${s.title}, ${n.up ? 'grown from ' + n.up.s.title : 'a starting point'}, ${n.likes} songs liked`);
+  artFor(sourceTrack(s)).then(u => { if (!u) return; const src = proxied(sized(u, 250)), im = new Image();
+    im.onload = () => { c.textContent = ''; c.style.backgroundImage = `url("${src}")`;
+      if (!n.path) return; try { const k = document.createElement('canvas'); k.width = k.height = 12; const g = k.getContext('2d'); g.drawImage(im, 0, 0, 12, 12);
+        const d = g.getImageData(0, 0, 12, 12).data; let R = 0, G = 0, B = 0, w = 0;      // the branch takes the colour of the cover it leads to
+        for (let i = 0; i < d.length; i += 4) { const m = Math.max(d[i], d[i + 1], d[i + 2]), q = .05 + (m ? (m - Math.min(d[i], d[i + 1], d[i + 2])) / m : 0) * m / 255; R += d[i] * q; G += d[i + 1] * q; B += d[i + 2] * q; w += q; }
+        const m = Math.max(R, G, B) / w || 1, f = Math.max(1, 190 / m); n.path.style.stroke = `rgb(${[R, G, B].map(v => Math.min(255, Math.round(v / w * f))).join(',')})`; } catch {} };
+    im.src = src; });
+  onMenu(b, () => playlistMenu(s));
+  return b;
+}
+function renderBranches() {
+  const box = $('branches'); const keep = brOpen; box.innerHTML = ''; brOpen = null;
+  const nodes = branchData(), roots = nodes.filter(n => !n.up), trees = roots.filter(n => n.kids.length), solo = roots.filter(n => !n.kids.length);
+  box.appendChild(el('p', 'brnote', trees.length ? 'Each branch leads from a playlist to one you grew from it. The more songs you liked in it, the thicker the branch. Pick one to see how you got there.'
+    : 'When you grow a new signal from a song in one of your playlists, it branches off here. Open a playlist, right-click or hold a song, and choose Grow a signal from this.'));
+  const tree = el('div', 'brtree'), info = el('div', 'brinfo'); info.hidden = true; info.setAttribute('aria-live', 'polite');
+  const pick = n => {
+    const same = !n || brOpen === n.s.file; brOpen = same ? null : n.s.file;
+    tree.classList.toggle('pick', !same && !!(n.up || n.kids.length)); info.hidden = same;
+    nodes.forEach(x => { x.el.classList.remove('lit'); x.path?.classList.remove('lit'); x.el.setAttribute('aria-pressed', String(!same && x === n)); });
+    if (same) return;
+    const trail = []; for (let x = n; x; x = x.up) trail.unshift(x);
+    trail.forEach(x => { x.el.classList.add('lit'); x.path?.classList.add('lit'); });
+    n.kids.forEach(k => { k.el.classList.add('lit'); k.path.classList.add('lit'); });
+    const s = n.s; info.innerHTML = '';
+    info.appendChild(el('p', 'trail', trail.map(x => bare(x.s.title)).join('  →  ')));
+    if (n.up) { const lab = s.source.toLowerCase(), at = n.up.s.tracks.findIndex(t => t.id === s.sourceId || t.label.toLowerCase() === lab), t = n.up.s.tracks[at];
+      info.appendChild(el('p', null, t ? `It grew from song ${at + 1} in ${bare(n.up.s.title)}: ${t.label}.${t.why ? ' That song was there because: ' + t.why : ''}` : `It grew from ${s.source}, a song close to ${bare(n.up.s.title)}.`)); }
+    else info.appendChild(el('p', null, `A starting point: you chose ${s.source} yourself.${s.from ? ` It was grown from ${s.from}, which has since been deleted or renamed.` : ''}`));
+    const some = n.fresh.slice(0, 5).join(', ');
+    info.appendChild(el('p', null, (n.fresh.length ? `It brought ${n.fresh.length} artist${n.fresh.length > 1 ? 's' : ''} your earlier playlists didn’t have: ${some}${n.fresh.length > 5 ? ' and more' : ''}.` : 'Every artist in it was already in an earlier playlist.')
+      + (n.likes ? ` You liked ${n.likes} of its ${s.tracks.filter(t => !t.removed).length} songs.` : '')));
+    const acts = el('div', 'bracts'), op = el('button', null, 'Open'), gr = el('button', null, 'Grow another from it'), x = el('button', 'brx', '✕');
+    op.onclick = () => openPlaylist(s); gr.onclick = () => grow({ playlist: s.file }); x.setAttribute('aria-label', 'Close'); x.onclick = () => pick(null);
+    acts.append(op, gr); info.append(acts, x);
+  };
+  const phone = innerWidth <= 640, size = phone ? 52 : 68, colW = phone ? 176 : 250, rowH = phone ? 76 : 94, nodeW = phone ? 142 : 196;
+  let row = 0, deep = 0;
+  const place = (n, d) => { n.d = d; deep = Math.max(deep, d); if (!n.kids.length) { n.row = row++; return; }
+    n.kids.forEach(k => place(k, d + 1)); n.row = (n.kids[0].row + n.kids[n.kids.length - 1].row) / 2; };
+  trees.forEach((r, i) => { if (i) row += .45; place(r, 0); });
+  if (trees.length) {
+    const W = deep * colW + nodeW, H = Math.max(1, row) * rowH; tree.style.width = W + 'px'; tree.style.height = H + 'px'; tree.style.setProperty('--bs', size + 'px');
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'); svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('aria-hidden', 'true'); tree.appendChild(svg);
+    const y = n => n.row * rowH + rowH / 2, inTree = nodes.filter(n => n.up || n.kids.length);
+    inTree.forEach((n, i) => { const d = (i * .07).toFixed(2) + 's';
+      if (n.up) { const p = document.createElementNS(NS, 'path'), x1 = n.up.d * colW + size, x2 = n.d * colW, a = y(n.up) + size / 2 - 8, b = y(n), sx = n.up.d * colW + size / 2;
+        // level with its parent: straight on, under the title; otherwise out of the bottom or top of the cover and round
+        const up = b < y(n.up) - 4, lvl = Math.abs(b - y(n.up)) <= 4, y0 = lvl ? b : up ? y(n.up) - size / 2 : y(n.up) + size / 2;
+        p.setAttribute('d', lvl ? `M${n.up.d * colW + nodeW + 4} ${b}H${x2 - 6}` : `M${sx} ${y0}C${sx} ${b} ${sx + (x2 - sx) * .35} ${b} ${x2 - 6} ${b}`);
+        p.setAttribute('pathLength', '1'); p.style.stroke = 'rgba(244,241,236,.5)'; p.style.strokeWidth = 1.5 + Math.min(5, n.likes) * .8; p.style.setProperty('--d', d); svg.appendChild(p); n.path = p; }
+      n.el = branchNode(n); n.el.style.cssText = `left:${n.d * colW}px;top:${y(n) - size / 2}px;width:${nodeW}px;height:${size}px;--d:${d}`; n.el.onclick = () => pick(n); tree.appendChild(n.el); });
+    if (!brSeen) { brSeen = true; tree.classList.add('grow'); setTimeout(() => tree.classList.remove('grow'), inTree.length * 70 + 700); }
+    const sc = el('div', 'brscroll'); sc.appendChild(tree); box.appendChild(sc);
+  }
+  if (solo.length) {
+    if (trees.length) box.appendChild(el('p', 'brsolo', 'Nothing has grown from these yet'));
+    const g = el('div', 'brsolos'); g.style.setProperty('--bs', (phone ? 48 : 56) + 'px');
+    solo.forEach(n => { n.el = branchNode(n); n.el.onclick = () => pick(n); g.appendChild(n.el); }); box.appendChild(g);
+  }
+  box.appendChild(info);
+  const again = keep && nodes.find(n => n.s.file === keep); if (again) pick(again);
+}
+$('vBranch').onclick = () => setView('branches');
+const _applyView3 = applyView;
+applyView = function () {
+  _applyView3();
+  const br = homeView === 'branches' && signals.length > 0;
+  document.body.classList.toggle('branchview', br);
+  $('vBranch').classList.toggle('on', br); $('vBranch').setAttribute('aria-selected', br);
+  if (!br) return;
+  document.body.classList.remove('likedview', 'recentview', 'albumview');
+  ['vSig', 'vLiked', 'vRecent', 'vAlbums'].forEach(id => { $(id).classList.remove('on'); $(id).setAttribute('aria-selected', false); });
+  $('htitle').textContent = 'How your signals grew'; renderBranches();
+};
+let brW = innerWidth;
+addEventListener('resize', () => { if ((innerWidth <= 640) !== (brW <= 640) && document.body.classList.contains('branchview')) renderBranches(); brW = innerWidth; });
+try { if (localStorage.getItem('curator-view') === 'branches') homeView = 'branches'; } catch {}
+
+/* ================= a playlist as a web page to send ================= */
+async function openSharePage(s) {
+  closeMenus();
+  const box = $('apvBody'); box.innerHTML = ''; $('apv').classList.add('on');
+  const top = el('div', 'apvTop'), t = el('div'); t.append(el('b', null, 'A page for ' + bare(s.title)), el('small', null, 'One file with the covers inside. It opens in any browser, and the songs link to YouTube.'));
+  top.appendChild(t); box.appendChild(top);
+  const opts = {}, pv = el('div', 'shprev'), fr = el('iframe'); pv.appendChild(fr); fr.title = 'What the page looks like'; fr.setAttribute('sandbox', 'allow-scripts');
+  const msg = el('p', 'shnote', 'Gathering the covers…'); msg.setAttribute('role', 'status');
+  const go = el('button', 'apvGo', window.CuratorNative ? 'Share the page' : 'Save the page'); let turn = 0;
+  const show = async () => { const me = ++turn; msg.textContent = 'Gathering the covers…';
+    try { const r = await api('/api/share-page', { file: s.file, preview: true, ...val() }); if (me !== turn) return; fr.srcdoc = r.html;
+      msg.textContent = r.missing ? `${r.missing} cover${r.missing > 1 ? 's' : ''} couldn’t be found, so those songs show a plain square.` : ''; }
+    catch (e) { if (me === turn) msg.textContent = 'Couldn’t make the page: ' + e.message; } };
+  const val = () => Object.fromEntries(Object.entries(opts).map(([k, c]) => [k, c.checked]));
+  box.append(pv, msg);
+  const k = (pv.clientWidth || 420) / 1000; fr.style.transform = `scale(${k})`; fr.style.height = Math.round(300 / k) + 'px';   // the whole page, small
+  [['why', 'Why each song was picked', true], ['hearts', 'My hearts and thumbs', true], ['comments', 'My comments on songs', false]].forEach(([k, l, on]) => {
+    const lab = el('label', 'shchk'), c = el('input'); c.type = 'checkbox'; c.checked = on; c.onchange = show; opts[k] = c; lab.append(c, el('span', null, l)); box.appendChild(lab); });
+  const row = el('div', 'shrow'); row.appendChild(go); box.appendChild(row);
+  go.onclick = async () => { go.disabled = true; go.textContent = 'Saving…';
+    try { const r = await api('/api/share-page', { file: s.file, ...val() });
+      if (window.CuratorNative?.shareFile) { try { CuratorNative.shareFile(r.path); } catch {} go.textContent = 'Share it again'; }
+      else { msg.textContent = `Saved ${r.name} in ${r.folder}. Attach it to a message or an email.`; go.textContent = 'Save again';
+        if (/^[A-Z]:/.test(r.path) && row.children.length < 2) { const f = el('button', 'apvGo', 'Show the file'); f.onclick = () => api('/api/share-page', { show: r.path }).catch(() => {}); row.appendChild(f); } } }
+    catch (e) { go.textContent = 'Try again'; toast(e.message); } finally { go.disabled = false; } };
+  show();
+}
+
+/* ================= finding songs by how they sound ================= */
+function soundRows(box, r) {
+  const ol = el('div', 'apvList peek');
+  r.songs.forEach((t, i) => { const row = el('button'), art = el('span', 'pa'), f = el('small', null, t.feel === 'love' ? '♥' : t.feel === 'up' ? '👍' : '');
+    artFor(t).then(u => { if (u) art.style.backgroundImage = `url("${proxied(sized(u, 100))}")`; }); if (t.feel === 'love') f.style.color = '#ff6b7f';
+    row.append(el('i', null, String(i + 1)), art, el('span', null, (t.artist ? t.artist + ' — ' : '') + t.title), f);
+    row.title = `${t.where}${t.feat ? ` · ${Math.round(t.feat.tempo)} BPM, ${t.feat.key}` : ''}`;
+    row.onclick = () => { const s = signals.find(x => x.file === t.file); if (!s) { toast('That song is in a radio session.'); return; }
+      closeAlbumPreview(); openPlaylist(s, true); const m = list.find(x => x.id === t.id); if (m?.local) play(m); }; ol.appendChild(row); });
+  box.appendChild(ol);
+}
+async function soundsLike(t) {
+  closeMenus(); const box = $('apvBody'); box.innerHTML = '<p class="aempty">Comparing your songs…</p>'; $('apv').classList.add('on');
+  let r; try { r = await api('/api/sound-find?' + new URLSearchParams({ id: t.id })); } catch (e) { closeAlbumPreview(); toast(e.message); return; }
+  box.innerHTML = ''; const top = el('div', 'apvTop'), d = el('div');
+  d.append(el('b', null, 'Sounds like ' + t.title), el('small', null, r.deep ? 'From your library, closest first, by deep listening' : 'From your library, closest first, by tempo, key, energy and timbre'));
+  top.appendChild(d); box.appendChild(top); soundRows(box, r);
+}
+
 /* ================= share a playlist with a friend, as a code they paste into their Curator ================= */
 async function shareList(s) { openShare(s); }
 function importShared() {
@@ -3992,6 +4180,7 @@ async function openShare(s) {
     box.appendChild(el('p', 'shnote', 'Scan it with a phone camera and copy the text, or copy the code below. Your friend pastes it into Import a shared playlist.')); }
   const ta = el('textarea', 'shcode'); ta.readOnly = true; ta.value = code; ta.onclick = () => ta.select(); box.appendChild(ta);
   const go = el('button', 'apvGo', 'Copy code'); go.onclick = () => copy(code, 'Share code', 'kiss'); box.appendChild(go);
+  const pg = el('button', 'apvGo', 'Make a page to send instead'); pg.onclick = () => openSharePage(s); box.appendChild(pg);
   sendList(box, id => api('/api/sync', { action: 'send', kind: 'playlist', id, file: s.file }));
 }
 function openProfileShare() {
@@ -4392,7 +4581,9 @@ async function showSound() {
     const b = el('button', null, 'Set up listening (librosa, about 250 MB)'); b.onclick = async () => { b.disabled = true; try { await api('/api/sound', { action: 'setup' }); } catch (e) { toast(e.message); } showSound(); }; box.appendChild(b);
     return;
   }
-  line(`Listened to ${s.songs} songs${s.clap ? `, ${s.withClap} with CLAP` : ''}.` + (s.now && !s.paused ? ` Now: ${s.now}` : ''));
+  line(`Listened to ${s.songs} songs${s.clap ? `, ${s.withClap} of them deeply (CLAP)` : ''}.` + (s.now && !s.paused ? ` ${s.todo ? s.todo + ' to go. ' : ''}Now: ${s.now}` : ''));
+  if (s.clap && s.clapError) { line('Deep listening isn’t working: ' + s.clapError + ' Basic listening carries on without it.');
+    const f = el('button', null, 'Try deep listening again'); f.onclick = async () => { f.disabled = true; try { await api('/api/sound', { action: 'deep' }); } catch (e) { toast(e.message); } showSound(); }; box.appendChild(f); }
   if (!s.clap) { const d = el('button', null, 'Add deep listening (CLAP, about 2 GB)'); d.title = 'Compares songs by how they actually sound, and matches your own words (“really dreamy”) to the music';
     d.onclick = async () => { d.disabled = true; try { await api('/api/sound', { action: 'deep' }); } catch (e) { toast(e.message); } showSound(); }; box.appendChild(d); }
   const p = el('button', null, s.paused ? 'Resume listening to the library' : 'Pause listening to the library');
@@ -4420,9 +4611,19 @@ async function openLearning() {
   box.appendChild(el('p', 'shsub', 'Listening'));
   const state = s.android ? (s.songs ? `Your PC measures how songs sound and sends it here through Wi-Fi sync: ${s.songs} songs so far. Endless play on the phone uses them when it picks from downloaded songs.` : 'Listening runs on your PC; what it hears arrives here through Wi-Fi sync. Nothing has arrived yet.')
     : !s.librosa ? (s.job && s.job.running ? `Setting up: ${s.job.step || 'installing'}…` : 'Not set up yet. Settings → Listening → Set up listening.')
-    : `Set up${s.clap ? ', with deep listening (CLAP)' : ' (librosa: tempo, key, energy, brightness, timbre)'}. ${s.paused ? 'Paused.' : s.now ? 'Now listening to: ' + s.now : 'Your downloaded songs are all measured; new ones are measured when the music stops.'}`;
+    : `Set up${s.clap && s.clapError ? ', but deep listening (CLAP) isn’t working: see Settings → Listening' : s.clap ? `, with deep listening (CLAP) for ${s.withClap} of ${s.songs} songs so far` : ' (librosa: tempo, key, energy, brightness, timbre)'}. ${s.paused ? 'Paused.' : s.now ? 'Now listening to: ' + s.now : 'Your downloaded songs are all measured; new ones are measured when the music stops.'}`;
   box.appendChild(el('p', null, state));
   box.appendChild(el('p', 'shnote', 'When a signal is grown, the Curator plays the 30-second previews of the candidates and compares each with the songs you’ve hearted or thumbed up. Ones that sound closer move up the list. Endless play does the same with what you’re enjoying in that session.'));
+
+  // your own words against the sound itself
+  if (s.clap && !s.clapError && s.withClap > 3) {
+    box.appendChild(el('p', 'shsub', 'Find your songs by describing them'));
+    const f = el('form', 'sfind'), inp = el('input'), b = el('button', null, 'Find'), out = el('div'); inp.placeholder = 'really dreamy, slow piano, angry guitars…'; inp.setAttribute('aria-label', 'Describe a sound'); b.type = 'submit';
+    f.append(inp, b); box.append(f, out);
+    f.onsubmit = async e => { e.preventDefault(); if (!inp.value.trim()) return; out.innerHTML = ''; out.appendChild(el('p', 'shnote', 'Listening for that…'));
+      try { const q = await api('/api/sound-find?' + new URLSearchParams({ words: inp.value.trim() })); out.innerHTML = ''; soundRows(out, { songs: q.songs.slice(0, 10) }); }
+      catch (err) { out.innerHTML = ''; out.appendChild(el('p', 'shnote', err.message)); } };
+  }
 
   // 2. the sound map
   if (r.map.length >= 3) {
@@ -4464,7 +4665,7 @@ async function openLearning() {
   if (!runs.length) box.appendChild(el('p', 'shnote', 'Nothing yet: the next signal or Endless play batch grown with listening set up will show here.'));
   else { const ul = el('ul', 'lruns'); runs.slice(0, 10).forEach(x => { const li = el('li');
       li.append(el('div', null, `${x.kind === 'endless' ? 'Endless play' : x.where}${x.seed ? ' · from ' + x.seed : ''}`),
-        el('small', null, `Listened to ${x.heard} previews. ` + (x.in && x.in.length ? `Brought in ${x.in.slice(0, 3).join(', ')}${x.in.length > 3 ? ' and more' : ''}` + (x.out && x.out.length ? ` in place of ${x.out.slice(0, 3).join(', ')}` : '') + '.' : 'Agreed with the other reasons: same picks without it.')));
+        el('small', null, x.failed ? `Couldn’t listen to the previews (${x.failed}), so sound didn’t count this time.` : `Listened to ${x.heard} previews. ` + (x.in && x.in.length ? `Brought in ${x.in.slice(0, 3).join(', ')}${x.in.length > 3 ? ' and more' : ''}` + (x.out && x.out.length ? ` in place of ${x.out.slice(0, 3).join(', ')}` : '') + '.' : 'Agreed with the other reasons: same picks without it.')));
       ul.appendChild(li); }); box.appendChild(ul); }
 
   // 4. self-tuning
