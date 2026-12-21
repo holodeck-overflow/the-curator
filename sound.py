@@ -3,7 +3,7 @@
 Two levels, both optional and set up from Settings → Listening:
   - librosa (about 250 MB): tempo, key, energy, brightness, dynamics and a timbre fingerprint, for every song in
     your library, measured quietly when nothing is playing.
-  - CLAP, laion/larger_clap_music (about 2 GB with PyTorch): one vector for sound and for words, so songs can be
+  - CLAP, laion/larger_clap_general (about 2 GB with PyTorch): one vector for sound and for words, so songs can be
     compared by how they actually sound, and your own words ("really dreamy") matched against the audio.
 
 When a signal is generated, the 30-second previews of its candidates are listened to as well, and the ones that
@@ -23,6 +23,8 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+MODEL = "laion/larger_clap_general"
+OLD_MODELS = ("laion/larger_clap_music",)      # its published weights are untrained: what it "heard" means nothing
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 GET_PIP = "https://bootstrap.pypa.io/get-pip.py"
 
@@ -65,6 +67,11 @@ class Ears:
             self.store = {}
         for k in [k for k, v in self.store.items() if v.get("error")]:
             del self.store[k]                      # a song that couldn't be listened to gets another try each start
+        for k in [k for k, v in self.store.items() if v.get("clap") and v.get("by") != MODEL]:
+            if k.startswith("tx:"):                # heard by another model: not comparable, so listened to again
+                del self.store[k]
+            else:
+                self.store[k]["clap"] = None
         self._dirty = 0
         self.clap_error = ""                       # why deep listening isn't working, if it isn't
         self.last_error = ""
@@ -186,7 +193,8 @@ class Ears:
                 self.lib.mkdir(parents=True, exist_ok=True)
                 fix = deep and self.deep()         # the libraries are here: only check them again
                 if fix:
-                    self.job["step"] = "Checking deep listening"
+                    if not self.checked() and shutil.disk_usage(self.dir).free < 1.5e9:
+                        raise RuntimeError("the listening model needs about 1.5 GB free on this drive, and there's less than that")
                 elif deep and shutil.disk_usage(self.dir).free < 4e9:
                     raise RuntimeError("deep listening needs about 4 GB free on this drive while it installs, and there's less than that")
                 if not fix and (not self.installed() or not deep):
@@ -196,20 +204,17 @@ class Ears:
                     self.job["step"] = "Installing PyTorch and CLAP (about 1 GB)"
                     extra = [] if os.name == "nt" else ["--extra-index-url", "https://download.pytorch.org/whl/cpu"]
                     self._pip("torch", "transformers", *extra)
-                    self.job["step"] = "Downloading the listening model (about 800 MB)"
                 with self.lock:
                     if self.proc:
                         self.proc.kill()
                     self.proc = None
                 self.state = {"librosa": None, "clap": None}
-                r = self.ask({"cmd": "ping", "clap": deep}, timeout=3600)
+                r = self.ask({"cmd": "ping", "clap": False}, timeout=600)
                 if not r or not r.get("ok"):
                     raise RuntimeError((r or {}).get("error") or "The listener didn't start.")
-                if deep and not r.get("clap"):
-                    self.clap_error = r.get("clap_error") or "It didn't start."
-                    raise RuntimeError("CLAP didn't work (" + (r.get("clap_error") or "no reason given") + "). Listening carries on with librosa alone.")
                 if deep:
-                    self.clap_error, self.clap_fails = "", 0
+                    self.job["step"] = "Checking deep listening" if self.checked() else "Downloading the listening model (about 800 MB)"
+                    self._check_model()
                 self.job.update(done=True, step="")
             except Exception as e:
                 self.job["error"] = f"Couldn't set up listening: {e}"
@@ -219,8 +224,33 @@ class Ears:
         return dict(self.status(), job=dict(self.job, running=True))
 
     # ----- listening
+    def checked(self):
+        """Has this model been downloaded and shown to tell sounds apart?"""
+        try:
+            return (self.lib / "clap-checked.txt").read_text(encoding="utf-8").strip() == MODEL
+        except OSError:
+            return False
+
     def use_deep(self):
-        return bool(self.deep() and not self.clap_error)
+        return bool(self.deep() and not self.clap_error and self.checked())
+
+    def _check_model(self):
+        """Download the model if it isn't here and try it out, in a process of its own so that listening isn't
+        held up meanwhile. Models it replaces are cleared away afterwards."""
+        r = subprocess.run([sys.executable, "-I", str(HERE / "sound_worker.py"), str(self.lib), self.ffmpeg() or "ffmpeg", "check"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=7200,
+                           creationflags=NO_WINDOW, cwd=str(self.dir))
+        try:
+            out = json.loads(r.stdout.strip().splitlines()[-1])
+        except (IndexError, ValueError):
+            out = {"clap_error": (r.stderr.strip().splitlines() or ["it didn't start"])[-1][:200]}
+        if not out.get("clap"):
+            self.clap_error = out.get("clap_error") or "it didn't start"
+            raise RuntimeError(f"CLAP didn't work ({self.clap_error}). Listening carries on with librosa alone.")
+        (self.lib / "clap-checked.txt").write_text(MODEL, encoding="utf-8")
+        for old in OLD_MODELS:
+            shutil.rmtree(self.lib / "hf" / "hub" / ("models--" + old.replace("/", "--")), ignore_errors=True)
+        self.clap_error, self.clap_fails = "", 0
 
     def _heard(self, r):
         """Remember what went wrong, if anything did: CLAP failing is not the same as listening failing."""
@@ -237,7 +267,7 @@ class Ears:
         r = self.ask({"cmd": "audio", "path": str(path), "clap": self.use_deep()})
         self._heard(r)
         if r and r.get("feat"):
-            self.store[vid] = {"feat": r["feat"], "vec": r["vec"], "clap": r.get("clap"), "at": int(time.time())}
+            self.store[vid] = {"feat": r["feat"], "vec": r["vec"], "clap": r.get("clap"), "by": MODEL, "at": int(time.time())}
             self.save()
             return self.store[vid]
         if r and r.get("error") and not self.store.get(vid, {}).get("feat"):     # never over a good measurement
@@ -252,7 +282,7 @@ class Ears:
         r = self.ask({"cmd": "audio", "url": url, "clap": self.use_deep()}, timeout=90)
         self._heard(r)
         if r and r.get("feat"):
-            self.store[k] = {"vec": r["vec"], "clap": r.get("clap"), "feat": r["feat"]}
+            self.store[k] = {"vec": r["vec"], "clap": r.get("clap"), "by": MODEL, "feat": r["feat"]}
             self.save()
             return self.store[k]
         return self.store.get(k)
@@ -267,7 +297,7 @@ class Ears:
         self._heard(r)
         v = (r or {}).get("clap")
         if v:
-            self.store[k] = {"clap": v}
+            self.store[k] = {"clap": v, "by": MODEL}
             self.save()
         return v
 
@@ -279,6 +309,8 @@ class Ears:
                 if self.paused or self.android or not self.installed():
                     time.sleep(120)
                     continue
+                if self.deep() and not self.checked() and not self.job["running"] and not self.job["error"]:
+                    self.setup(deep=True)          # deep listening is wanted, but this model isn't here yet
                 todo = [(vid, url) for vid, url in local_files().items() if vid not in self.store
                         or (self.use_deep() and not self.store[vid].get("clap") and not self.store[vid].get("error"))]
                 self.todo = len(todo)
@@ -378,14 +410,18 @@ class Ears:
 
     # ----- Wi-Fi sync: what one device heard, the other gets
     def ids(self):
-        return [k for k, v in self.store.items() if not k.startswith(("pv:", "tx:")) and v.get("feat")]
+        """What's been measured; "|c" marks the ones heard deeply, so those are passed on when they're new."""
+        return [k + ("|c" if v.get("clap") else "") for k, v in self.store.items() if not k.startswith(("pv:", "tx:")) and v.get("feat")]
 
     def get(self, ids):
+        ids = {str(i).removesuffix("|c") for i in ids}
         return {i: self.store[i] for i in ids if i in self.store}
 
     def put(self, entries):
         n = 0
         for k, v in (entries or {}).items():
+            if isinstance(v, dict) and v.get("clap") and v.get("by") != MODEL:
+                v = dict(v, clap=None)             # from a device still using another model
             if isinstance(v, dict) and v.get("feat") and (k not in self.store or (v.get("clap") and not self.store[k].get("clap"))):
                 self.store[k] = v
                 n += 1

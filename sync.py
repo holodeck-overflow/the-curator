@@ -1074,10 +1074,11 @@ class Sync:
         if ears and theirs.get("sound_ids") is not None:
             self.step(name, "What the songs sound like")
             mine_s, theirs_s = set(ears.ids()), set(theirs["sound_ids"])
-            want = list(theirs_s - mine_s)[:3000]
+            new = lambda a, b: [i for i in a if i not in b and i + "|c" not in b][:500]     # the rest next time round
+            want = new(theirs_s, mine_s)
             if want:
                 ears.put(self._call(pid, "/sync/sound-get", {"ids": want}, timeout=120).get("entries"))
-            give = list(mine_s - theirs_s)[:3000]
+            give = new(mine_s, theirs_s)
             if give:
                 self._call(pid, "/sync/sound-put", {"entries": ears.get(give)}, timeout=120)
         tuner = self.h.get("tuner")                    # the engine's picks and their reasons, for self-tuning

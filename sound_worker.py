@@ -7,7 +7,7 @@ Reads one JSON request per line on stdin, answers one JSON line on stdout:
 
 Audio is decoded by ffmpeg (passed as argv[2]) into 22 kHz mono, and only up to 90 seconds from the middle is read.
 librosa measures tempo, key, energy, brightness, dynamics and a timbre fingerprint (MFCCs).
-CLAP (laion/larger_clap_music, if installed) gives one vector for sound and words together.
+CLAP (laion/larger_clap_general, if installed) gives one vector for sound and words together.
 """
 import json
 import os
@@ -30,7 +30,8 @@ SR = 22050
 KEYS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])   # Krumhansl–Kessler
 MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
-MODEL = os.environ.get("CURATOR_CLAP") or "laion/larger_clap_music"
+# not larger_clap_music: the published copy of that one has untrained weights, so every song came out the same
+MODEL = os.environ.get("CURATOR_CLAP") or "laion/larger_clap_general"
 clap = None
 clap_error = ""
 
@@ -53,6 +54,17 @@ def load_clap():
         clap_error = f"{type(e).__name__}: {e}"[:300]
         clap = False
     return clap
+
+
+def tells_apart():
+    """Can this model tell different things apart at all? A copy with untrained weights loads and answers without
+    any error, but gives nearly the same answer to everything."""
+    if os.environ.get("CURATOR_CLAP_ANY"):          # tests, with a stand-in model
+        return True
+    vs = np.array([clap_text([w]) for w in ("a quiet solo piano", "loud distorted electric guitars", "a person speaking")])
+    if float(min(vs[0] @ vs[1], vs[0] @ vs[2], vs[1] @ vs[2])) > .95:
+        raise ValueError("this copy of the model can't tell sounds apart")
+    return True
 
 
 def one_vector(out):
@@ -156,7 +168,7 @@ def handle(req):
             return {"ok": True, "clap": None}
         try:                                       # not just "does it load": really listen to a second of tone, and read a word
             tone = .2 * np.sin(2 * np.pi * 220 * np.arange(SR * 2) / SR).astype(np.float32)
-            ok = bool(clap_audio(tone)) and bool(clap_text(["calm"]))
+            ok = bool(clap_audio(tone)) and bool(clap_text(["calm"])) and tells_apart()
             return {"ok": True, "clap": ok, "clap_error": clap_error}
         except Exception as e:
             return {"ok": True, "clap": False, "clap_error": f"{type(e).__name__}: {e}"[:300]}
@@ -192,6 +204,9 @@ def handle(req):
 
 
 def main():
+    if len(sys.argv) > 3 and sys.argv[3] == "check":   # download the model if need be, and check it really works
+        print("\n" + json.dumps(handle({"cmd": "ping", "clap": True})))
+        return
     for line in sys.stdin:
         line = line.strip()
         if not line:
