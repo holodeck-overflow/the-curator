@@ -784,7 +784,7 @@
     </div>
     <div class="growing" id="growing" role="status" aria-live="polite"></div>
     <div class="grid" id="grid"></div>
-    <div class="branches" id="branches" role="tabpanel" aria-label="How your signals grew"></div>
+    <div class="branches" id="branches" role="tabpanel" aria-label="Where your signals came from"></div>
     <div class="liked" id="liked" role="tabpanel" aria-label="Liked songs"></div>
     <div class="recent" id="recent" role="tabpanel" aria-label="Recently played"></div>
     <div class="albums" id="albums" role="tabpanel" aria-label="Albums">
@@ -2029,7 +2029,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-21.2';
+const PAGE_VERSION = '2026-12-21.3';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2998,7 +2998,7 @@ function songMenu(t) {
       act: () => t === now ? toggle() : inList ? play(t) : openLiked(t.id, false) },
     t.local && inList && t !== now && { label: 'Play next', icon: '⤵', act: () => { upNext = upNext.filter(x => x !== t); upNext.unshift(t); toast('Plays next: ' + t.title); } },
     '-',
-    { label: 'Grow a new signal from it', icon: '✦', act: () => grow({ id: t.id, label: t.isSource ? sig.source : (t.label || name(t)), from: file }) },
+    { label: 'Generate a new signal from it', icon: '✦', act: () => grow({ id: t.id, label: t.isSource ? sig.source : (t.label || name(t)), from: file }) },
     sig?.virtual && t.file && { label: 'Open its playlist', icon: '↗', act: () => { const s = signals.find(x => x.file === t.file); if (s) { openPlaylist(s, true); const m = list.find(x => x.id === t.id); if (m) show(m); } } },
     '-',
     { label: 'Change cover…', icon: '▣', act: () => openCover(t) },
@@ -3019,8 +3019,8 @@ function playlistMenu(s) {
     { label: 'Open', icon: '', act: () => openPlaylist(s) },
     { label: 'Play', icon: '▶', act: playFirst },
     '-',
-    { label: 'Grow a new signal from its song', icon: '✦', act: () => grow({ id: s.sourceId, label: s.source, from: s.file }) },
-    { label: 'Grow a new signal from the whole playlist', icon: '✦', act: () => grow({ playlist: s.file }) },
+    { label: 'Generate a new signal from its song', icon: '✦', act: () => grow({ id: s.sourceId, label: s.source, from: s.file }) },
+    { label: 'Generate a new signal from the whole playlist', icon: '✦', act: () => grow({ playlist: s.file }) },
     { label: 'Change cover…', icon: '▣', act: () => openCover(sourceTrack(s)) },
     { label: 'Make a page to send…', icon: '', act: () => openSharePage(s) },
     { label: 'Export as M3U', icon: '', act: () => exportM3u({ what: 'playlist', file: s.file }) },
@@ -3799,7 +3799,7 @@ function branchNode(n, small) {
   const s = n.s, b = el('button', 'brn'); b.type = 'button'; b.setAttribute('aria-pressed', 'false');
   const c = el('span', 'bc', initials(sourceTrack(s))), x = el('span', 'bx');
   x.append(el('b', null, bare(s.title)), el('small', null, pad3(s.signal) + (n.likes ? ` · ${n.likes} liked` : '')));
-  b.append(c, x); b.setAttribute('aria-label', `${s.title}, ${n.up ? 'grown from ' + n.up.s.title : 'a starting point'}, ${n.likes} songs liked`);
+  b.append(c, x); b.setAttribute('aria-label', `${s.title}, ${n.up ? 'generated from ' + n.up.s.title : 'a starting point'}, ${n.likes} songs liked`);
   artFor(sourceTrack(s)).then(u => { if (!u) return; const src = proxied(sized(u, 250)), im = new Image();
     im.onload = () => { c.textContent = ''; c.style.backgroundImage = `url("${src}")`;
       if (!n.path) return; try { const k = document.createElement('canvas'); k.width = k.height = 12; const g = k.getContext('2d'); g.drawImage(im, 0, 0, 12, 12);
@@ -3813,8 +3813,8 @@ function branchNode(n, small) {
 function renderBranches() {
   const box = $('branches'); const keep = brOpen; box.innerHTML = ''; brOpen = null;
   const nodes = branchData(), roots = nodes.filter(n => !n.up), trees = roots.filter(n => n.kids.length), solo = roots.filter(n => !n.kids.length);
-  box.appendChild(el('p', 'brnote', trees.length ? 'Each branch leads from a playlist to one you grew from it. The more songs you liked in it, the thicker the branch. Pick one to see how you got there.'
-    : 'When you grow a new signal from a song in one of your playlists, it branches off here. Open a playlist, right-click or hold a song, and choose Grow a signal from this.'));
+  box.appendChild(el('p', 'brnote', trees.length ? 'Each branch leads from a playlist to one you generated from it. The more songs you liked in it, the thicker the branch. Pick one to see how you got there.'
+    : 'When you generate a new signal from a song in one of your playlists, it branches off here. Open a playlist, right-click or hold a song, and choose Generate a new signal from it.'));
   const tree = el('div', 'brtree'), info = el('div', 'brinfo'); info.hidden = true; info.setAttribute('aria-live', 'polite');
   const pick = n => {
     const same = !n || brOpen === n.s.file; brOpen = same ? null : n.s.file;
@@ -3827,12 +3827,12 @@ function renderBranches() {
     const s = n.s; info.innerHTML = '';
     info.appendChild(el('p', 'trail', trail.map(x => bare(x.s.title)).join('  →  ')));
     if (n.up) { const lab = s.source.toLowerCase(), at = n.up.s.tracks.findIndex(t => t.id === s.sourceId || t.label.toLowerCase() === lab), t = n.up.s.tracks[at];
-      info.appendChild(el('p', null, t ? `It grew from song ${at + 1} in ${bare(n.up.s.title)}: ${t.label}.${t.why ? ' That song was there because: ' + t.why : ''}` : `It grew from ${s.source}, a song close to ${bare(n.up.s.title)}.`)); }
-    else info.appendChild(el('p', null, `A starting point: you chose ${s.source} yourself.${s.from ? ` It was grown from ${s.from}, which has since been deleted or renamed.` : ''}`));
+      info.appendChild(el('p', null, t ? `It was generated from song ${at + 1} in ${bare(n.up.s.title)}: ${t.label}.${t.why ? ' That song was there because: ' + t.why : ''}` : `It was generated from ${s.source}, a song close to ${bare(n.up.s.title)}.`)); }
+    else info.appendChild(el('p', null, `A starting point: you chose ${s.source} yourself.${s.from ? ` It was generated from ${s.from}, which has since been deleted or renamed.` : ''}`));
     const some = n.fresh.slice(0, 5).join(', ');
     info.appendChild(el('p', null, (n.fresh.length ? `It brought ${n.fresh.length} artist${n.fresh.length > 1 ? 's' : ''} your earlier playlists didn’t have: ${some}${n.fresh.length > 5 ? ' and more' : ''}.` : 'Every artist in it was already in an earlier playlist.')
       + (n.likes ? ` You liked ${n.likes} of its ${s.tracks.filter(t => !t.removed).length} songs.` : '')));
-    const acts = el('div', 'bracts'), op = el('button', null, 'Open'), gr = el('button', null, 'Grow another from it'), x = el('button', 'brx', '✕');
+    const acts = el('div', 'bracts'), op = el('button', null, 'Open'), gr = el('button', null, 'Generate another from it'), x = el('button', 'brx', '✕');
     op.onclick = () => openPlaylist(s); gr.onclick = () => grow({ playlist: s.file }); x.setAttribute('aria-label', 'Close'); x.onclick = () => pick(null);
     acts.append(op, gr); info.append(acts, x);
   };
@@ -3856,7 +3856,7 @@ function renderBranches() {
     const sc = el('div', 'brscroll'); sc.appendChild(tree); box.appendChild(sc);
   }
   if (solo.length) {
-    if (trees.length) box.appendChild(el('p', 'brsolo', 'Nothing has grown from these yet'));
+    if (trees.length) box.appendChild(el('p', 'brsolo', 'Nothing generated from these yet'));
     const g = el('div', 'brsolos'); g.style.setProperty('--bs', (phone ? 48 : 56) + 'px');
     solo.forEach(n => { n.el = branchNode(n); n.el.onclick = () => pick(n); g.appendChild(n.el); }); box.appendChild(g);
   }
@@ -3873,7 +3873,7 @@ applyView = function () {
   if (!br) return;
   document.body.classList.remove('likedview', 'recentview', 'albumview');
   ['vSig', 'vLiked', 'vRecent', 'vAlbums'].forEach(id => { $(id).classList.remove('on'); $(id).setAttribute('aria-selected', false); });
-  $('htitle').textContent = 'How your signals grew'; renderBranches();
+  $('htitle').textContent = 'Where your signals came from'; renderBranches();
 };
 let brW = innerWidth;
 addEventListener('resize', () => { if ((innerWidth <= 640) !== (brW <= 640) && document.body.classList.contains('branchview')) renderBranches(); brW = innerWidth; });
@@ -4613,7 +4613,7 @@ async function openLearning() {
     : !s.librosa ? (s.job && s.job.running ? `Setting up: ${s.job.step || 'installing'}…` : 'Not set up yet. Settings → Listening → Set up listening.')
     : `Set up${s.clap && s.clapError ? ', but deep listening (CLAP) isn’t working: see Settings → Listening' : s.clap ? `, with deep listening (CLAP) for ${s.withClap} of ${s.songs} songs so far` : ' (librosa: tempo, key, energy, brightness, timbre)'}. ${s.paused ? 'Paused.' : s.now ? 'Now listening to: ' + s.now : 'Your downloaded songs are all measured; new ones are measured when the music stops.'}`;
   box.appendChild(el('p', null, state));
-  box.appendChild(el('p', 'shnote', 'When a signal is grown, the Curator plays the 30-second previews of the candidates and compares each with the songs you’ve hearted or thumbed up. Ones that sound closer move up the list. Endless play does the same with what you’re enjoying in that session.'));
+  box.appendChild(el('p', 'shnote', 'When a signal is generated, the Curator plays the 30-second previews of the candidates and compares each with the songs you’ve hearted or thumbed up. Ones that sound closer move up the list. Endless play does the same with what you’re enjoying in that session.'));
 
   // your own words against the sound itself
   if (s.clap && !s.clapError && s.withClap > 3) {
@@ -4662,7 +4662,7 @@ async function openLearning() {
   // 3. what listening changed
   const runs = tu.runs || [];
   box.appendChild(el('p', 'shsub', 'What listening changed'));
-  if (!runs.length) box.appendChild(el('p', 'shnote', 'Nothing yet: the next signal or Endless play batch grown with listening set up will show here.'));
+  if (!runs.length) box.appendChild(el('p', 'shnote', 'Nothing yet: the next signal or Endless play batch generated with listening set up will show here.'));
   else { const ul = el('ul', 'lruns'); runs.slice(0, 10).forEach(x => { const li = el('li');
       li.append(el('div', null, `${x.kind === 'endless' ? 'Endless play' : x.where}${x.seed ? ' · from ' + x.seed : ''}`),
         el('small', null, x.failed ? `Couldn’t listen to the previews (${x.failed}), so sound didn’t count this time.` : `Listened to ${x.heard} previews. ` + (x.in && x.in.length ? `Brought in ${x.in.slice(0, 3).join(', ')}${x.in.length > 3 ? ' and more' : ''}` + (x.out && x.out.length ? ` in place of ${x.out.slice(0, 3).join(', ')}` : '') + '.' : 'Agreed with the other reasons: same picks without it.')));

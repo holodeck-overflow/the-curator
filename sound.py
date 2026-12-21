@@ -317,7 +317,11 @@ class Ears:
                 if not todo:
                     self.analysed_now = ""
                     self.save(force=True)
-                    time.sleep(600)
+                    for _ in range(20):            # look again in ten minutes, or as soon as deep listening is ready
+                        ready = self.use_deep()
+                        time.sleep(30)
+                        if self.use_deep() and not ready:
+                            break
                     continue
                 for vid, url in todo[:20]:
                     while not quiet():

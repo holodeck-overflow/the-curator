@@ -1,6 +1,6 @@
 # The Curator
 
-A music player that learns your taste and grows **signals**: playlists that start from one song you love and
+A music player that learns your taste and generates **signals**: playlists that start from one song you love and
 move outwards, close picks first, then further discoveries that still share something with it.
 
 - **Album-art player**, with hearts, thumbs, comments, loops and a background that breathes with the music.

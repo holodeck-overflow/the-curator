@@ -561,7 +561,7 @@ def note_text(title, number, seed_label, seed_id, carrier, parent, took, tracks,
         label = f"{t['artist']} — {t['title']}"
         rows.append(f"| {i} | [{label}]({search_url(label)}) | {t['score']:.2f} |  |  | {t['why']} |")
     src_link = f"https://www.youtube.com/watch?v={seed_id}" if seed_id else search_url(seed_label)
-    took_md = "\n".join(f"- {x}" for x in took) or "- This is the first signal: everything grows from this one song."
+    took_md = "\n".join(f"- {x}" for x in took) or "- This is the first signal: everything is generated from this one song."
     parent_line = f'from: "[[{parent}]]"\n' if parent else ""
     return f'''---
 type: signal
