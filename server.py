@@ -1811,7 +1811,7 @@ def band_of(score):
 def insights():
     rows = read_listens()
     songs, _ = listening_stats()
-    sigs = parse_all(SIGNALS)
+    sigs = [s for s in parse_all(SIGNALS) if not s.get("private")]
     # distance bands: does the curator's far end land with you?
     bands = {b[0]: {"songs": 0, "heard": 0, "plays": 0, "complete": 0, "skips": 0, "loved": 0, "down": 0} for b in BANDS}
     for sg in sigs:
@@ -2252,6 +2252,44 @@ def delete_signal(data):
     store.write(dest, text)
     store.remove(path)
     return {"deleted": path.name, "to": dest.name, "renumbered": renumber()}
+
+
+def deleted_list():
+    """Deleted playlists, the latest first."""
+    out = []
+    for p in store.notes(SIGNALS / DELETED):
+        try:
+            text = store.read(p)
+            s = parse(p, deleted=True)
+        except Exception:
+            continue
+        if not s:
+            continue
+        m = re.search(r"^deleted:\s*([\d-]+)", text, re.M)
+        out.append({"file": p.name, "title": NUMBER_RE.sub("", s["title"]), "source": s["source"], "sourceId": s["sourceId"],
+                    "songs": sum(1 for t in s["tracks"] if not t["removed"]) + 1, "deleted": m.group(1) if m else "", "at": p.stat().st_mtime})
+    out.sort(key=lambda d: (d["deleted"], d["at"]), reverse=True)
+    return {"deleted": out}
+
+
+@store.locked
+def restore_signal(data):
+    """Bring a deleted playlist back, with everything it had; it takes its old place in the numbering."""
+    name = Path(str(data.get("file") or "").replace("\\", "/")).name
+    src = SIGNALS / DELETED / name
+    if not name.endswith(".md") or not src.is_file():
+        raise ValueError("That playlist isn't in the Deleted folder any more.")
+    text = re.sub(r"^deleted:.*\n", "", store.read(src), count=1, flags=re.M)
+    text = re.sub(r"^type:\s*deleted-signal\s*$", "type: signal", text, count=1, flags=re.M)
+    uid = (re.search(r"^uid:\s*(\S+)", text, re.M) or [0, ""])[1]
+    dest, i = SIGNALS / name, 2
+    while dest.exists():
+        dest, i = SIGNALS / f"{Path(name).stem} ({i}).md", i + 1
+    store.write(dest, text)
+    store.remove(src)
+    renumber()
+    s = next((s for s in all_signals() if uid and s.get("uid") == uid), None)
+    return {"file": s["file"] if s else dest.name, "title": s["title"] if s else dest.stem}
 
 
 def made_stamp():
@@ -3090,8 +3128,8 @@ def radio(data):
         if parent and " — " in parent["source"]:
             evidence.append({"artist": parent["source"].split(" — ")[0], "label": parent["source"],
                              "weight": 3 * anchor, "why": "the song this signal was generated from"})
-        avoid = {label_of[i].split(" — ")[0].lower() for i, w in weight.items() if w < 0 and i in label_of} \
-            | {a.lower() for a in blocked_artists()}
+        avoid = {curator_engine.norm(label_of[i].split(" — ")[0]) for i, w in weight.items() if w < 0 and i in label_of} \
+            | {curator_engine.norm(a) for a in blocked_artists()}
 
         have = {t["label"] for s in all_signals() + deleted_signals() + radio_signals() for t in s["tracks"]}
         have |= {s["source"] for s in all_signals() + radio_signals()}
@@ -3159,7 +3197,7 @@ def _radio_online(seeds, evidence, have, avoid, anchor, wander, prof=None):
     pool = []
     for c in hood["cands"]:
         label = f"{c['artist']} — {c['title']}"
-        if curator_engine.norm(label) in have_n or c["artist"].lower() in avoid or c.get("drop"):
+        if curator_engine.norm(label) in have_n or curator_engine.norm(c["artist"]) in avoid or c.get("drop"):
             continue
         fit = (W["thread"] / .15) * 2 * c.get("tscore", 0) + (1 if lo <= c["close"] <= hi else 0) \
             - (.6 if c["ring"] == 0 and anchor < .5 else 0)
@@ -3222,7 +3260,7 @@ def _radio_offline(evidence, skip_ids, avoid, prof=None):
             if t["id"] not in local or t["id"] in recent_ids or t["id"] in skip_ids or t["removed"] or t["feel"] == "down":
                 continue
             artist = t["label"].split(" — ")[0]
-            if artist.lower() in avoid:
+            if curator_engine.norm(artist) in avoid:
                 continue
             rec = kb.get("mix-artist:" + curator_threads.norm(artist), fresh=False)
             fit = sum(want.get(tag, 0) * v for tag, v in (rec or {}).get("tags", {}).items())
@@ -3370,10 +3408,10 @@ def block_action(d):
     if not artist:
         raise ValueError("Which artist?")
     names = blocked_artists()
-    low = {a.lower() for a in names}
+    key = lambda a: curator_engine.norm(a) or a.lower()
     if d.get("action") == "remove":
-        names = [a for a in names if a.lower() != artist.lower()]
-    elif artist.lower() not in low:
+        names = [a for a in names if key(a) != key(artist)]
+    elif key(artist) not in {key(a) for a in names}:
         names.append(artist)
     SIGNALS.mkdir(parents=True, exist_ok=True)
     store.write(SIGNALS / BLOCKED_NOTE,
@@ -3400,6 +3438,8 @@ def thread_evidence(sigs):
     songs, _ = listening_stats()
     out, seen = [], set()
     for s in sigs:
+        if s.get("private"):
+            continue                                    # private: it teaches nothing
         if s.get("sourceFeel") and s.get("sourceId") and s["sourceId"] not in seen:
             seen.add(s["sourceId"])
             out.append({"artist": s["source"].split(" — ")[0], "label": s["source"],
@@ -3524,6 +3564,27 @@ def read_feeling(data):
     return r
 
 
+class Cancelled(BaseException):
+    """You stopped the signal being generated (not an Exception, so nothing on the way swallows it)."""
+
+
+def gen_set(token, **kw):
+    """Progress of one run; a run that was cancelled stops here."""
+    with gen_lock:
+        if gen.get("token") != token:
+            raise Cancelled()
+        gen.update(**kw)
+
+
+def cancel_generate(data=None):
+    with gen_lock:
+        if gen["running"] and gen["stage"] == "Writing it down":
+            return {"cancelled": False}                 # too late: it's done
+        if gen["running"]:
+            gen.update(running=False, token="", stage="", error="", file="", seed="", cancelled=True)
+    return {"cancelled": True}
+
+
 def generate(data):
     with gen_lock:
         if gen["running"]:
@@ -3538,14 +3599,15 @@ def generate(data):
         raise ValueError("Pick a song to start from, or say how you feel.")
     if not query and not data.get("id"):
         query = "how you feel: " + ", ".join(lean)
+    token = secrets.token_hex(4)
     with gen_lock:
-        gen.update(running=True, stage="Finding the song", done=0, total=1, file="", error="", seed=query, dry=None, leo=None,
+        gen.update(token=token, cancelled=False, running=True, stage="Finding the song", done=0, total=1, file="", error="", seed=query, dry=None, leo=None,
                    started=time.time(), lean=lean, feeling_text=clean(data.get("feeling_text"), 200))
-    threading.Thread(target=_generate, args=(data,), daemon=True).start()
+    threading.Thread(target=_generate, args=(data, token), daemon=True).start()
     return dict(gen)
 
 
-def _generate(data):
+def _generate(data, token):
     try:
         lean = [clean(t, 60) for t in (data.get("feeling") or []) if clean(t, 60)][:5]
         lean_text = clean(data.get("feeling_text"), 200)
@@ -3569,8 +3631,7 @@ def _generate(data):
         elif data.get("query"):
             vid, label = resolve_track(data.get("query"))
         else:                                   # a feeling alone: start from the song that carries it best
-            with gen_lock:
-                gen.update(stage="Finding a song that feels like that")
+            gen_set(token, stage="Finding a song that feels like that")
             sigs0 = all_signals()
             used = {s["source"].lower() for s in sigs0}
             yours = [x["label"] for x in seed_suggestions(None)] + [t["label"] for s in sigs0 for t in s["tracks"] if not t["removed"]]
@@ -3588,8 +3649,7 @@ def _generate(data):
                 pick = f"{hit['artist']['name']} — {curator_engine.tidy(hit['title'])}"
             vid, label = resolve_track(pick)
             label = pick
-        with gen_lock:
-            gen.update(seed=label)              # the song's name, not the link or words it was found from
+        gen_set(token, seed=label)              # the song's name, not the link or words it was found from
         artist, _, title = label.partition(" — ")
         if not title:
             artist, title = "", label
@@ -3600,15 +3660,14 @@ def _generate(data):
         exclude = [t["label"] for s in sigs + deleted_signals() for t in s["tracks"]] + [s["source"] for s in sigs] + [label]
 
         def progress(stage, done, total):
-            with gen_lock:
-                gen.update(stage=stage, done=done, total=total)
+            gen_set(token, stage=stage, done=done, total=total)
         r = researcher()
         eng = curator_engine.Engine(curator_engine.Deezer(DATA / "cache" / "deezer"), progress,
                                     era_lookup=r.artist_era if r else None, prefetch=r.prefetch if r else None)
         res, by, ai_note = None, "curator engine", ""
         eng.weights = TUNER.weights()
         try:
-            eng.sound = sound_hook(sigs, vid, lean)
+            eng.sound = sound_hook(sigs, vid, lean, progress)
         except Exception as ex:
             print("Listening:", ex)
         ai_st = local_ai.status()
@@ -3665,8 +3724,7 @@ def _generate(data):
         if sigs:
             took.append(f"Leaving out the {len(set(exclude))} songs already in your playlists.")
         if data.get("dry"):
-            with gen_lock:
-                gen.update(running=False, stage="Done", dry=[{k: t[k] for k in ("artist", "title", "score", "why", "ring")} for t in res["tracks"]])
+            gen_set(token, running=False, stage="Done", dry=[{k: t[k] for k in ("artist", "title", "score", "why", "ring")} for t in res["tracks"]])
             return
         n = next_number()
         seed_label = f"{artist} — {title}" if artist else title
@@ -3677,6 +3735,7 @@ def _generate(data):
                                         took, res["tracks"], made_stamp(), search)
         text = text.replace("grown_by: curator engine", f"grown_by: {by}", 1).replace(
             ", generated by the Curator from", f", generated by the {'AI curator' if 'AI' in by else 'Curator'} from", 1)
+        gen_set(token, stage="Writing it down")
         store.write(path, text)
         try:
             TUNER.record(res["tracks"], path.name, "signal")
@@ -3684,11 +3743,14 @@ def _generate(data):
                 TUNER.note_run(dict(res["sound_effect"], where=name, seed=seed_label, kind="signal"))
         except Exception as e:
             print("Self-tuning:", e)
-        with gen_lock:
-            gen.update(running=False, stage="Done", file=path.name)
+        gen_set(token, running=False, stage="Done", file=path.name)
+    except Cancelled:
+        print("Generating was cancelled.")
     except Exception as e:
-        with gen_lock:
-            gen.update(running=False, error=str(e) or "Something went wrong.", stage="")
+        try:
+            gen_set(token, running=False, error=str(e) or "Something went wrong.", stage="")
+        except Cancelled:
+            pass
 
 
 import sound as curator_sound            # noqa: E402  (sound.py: listening to the songs themselves)
@@ -3793,6 +3855,7 @@ def sound_find(q):
 
 
 def loved_ids(sigs):
+    sigs = [s for s in sigs if not s.get("private")]
     return [t["id"] for s in sigs for t in s["tracks"] if t["feel"] == "love" and not t["removed"]] + \
            [s["sourceId"] for s in sigs if s.get("sourceFeel") == "love" and s["sourceId"]] + \
            [t["id"] for s in sigs for t in s["tracks"] if t["feel"] == "up" and not t["removed"]]
@@ -3802,7 +3865,7 @@ def comment_words(sigs):
     """The words you've used about songs you love (comments, not kept lyric lines), for CLAP to listen for."""
     words = []
     for s in sigs:
-        for n in s.get("notes") or []:
+        for n in (s.get("notes") or []) if not s.get("private") else []:
             text = str(n.get("text") if isinstance(n, dict) else n).rsplit(" · ", 1)[-1].strip()
             if text and not text.startswith("♪") and not re.match(r"skipped at \d", text):
                 words.append(text[:40])
@@ -3827,7 +3890,7 @@ def sound_hook(sigs, seed_id, lean):
         hood["words"] = bool(words and EARS.use_deep())
         hood["lean_words"] = bool(lean)
         n = EARS.score(hood["cands"], prof, words=words or None, word_share=.5 if lean else .25,
-                       progress=lambda st, dn, tt: gen.update(stage=st, done=dn, total=tt))
+                       progress=progress)
         hood["words"] = any(c.get("sound_words") is not None for c in hood["cands"])
         if not n and any(c.get("preview") for c in hood["cands"]):
             hood["unheard"] = EARS.last_error or "no preview could be played"
@@ -4176,6 +4239,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json(research_preview(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)))
         elif self.path.startswith("/api/tools"):
             self.send_json(tools_status())
+        elif self.path.startswith("/api/deleted"):
+            self.send_json(deleted_list())
         elif self.path.startswith("/api/by-artist?"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             try:
@@ -4248,7 +4313,7 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/import": import_shared, "/api/lastfm": lastfm_action,
                   "/api/radio": radio, "/api/health-fix": fix_library, "/api/sound": sound_action, "/api/tuning": tuning_action, "/api/thread-toggle": thread_toggle, "/api/tools/setup": setup_tools, "/api/redownload": redownload,
                   "/api/backup": backup_action, "/api/export-m3u": export_m3u, "/api/share-page": share_page, "/api/album-feel": album_feel, "/api/album-delete": delete_album, "/api/block": block_action, "/api/private": private_action, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
-                  "/api/relink": relink, "/api/song-options": song_options, "/api/right-song": right_song, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
+                  "/api/restore": restore_signal, "/api/generate-cancel": cancel_generate, "/api/relink": relink, "/api/song-options": song_options, "/api/right-song": right_song, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
                   "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action, "/api/feeling": read_feeling,
                   "/api/album": get_album, "/api/album-retry": retry_album, "/api/art-set": set_art,

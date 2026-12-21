@@ -11,6 +11,7 @@ sound like the songs you love are leaned towards. The heavy libraries run in the
 so The Curator itself stays light; on a phone nothing runs, but what the PC measured arrives through Wi-Fi sync.
 """
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -374,7 +375,13 @@ class Ears:
         if not profile and not wvec:
             return 0
         heard = []
-        todo = [c for c in cands if c.get("preview")][:limit]
+        rings, todo = {}, []                       # some from every distance, not just the closest
+        for c in cands:
+            if c.get("preview"):
+                rings.setdefault(c.get("ring"), []).append(c)
+        for turn in itertools.zip_longest(*rings.values()):
+            todo += [c for c in turn if c]
+        todo = todo[:limit]
         for i, c in enumerate(todo):
             if progress:
                 progress("Listening to the candidates", i + 1, len(todo))

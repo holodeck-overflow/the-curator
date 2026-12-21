@@ -159,6 +159,8 @@
   .gp .kick span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .gp .kick b{font-weight:400;letter-spacing:.04em;color:var(--ink);font-variant-numeric:tabular-nums}
   .gp .min{all:unset;cursor:pointer;width:22px;height:22px;display:grid;place-items:center;border-radius:6px;color:var(--mute);font-size:14px;line-height:1}
+  .gp .stop{all:unset;cursor:pointer;margin-left:auto;padding:4px 8px;border-radius:6px;color:var(--mute);font-size:12px;letter-spacing:0;text-transform:none}
+  .gp .stop:hover,.gp .stop:focus-visible{background:rgba(255,255,255,.08);color:var(--ink)}
   .gp .min:hover,.gp .min:focus-visible{background:rgba(255,255,255,.08);color:var(--ink)}
   .gp .seed{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .gp .step{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -314,7 +316,7 @@
   .hviews button.on{background:rgba(255,255,255,.09);color:var(--ink)}
   .liked{display:none}
   body.likedview .liked{display:block}
-  body.likedview .grid{display:none}
+  body.likedview .grid,body.likedview #delLink{display:none}
   .lhead{display:flex;gap:10px;align-items:center;margin-bottom:14px}
   .lhead button{all:unset;cursor:pointer;padding:8px 14px;border-radius:999px;background:var(--ink);color:#111;font-size:13px}
   .lhead button.ghost{background:none;color:var(--mute);border:1px solid var(--faint)}
@@ -337,7 +339,7 @@
   body.searching .results{display:block}
   body.searching .grid,body.searching .liked,body.searching .recent,body.searching .hviews{display:none!important}
   body.recentview .recent{display:block}
-  body.recentview .grid,body.recentview .liked{display:none}
+  body.recentview .grid,body.recentview .liked,body.recentview #delLink,body.albumview #delLink,body.branchview #delLink,body.searching #delLink{display:none}
   .albums{display:none}
   body.albumview .albums{display:block}
   body.albumview .grid,body.albumview .liked,body.albumview .recent{display:none}
@@ -542,6 +544,9 @@
   .fixopts button{grid-template-columns:minmax(0,1fr) auto!important}
   .fixopts span b{font-weight:400;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .fixopts span small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .delrows>div{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:12px;align-items:center;padding:6px 4px}
+  .delrows .ls{font-size:12px;color:var(--mute)}.delrows .lt,.delrows .ls{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .apvList.delrows button{display:block;width:auto;padding:7px 14px;border:1px solid var(--faint);border-radius:999px;font-size:12.5px}
   .apvX{all:unset;cursor:pointer;position:absolute;right:12px;top:8px;font-size:22px;color:var(--mute);padding:2px 8px}
   .apvTop{display:flex;gap:14px;align-items:center;margin-bottom:12px;padding-right:26px}
   .apvCv{width:84px;height:84px;flex:none;border-radius:8px;background:#161412 center/cover}
@@ -1418,13 +1423,16 @@ function listen(t) {
 function loadSignal(s, keepId) {
   if (saveNow) { clearTimeout(saveTimer); saveNow(); }     // a change made just before switching is kept
   s.seen = asSaved(s);
-  sig = s; upNext = []; radioSession = null; radioFrom = s.file; radioWait = false;
-  if ($('aKeepRadio')) $('aKeepRadio').hidden = true;
+  const again = sig && !sig.virtual && sig.file === s.file, carried = again ? list.filter(t => t.radio) : [];   // just reloaded: Endless play carries on
+  if (again && s.uid !== sig.uid) carried.length = 0;
+  sig = s;
+  if (!carried.length) { radioSession = null; radioWait = false; if ($('aKeepRadio')) $('aKeepRadio').hidden = true; }
+  radioFrom = s.file;
   document.body.classList.remove('virtual');
   tracks = s.tracks.map(t => ({ ...t }));
   const [a, b] = s.source.split(' — ');
   const source = { id: s.sourceId, title: b || s.source, artist: b ? a : '', local: s.sourceLocal, isSource: true, feel: s.sourceFeel || '' };
-  list = [source, ...tracks.filter(t => !t.removed)];
+  list = [source, ...tracks.filter(t => !t.removed), ...carried];
   $('pltitle').textContent = s.title;
   document.querySelectorAll('#pllist button').forEach(b => b.classList.toggle('cur', b.dataset.file === s.file));
   renderShelf();
@@ -1442,7 +1450,7 @@ function renderPlaylists() {
     L.classList.toggle('cur', !!sig?.virtual); L.onclick = () => { closeMenus(); openLikedOrPeek(); };
     $('pllist').appendChild(L);
   }
-  signals.forEach(s => {
+  newestFirst().forEach(s => {
     const b = document.createElement('button');
     b.textContent = s.title; b.dataset.file = s.file; b.classList.toggle('cur', sig && s.file === sig.file);
     b.onclick = () => { closeMenus(); openPlaylist(s); };
@@ -1453,6 +1461,7 @@ async function refresh(keepFile, keepId) {
   signals = await api('/api/signals');
   renderPlaylists();
   if (sig?.album && !keepFile) { const a = myAlbums.find(x => x.key === sig.album); if (a) { openAlbum(a, keepId || now?.id, true); if (document.body.classList.contains('athome')) renderHome(); return; } }
+  if (sig?.vkey && !keepFile) { const by = new Map(allSongs().map(t => [t.id, t])); openSongs(sig.title, sig.tracks.map(t => by.get(t.id) || t), keepId || now?.id, false, true, sig.vkey); if (document.body.classList.contains('athome')) renderHome(); return; }
   if (sig?.virtual && !keepFile) { openLiked(keepId || now?.id, false, true); if (document.body.classList.contains('athome')) renderHome(); return; }
   let last = ''; try { last = localStorage.getItem('curator-last:' + (profile.active || '')) || ''; } catch {}
   const s = signals.find(x => x.file === (keepFile || sig?.file || last)) || signals[0];
@@ -1566,8 +1575,18 @@ function syncFeel() {
 }
 let howNext = 'picked';
 let upNext = [];                         // "Play next": songs to play after this one, before the playlist goes on                  // how the next song starts: you picked it, it came on next, or Next/Skip
-function play(t) {
+let queuedFrom = null;                   // where the playlist was when a queued song cut in: it carries on from there
+const placeIn = base => { const p = queuedFrom || now; let i = base.indexOf(p); if (i < 0 && p) i = base.findIndex(t => t.id === p.id); return i; };
+const queued = t => { const f = fileOf(t); return { ...t, file: f || t.file || '', label: labelOf(t) }; };
+const inQueue = t => upNext.some(q => q.id === t.id);
+function queueSong(t, first) {
+  upNext = upNext.filter(x => x.id !== t.id); upNext[first ? 'unshift' : 'push'](queued(t)); renderQueue();
+  toast(first ? 'Plays next: ' + t.title : `Added to the queue: ${t.title}`);
+}
+function play(t, fromQueue) {
   if (!t || !t.local) { howNext = 'picked'; return; }
+  if (!fromQueue) queuedFrom = null;
+  if (howNext !== 'auto') cancelCrossfade();
   show(t); hookAudio();
   if (aud.dataset.id !== t.id) {
     leaveTrack(); aud.src = t.local; aud.dataset.id = t.id; startListen(t, howNext);
@@ -1575,28 +1594,36 @@ function play(t) {
     lastfmNow(t); setTimeout(measureSoon, 6000); renderQueue(); setTimeout(maybeRadio, 1500);
   }
   howNext = 'picked';
-  aud.play();
+  aud.play().catch(() => {});                // a quicker change of song interrupts this one
 }
 function step(d, how = 'stepped') {
   howNext = how;
   while (d > 0 && upNext.length) {               // songs you chose to play next come first
-    const q = upNext.shift();
-    if (q.local && list.includes(q)) return play(q);
+    const q = upNext.shift(), at = queuedFrom || now;
+    if (!q.local || isBlocked(q)) continue;
+    play(list.find(x => x.id === q.id && fileOf(x) === q.file) || q, true); queuedFrom = at; return;   // it can come from anywhere
   }
+  if (d < 0 && queuedFrom) return play(list[placeIn(list)] || queuedFrom);       // back from a queued song: to where you were
   const t = nextFrom(d, how === 'auto');
-  if (t) return play(t);
+  if (t) { if (wrapped) { shuffled = nextRound; nextRound = null; saveShuf(); } return play(t); }
   if (how === 'auto' && endless && repeat !== 'one') { radioWait = true; aud.pause(); if (!radioBusy) fetchRadio(); else toast('Finding the next songs…', null, false, 'thinking'); return; }
   if (how === 'auto' && repeat === 'off') { stopWhy = 'That was the last song, and repeat is off.'; aud.pause(); toast('That was the last song in this playlist'); }
 }
 /* the song d steps away in play order (the shuffled order when shuffle is on); null at the end when repeat is off */
+var nextRound = null;                    // the order for the next time round, dealt once and only used when it's reached
+var wrapped = false;                     // whether the song nextFrom just named belongs to the next time round
 function nextFrom(d, auto) {
-  const base = shuffle ? shuffleOrder() : list, n = base.length, i = base.indexOf(now);
+  wrapped = false;
+  const base = shuffle ? shuffleOrder() : list, n = base.length, i = placeIn(base);
   for (let k = 1; k <= n; k++) {
     const j = i + d * k;
     if (auto && (repeat === 'off' || endless) && (j >= n || j < 0)) return null;
     if (shuffle && d > 0 && j >= n) {                 // round again: a fresh order, not the same one
-      shuffled = dealShuffle(null); if (shuffled[0] === now && n > 1) shuffled.push(shuffled.shift()); saveShuf();
-      return shuffled.find(t => t.local && t !== now && !isBlocked(t)) || null;
+      if (!nextRound || nextRound.length !== n || !nextRound.every(t => list.includes(t))) {
+        nextRound = dealShuffle(null); if (nextRound[0] === now && n > 1) nextRound.push(nextRound.shift());
+      }
+      wrapped = true;
+      return nextRound.find(t => t.local && t !== now && !isBlocked(t)) || null;
     }
     const t = base[((j % n) + n) % n];
     if (t.local && t !== now && !isBlocked(t)) return t;
@@ -1676,12 +1703,13 @@ $('aAdd').onclick = () => ask('Add a track — ' + findHint, '', 'Add', async q 
   if (handleDl(r)) toast('Added ' + r.label + '. Downloading', null, false, 'dlstack');
 });
 const bare = t => t.replace(/\s+\d{3}$/, '');
-$('aDelete').onclick = () => ask(`Delete “${sig.title}”? It moves to the Deleted folder beside your signals, so you can bring it back.`, null, 'Delete', async () => {
+$('aDelete').onclick = () => ask(`Delete “${sig.title}”? You can undo it, or restore it later from Deleted.`, null, 'Delete', async () => {
   const gone = sig.title;
-  await api('/api/delete', { file: sig.file });
+  if (saveNow) { clearTimeout(saveTimer); await saveNow(); }
+  const r = await api('/api/delete', { file: sig.file });
   aud.pause(); aud.removeAttribute('src');
   try { localStorage.removeItem('curator-last:' + (profile.active || '')); } catch {}
-  await refresh(); goHome(); toast('Deleted ' + gone);
+  sig = null; await refresh(); goHome(); deletedToast(gone, r);
 });
 $('aRename').onclick = () => ask(`Rename this playlist (it keeps its number, ${pad3(sig.signal) || 'new'})`, bare(sig.title), 'Rename', async v => {
   const s = await api('/api/rename', { file: sig.file, title: v }); await refresh(s.file);
@@ -2029,7 +2057,7 @@ const setState = p => {
 aud.onplay = () => setState(false);
 aud.onpause = () => { setState(true); tickNotes(); };
 aud.onseeked = () => { shown.forEach((el, k) => k[0] === 'n' && unfloat(k)); tickNotes(); };
-aud.onended = () => step(1, 'auto');
+aud.onended = () => { if (sleepEnd) { sleepNow(); const t = nextFrom(1, false); if (t) show(t); return; } step(1, 'auto'); };
 aud.ontimeupdate = () => {
   if (!dragging) seekUI(aud.currentTime / aud.duration || 0);
   $('tm').textContent = fmt(aud.currentTime) || '0:00'; $('dur').textContent = fmt(aud.duration);
@@ -2178,6 +2206,7 @@ try { const v = parseFloat(localStorage.getItem('curator-vol')); if (v >= 0 && v
 const volCurve = v => v * v;                 // ears hear loudness roughly on a curve, not a line
 function setVol(v, save = true) {
   vol = Math.max(0, Math.min(1, Math.round(v * 100) / 100));
+  if (save) cancelCrossfade();                 // both players follow the volume
   applyGain(.03);
   $('vol').value = vol; $('vol').style.setProperty('--v', vol * 100 + '%');
   $('bVol').setAttribute('aria-label', vol ? 'Mute' : 'Unmute');
@@ -2356,15 +2385,19 @@ async function showUpdate(force) {
 $('gear').addEventListener('click', () => { if ($('fx').classList.contains('on')) showUpdate(); });
 // The phone: new code downloads by itself; it takes over when you come back to the app and nothing is playing
 // (or the next time the app starts). Only a change to the app itself still needs a new APK.
+let lastTouch = 0;
+['pointerdown', 'keydown', 'input'].forEach(ev => addEventListener(ev, () => { lastTouch = Date.now(); }, true));
+const busyHere = () => Date.now() - lastTouch < 20000 || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '') || !!ctxEl || !$('lyf').hidden
+  || ['ask', 'apv', 'growbox', 'coverbox', 'fx', 'queue', 'profMenu'].some(id => $(id)?.classList.contains('on')) || $('newSig').disabled || Object.keys(dlActive).length > 0;
 async function phoneAutoUpdate() {
-  if (!window.CuratorNative?.restart || document.hidden || !aud.paused || radioBusy || $('apv').classList.contains('on')) return;
+  if (!window.CuratorNative?.restart || document.hidden || !aud.paused || radioBusy || busyHere()) return;
   let u; try { u = await api('/api/update'); } catch { return; }
-  if (!u.phone || !u.ready || !u.canRestart || !aud.paused) return;
+  if (!u.phone || !u.ready || !u.canRestart || !aud.paused || busyHere()) return;
   toast(`Updating to ${u.ready}…`, null, false, 'thinking');
-  setTimeout(() => { if (aud.paused) CuratorNative.restart(); }, 1500);
+  setTimeout(() => { if (aud.paused && !busyHere()) CuratorNative.restart(); }, 2500);
 }
 if (window.CuratorNative) {
-  setTimeout(phoneAutoUpdate, 60000);
+  setTimeout(phoneAutoUpdate, 60000); setInterval(phoneAutoUpdate, 10 * 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(phoneAutoUpdate, 1500); });
 }
 
@@ -2438,7 +2471,7 @@ async function loadProfiles() {
 async function switchProfile(id, action = { action: 'switch', id }) {
   $('profMenu').classList.remove('on');
   leaveTrack(); aud.pause(); aud.removeAttribute('src'); delete aud.dataset.id;
-  sig = null; list = []; now = null; renderShelf();
+  sig = null; list = []; now = null; upNext = []; queuedFrom = null; renderShelf();
   try { await api('/api/profiles', action); } catch (e) { toast(e.message); return; }
   await loadProfiles(); await refresh(); goHome();
 }
@@ -2503,11 +2536,12 @@ function growPanel(g) {
   let p = el.querySelector('.gp');
   if (!p) {
     el.innerHTML = '<div class="gp" role="group" aria-label="Generating a new signal"><span class="cov" aria-hidden="true"><span class="lw"></span><span class="lf"></span></span><div class="body">'
-      + '<div class="kick"><span>Generating a signal</span><b class="pct"></b><button class="min" aria-label="Make smaller" title="Make smaller">–</button></div>'
+      + '<div class="kick"><span>Generating</span><b class="pct"></b><button class="stop">Cancel</button><button class="min" aria-label="Make smaller" title="Make smaller">–</button></div>'
       + '<div class="seed"></div><div class="step"></div>'
       + '<div class="segs" role="progressbar" aria-label="Generating a new signal" aria-valuemin="0" aria-valuemax="100"></div></div></div>';
     p = el.querySelector('.gp'); p.dataset.seed = '\u0000';
     p.querySelector('.min').onclick = () => setGrowSmall(true);
+    p.querySelector('.stop').onclick = async e => { e.target.disabled = true; try { await api('/api/generate-cancel', {}); } catch (x) { toast(x.message); } clearTimeout(growPoll); growSeen = true; watchGrow(); };
     const segs = p.querySelector('.segs'); GROW_STEPS.forEach(() => { const x = document.createElement('i'); x.appendChild(document.createElement('b')); segs.appendChild(x); });
   }
   p.querySelector('.pct').textContent = when;
@@ -2568,7 +2602,8 @@ async function leoFor(p) {
   } catch {}
 }
 async function watchGrow() {
-  let g; try { g = await api('/api/generate'); } catch { return; }
+  let g; try { g = await (await fetch('/api/generate')).json(); }          // read raw: its "error" is news, not a failed request
+  catch { if (growSeen) growPoll = setTimeout(watchGrow, 2000); return; }
   const el = $('growing');
   $('newSig').disabled = !!g.running;
   document.querySelectorAll('.card.grow').forEach(c => {
@@ -2582,6 +2617,7 @@ async function watchGrow() {
   el.innerHTML = ''; growMax = 0; lastGrow = null; leoKey = '';
   if (!growSeen) return;
   growSeen = false;
+  if (g.cancelled) { toast('Stopped. Nothing was made.'); return; }
   if (g.error) { toast(g.error, null, false, 'puzzled'); return; }
   if (g.file) { await refresh(g.file); toast('Your new signal is ready: ' + sig.title, null, false, 'discovery'); openPlaylist(sig); }
 }
@@ -2711,12 +2747,15 @@ function growCard() {
 /* ---------------- never play this artist, and private listening */
 let BLOCKED = new Set(), privateOn = false;
 try { privateOn = localStorage.getItem('curator-private') === '1'; } catch {}
-const isBlocked = t => !!(t && t.artist && BLOCKED.has(t.artist.toLowerCase()));
-async function loadBlocked() { try { BLOCKED = new Set((await api('/api/blocked')).blocked.map(a => a.toLowerCase())); } catch {} }
+const bkey = a => (a || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ø/g, 'o').replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();   // "Beyoncé" and "Beyonce" are one
+let blockedNames = [];
+const setBlocked = names => { blockedNames = names; BLOCKED = new Set(names.map(bkey)); };
+const isBlocked = t => !!(t && t.artist && BLOCKED.has(bkey(t.artist)));
+async function loadBlocked() { try { setBlocked((await api('/api/blocked')).blocked); } catch {} }
 loadBlocked();
 function blockArtist(artist) {
   ask(`Never play ${artist}? Their songs are skipped everywhere, and new signals and Endless play leave them out. You can undo this in Settings → Playback.`, null, 'Never play', async () => {
-    const r = await api('/api/block', { artist }); BLOCKED = new Set(r.blocked.map(a => a.toLowerCase()));
+    const r = await api('/api/block', { artist }); setBlocked(r.blocked);
     toast(`${artist} won’t be played`, null, false, 'heartoff');
     if (isBlocked(now) && !aud.paused) step(1);
     renderQueue();
@@ -2851,6 +2890,7 @@ window.curatorBack = () => {
   if (search && search.value) { search.value = ''; runSearch(); return true; }
   return false;
 };
+const newestFirst = () => [...signals].sort((a, b) => (b.signal || 0) - (a.signal || 0));
 function renderHome() {
   const all = signals.flatMap(s => s.tracks.filter(t => !t.removed));
   const plays = signals.reduce((n, s) => n + (s.stats?.plays || 0), 0);
@@ -2867,8 +2907,9 @@ function renderHome() {
   $('htitle').textContent = empty ? 'Welcome' : 'Your signals';
   if (empty) $('hsum').textContent = 'A fresh profile, with nothing in it yet.';
   document.body.classList.toggle('fresh', empty);
-  signals.forEach(s => grid.appendChild(card(s)));
+  newestFirst().forEach(s => grid.appendChild(card(s)));
   if (!empty) grid.appendChild(growCard());          // the new-playlist tile comes last
+  showDeletedLink();
   $('hviews').hidden = empty;
   renderLiked();
   syncMini();
@@ -2887,7 +2928,7 @@ function card(s) {
   c.querySelector('.ct').textContent = s.signal ? s.title.replace(/\s+\d{3}$/, '') : s.title;   // the number sits to the right
   if (s.signal) c.querySelector('.cn').textContent = pad3(s.signal);
   c.querySelector('.cs').textContent = s.source;
-  c.querySelector('.cl').textContent = s.from ? 'from ' + s.from : 'the first signal';
+  c.querySelector('.cl').textContent = s.from ? 'from ' + s.from : s.signal === 1 ? 'the first signal' : '\u00a0';
   const meta = [`${tr.length + 1} songs`];
   if (loves) meta.push('♥ ' + loves); if (ups) meta.push('👍 ' + ups);
   meta.push(plays ? (plays === 1 ? 'played once' : `played ${plays} times`) : 'not played yet');
@@ -3061,7 +3102,8 @@ function songMenu(t) {
     '-',
     t.local && { label: playing ? 'Pause' : 'Play', icon: playing ? '❙❙' : '▶',
       act: () => t === now ? toggle() : inList ? play(t) : openLiked(t.id, false) },
-    t.local && inList && t !== now && { label: 'Play next', icon: '⤵', act: () => { upNext = upNext.filter(x => x !== t); upNext.unshift(t); toast('Plays next: ' + t.title); } },
+    t.local && t !== now && { label: 'Play next', icon: '⤵', act: () => queueSong(t, true) },
+    t.local && t !== now && { label: 'Add to the queue', icon: '', act: () => queueSong(t) },
     '-',
     { label: 'Generate a new signal from it', icon: '✦', act: () => grow({ id: t.id, label: t.isSource ? sig.source : (t.label || name(t)), from: file }) },
     sig?.virtual && t.file && { label: 'Open its playlist', icon: '↗', act: () => { const s = signals.find(x => x.file === t.file); if (s) { openPlaylist(s, true); const m = list.find(x => x.id === t.id); if (m) show(m); } } },
@@ -3098,10 +3140,11 @@ function playlistMenu(s) {
     '-',
     { label: 'Rename…', icon: '', act: () => ask(`Rename this playlist (it keeps its number, ${pad3(s.signal) || 'new'})`, bare(s.title), 'Rename', async v => {
         const r = await api('/api/rename', { file: s.file, title: v }); await refresh(sig?.file === s.file ? r.file : undefined); }) },
-    { label: 'Delete…', icon: '', act: () => ask(`Delete “${s.title}”? It moves to the Deleted folder beside your signals, so you can bring it back.`, null, 'Delete', async () => {
+    { label: 'Delete…', icon: '', act: () => ask(`Delete “${s.title}”? You can undo it, or restore it later from Deleted.`, null, 'Delete', async () => {
+        if (sig?.file === s.file && saveNow) { clearTimeout(saveTimer); await saveNow(); }
         if (sig?.file === s.file) { aud.pause(); aud.removeAttribute('src'); delete aud.dataset.id; sig = null; }
         try { localStorage.removeItem('curator-last:' + (profile.active || '')); } catch {}
-        await api('/api/delete', { file: s.file }); await refresh(); goHome(false); toast('Deleted ' + s.title); }) },
+        const r = await api('/api/delete', { file: s.file }); await refresh(); goHome(false); deletedToast(s.title, r); }) },
   ] };
 }
 
@@ -3177,7 +3220,7 @@ function openSongs(title, L, startId, shuffle, quiet, vkey) {
   if (shuffle) L = L.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   sig = { virtual: true, file: '', title, vkey, tracks: L, source: '', sourceId: '' };
   radioSession = null; radioFrom = ''; radioWait = false;
-  tracks = L; list = L.slice(); upNext = [];
+  tracks = L; list = L.slice();
   document.body.classList.add('virtual');
   $('pltitle').textContent = title;
   document.querySelectorAll('#pllist button').forEach(b => b.classList.toggle('cur', !vkey && b.dataset.file === '*liked'));
@@ -3240,7 +3283,7 @@ function shuffleOrder() {
   return shuffled;
 }
 function setShuffle(on) {
-  shuffle = on; shuffled = null;
+  shuffle = on; shuffled = null; nextRound = null;
   if (on) { try { localStorage.removeItem(shufKey()); } catch {} }
   try { localStorage.setItem('curator-shuffle', on ? '1' : '0'); } catch {}
   $('bShuf').setAttribute('aria-pressed', on); $('bShuf').title = on ? 'Shuffle on' : 'Shuffle';
@@ -3303,18 +3346,19 @@ async function measureSoon() {                               // this song, then 
 }
 
 /* crossfade: near the end, the song carries on in a second player, fading out, while the next one fades in */
-var xfading = false, aux = null, auxGain = null, gapless = true;
+var xfading = false, xfStart = 0, xfTimer = null, aux = null, auxGain = null, gapless = true;
 try { gapless = localStorage.getItem('curator-gapless') !== '0'; } catch {}
 const xdur = () => xfadeS || (gapless ? .25 : 0);                    // gapless: a quarter-second hand-over
 setInterval(() => { if (gapless && !xfadeS && !aud.paused && isFinite(aud.duration)) maybeCrossfade(aud.currentTime, aud.duration); }, 50);
 function maybeCrossfade(ct, dur) {
   const xfadeS = xdur();
+  if (sleepEnd || sleepMul < 1 || !vol) return;             // the sleep timer is ending things, or it's muted: just change over
   if (!xfadeS || xfading || !actx || aud.loop || aud.paused || !dur || dur < xfadeS * 4 || dur - ct > xfadeS) return;
   if (!upNext.some(t => t.local) && !nextFrom(1, true)) return;
   crossfade();
 }
 async function crossfade() {
-  xfading = true; const xfadeS = xdur();
+  xfading = true; xfStart = performance.now(); const xfadeS = xdur();
   try {
     if (!aux) {
       aux = new Audio(); aux.preload = 'auto';
@@ -3331,10 +3375,17 @@ async function crossfade() {
     step(1, 'auto');                                           // the next song starts in the main player, silent
     gain.gain.linearRampToValueAtTime(targetGain(), t0 + xfadeS);
     auxGain.gain.linearRampToValueAtTime(0, t0 + xfadeS);
-    setTimeout(() => { aux.pause(); aux.removeAttribute('src'); aux.load(); xfading = false; }, xfadeS * 1000 + 300);
+    clearTimeout(xfTimer); xfTimer = setTimeout(() => { aux.pause(); aux.removeAttribute('src'); aux.load(); xfading = false; applyGain(.05); }, xfadeS * 1000 + 300);
   } catch { xfading = false; applyGain(); }
 }
-function cancelCrossfade() { if (aux && xfading) { aux.pause(); xfading = false; applyGain(.05); } }
+function cancelCrossfade() {
+  if (!xfading) return;
+  clearTimeout(xfTimer); xfading = false;
+  if (aux) { aux.pause(); aux.removeAttribute('src'); aux.load(); }
+  if (gain && actx) gain.gain.cancelScheduledValues(actx.currentTime);
+  applyGain(.05);
+}
+aud.addEventListener('pause', () => { if (xfading && performance.now() - xfStart > 400) cancelCrossfade(); });   // pausing stops both players
 ['prev', 'next'].forEach(id => $(id).addEventListener('click', cancelCrossfade, true));
 
 /* sleep timer: fades over the last 30 seconds, then pauses */
@@ -3346,12 +3397,12 @@ function setSleep(mins, endOfSong) {
   toast(sleepEnd ? 'The music stops after this song' : `The music stops in ${mins} minutes`, null, false, 'sleepy');
   sleepTimer = setInterval(sleepTick, 1000); sleepTick();
 }
+function sleepNow() { stopWhy = 'The sleep timer stopped it at the end of the song.'; aud.pause(); clearInterval(sleepTimer); sleepEnd = false; $('sleepChip').hidden = true; toast('Sleep timer: stopped after that song', null, false, 'sleepy'); }
 function sleepTick() {
   const chip = $('sleepChip'); chip.hidden = false;
   if (sleepEnd) {
-    const left = (aud.duration || 0) - aud.currentTime;
     chip.textContent = '☾ end of song';
-    if (left < 1.2 && !aud.paused) { stopWhy = 'The sleep timer stopped it at the end of the song.'; aud.pause(); setSleep(0); }
+    if (aud.loop && isFinite(aud.duration) && aud.duration - aud.currentTime < 1.2 && !aud.paused) sleepNow();   // a repeating song never ends by itself
     return;
   }
   const left = (sleepAt - Date.now()) / 1000;
@@ -3388,7 +3439,8 @@ function qrow(t, i, queued) {
     r.ondragover = e => e.preventDefault();
     r.ondrop = e => { e.preventDefault(); if (qDrag == null || qDrag === i) return; const [m] = upNext.splice(qDrag, 1); upNext.splice(i, 0, m); qDrag = null; renderQueue(); };
   } else r.appendChild(document.createElement('span'));
-  r.onclick = () => { if (queued) upNext.splice(i, 1); if (t.local) play(t); renderQueue(); };
+  r.onclick = () => { if (!queued) { if (t.local) play(t); return renderQueue(); }
+    upNext.splice(i, 1); const at = queuedFrom || now; if (t.local) { play(list.find(x => x.id === t.id && fileOf(x) === t.file) || t, true); queuedFrom = at; } renderQueue(); };
   onMenu(r, () => songMenu(t));
   artFor(t).then(u => { if (u) img.src = proxied(sized(u, 100)); });
   return r;
@@ -3401,17 +3453,18 @@ function renderQueue() {
   const close = document.createElement('button'); close.textContent = 'Close'; close.onclick = () => toggleQueue(false); h.appendChild(close);
   box.appendChild(h);
   if (upNext.length) {
+    const cl = document.createElement('button'); cl.textContent = 'Clear queue'; cl.style.marginLeft = 'auto'; cl.style.marginRight = '14px'; cl.onclick = () => { const was = upNext; upNext = []; renderQueue(); undo = () => { upNext = was; renderQueue(); }; toast('Queue cleared', 'Undo'); }; close.before(cl);
     upNext.forEach((t, i) => box.appendChild(qrow(t, i, true)));
     const c = document.createElement('h4'); c.append('Then, from ' + (sig?.title || 'this playlist')); box.appendChild(c);
   } else {
-    const p = document.createElement('div'); p.className = 'qempty'; p.textContent = 'Right-click a song and choose Play next to queue it.'; box.appendChild(p);
+    const p = document.createElement('div'); p.className = 'qempty'; p.textContent = /CuratorAndroid/.test(navigator.userAgent) ? 'Hold any song, anywhere, to queue it.' : 'Right-click any song, anywhere, to queue it.'; box.appendChild(p);
   }
-  const base = shuffle ? shuffleOrder() : list, i = base.indexOf(now), out = [];
+  const base = shuffle ? shuffleOrder() : list, i = placeIn(base), out = [];
   for (let k = 1; k < base.length && out.length < 12; k++) {
     const j = i + k;
     if (repeat === 'off' && j >= base.length) break;
     const t = base[j % base.length];
-    if (t.local && !upNext.includes(t)) out.push(t);
+    if (t.local && t !== now && !inQueue(t)) out.push(t);
   }
   out.forEach(t => box.appendChild(qrow(t, -1, false)));
   if (!out.length) { const p = document.createElement('div'); p.className = 'qempty'; p.textContent = 'Nothing after this one.'; box.appendChild(p); }
@@ -3823,7 +3876,7 @@ function openAlbum(a, startId, quiet, shuf) {
   if (shuf) L = L.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
   sig = { virtual: true, album: a.key, file: '', title: a.title, tracks: L, source: '', sourceId: '' };
   radioSession = null; radioFrom = ''; radioWait = false;
-  tracks = L; list = L.slice(); upNext = [];
+  tracks = L; list = L.slice();
   document.body.classList.add('virtual');
   $('pltitle').textContent = `${a.artist} — ${a.title}`;
   renderShelf();
@@ -4066,7 +4119,7 @@ async function showPlayback() {
     const bh = document.createElement('div'); bh.className = 'eqrow'; bh.textContent = 'Never played: '; box.appendChild(bh);
     (await api('/api/blocked').catch(() => ({ blocked: [] }))).blocked.forEach(a => {
       const b = document.createElement('button'); b.textContent = a + ' ✕'; b.title = 'Let ' + a + ' be played again'; b.style.margin = '2px 6px 2px 0';
-      b.onclick = async () => { const r = await api('/api/block', { artist: a, action: 'remove' }); BLOCKED = new Set(r.blocked.map(x => x.toLowerCase())); toast(a + ' can be played again'); showPlayback(); };
+      b.onclick = async () => { const r = await api('/api/block', { artist: a, action: 'remove' }); setBlocked(r.blocked); toast(a + ' can be played again'); showPlayback(); };
       bh.appendChild(b);
     });
   }
@@ -4147,7 +4200,7 @@ function setEndless(on, quiet) {
 $('bEndless').onclick = () => setEndless(!endless);
 setEndless(endless, true);
 function songsAhead() {
-  const base = shuffle ? shuffleOrder() : list, i = base.indexOf(now);
+  const base = shuffle ? shuffleOrder() : list, i = placeIn(base);
   return base.slice(i + 1).filter(t => t.local || t.radio).length + upNext.length;
 }
 function maybeRadio() {
@@ -4481,6 +4534,29 @@ async function exportM3u(what) {
 $('profExport').onclick = () => exportM3u({ what: 'all' });
 setTimeout(() => { try { loadAlbums(); } catch {} }, 1500);       // album hearts belong in Liked from the start
 
+/* ================= deleted playlists: undo, or restore later ================= */
+async function restoreList(file, title) {
+  try { const r = await api('/api/restore', { file }); await refresh(sig?.file); if (document.body.classList.contains('athome')) renderHome(); toast(`${r.title} is back`, null, false, 'kiss'); return true; }
+  catch (e) { toast(`Couldn’t restore ${title}: ${e.message}`); return false; }
+}
+function deletedToast(title, r) { undo = () => restoreList(r.to, title); toast('Deleted ' + title, 'Undo'); }
+async function showDeletedLink() {
+  let d; try { d = (await api('/api/deleted')).deleted; } catch { return; }
+  let b = $('delLink'); if (!b) { b = el('button', 'arMore'); b.id = 'delLink'; b.onclick = openDeleted; $('grid').after(b); }
+  b.hidden = !d.length; b.textContent = `Deleted · ${d.length}`;
+}
+async function openDeleted() {
+  const box = $('apvBody'); $('apv').classList.remove('wide'); artistPage = null; $('apv').classList.add('on'); box.innerHTML = '';
+  let d; try { d = (await api('/api/deleted')).deleted; } catch (e) { closeAlbumPreview(); toast(e.message); return; }
+  const top = el('div', 'apvTop'), t = el('div'); t.append(el('b', null, 'Deleted'), el('small', null, d.length ? 'Restored playlists come back with their hearts, comments and plays' : 'Nothing here')); top.appendChild(t); box.appendChild(top);
+  const ol = el('div', 'apvList peek delrows'); box.appendChild(ol);
+  d.forEach(x => { const row = el('div'), art = el('b', 'pa'), s = el('span'); const [a, ...b] = x.source.split(' — ');
+    artFor({ id: x.sourceId, artist: b.length ? a : '', title: b.join(' — ') || x.source }).then(u => { if (u) art.style.backgroundImage = `url("${proxied(sized(u, 100))}")`; });
+    s.append(el('div', 'lt', x.title), el('div', 'ls', `${x.songs} songs${x.deleted ? ' · deleted ' + new Date(x.deleted + 'T12:00').toLocaleDateString([], { day: 'numeric', month: 'short' }) : ''}`));
+    const go = el('button', 'ab', 'Restore'); go.onclick = async () => { go.disabled = true; if (await restoreList(x.file, x.title)) openDeleted(); else go.disabled = false; };
+    row.append(art, s, go); ol.appendChild(row); });
+}
+
 /* ================= "Not the right song?": choose the upload yourself ================= */
 async function openSongFix(t, why) {
   closeMenus(); const label = t.isSource && t.label ? t.label : t.label || name(t), box = $('apvBody');
@@ -4528,8 +4604,8 @@ async function openArtist(who) {
     if (L.some(t => t.local)) { btn('▶  Play', () => start(null)); if (L.length > 2) btn('Shuffle', () => start(null, true)); }
     const best = L.find(t => t.feel === 'love') || L.find(t => t.feel === 'up') || L[0];
     if (best || page.top?.length) btn('Generate a signal', () => { closeAlbumPreview(); best ? grow({ id: best.id, label: labelOf(best), from: best.file }) : openGrow(`${page.name || who} — ${page.top[0].title}`); });
-    const out = BLOCKED.has(who.toLowerCase());
-    btn(out ? 'Let them play again' : 'Never play', () => out ? api('/api/block', { action: 'remove', artist: who }).then(r => { BLOCKED = new Set(r.blocked.map(a => a.toLowerCase())); mine(); toast(who + ' can play again', null, false, 'kiss'); }).catch(e => toast(e.message)) : blockArtist(who));
+    const out = BLOCKED.has(bkey(who));
+    btn(out ? 'Let them play again' : 'Never play', () => out ? api('/api/block', { action: 'remove', artist: who }).then(r => { setBlocked(r.blocked); mine(); toast(who + ' can play again', null, false, 'kiss'); }).catch(e => toast(e.message)) : blockArtist(who));
     if (!L.length) return;
     mineBox.appendChild(el('p', 'shsub', 'Your songs'));
     const put = n => L.slice(0, n).forEach((t, i) => { if (mineBox.children.length > i + 1) return; const r = songRow({ ...t, artist: artistsOf(t.artist).length > 2 ? t.artist : '' }, () => t.local ? start(t.id) : openSongFix(t)); onMenu(r, () => songMenu(t)); mineBox.appendChild(r); });

@@ -20,6 +20,7 @@ It is a distilled, mechanical version of how the first signals were written by h
 import hashlib
 import json
 import re
+import unicodedata
 import threading
 import time
 import urllib.parse
@@ -45,9 +46,13 @@ FILLER = re.compile(r"\b(relaxing|relaxation|sleep(ing)? music|study music|lo-?f
                     r"music for|healing|binaural|focus music|ambient music)\b", re.I)
 
 
+LETTERS = str.maketrans({"ø": "o", "ß": "ss", "æ": "ae", "œ": "oe", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i"})
+
+
 def norm(s):
-    s = VERSION_NOISE.sub("", str(s or ""))
-    return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+    """One spelling for comparing: "Beyoncé" is "beyonce", and names in other alphabets keep their letters."""
+    s = unicodedata.normalize("NFKD", VERSION_NOISE.sub("", str(s or "")).lower().translate(LETTERS))
+    return re.sub(r"[\W_]+", " ", "".join(c for c in s if not unicodedata.combining(c))).strip()
 
 
 CHANNEL = re.compile(r"\s*[-–|]\s*(archive|topic|official|music|vevo|records?|channel)\s*$|\s*(vevo|official)\s*$", re.I)
