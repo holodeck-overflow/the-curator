@@ -1499,7 +1499,7 @@ function renderPlaylists() {
     L.classList.toggle('cur', !!sig?.virtual); L.onclick = () => { closeMenus(); openLikedOrPeek(); };
     $('pllist').appendChild(L);
   }
-  newestFirst().forEach(s => {
+  signals.forEach(s => {
     const b = document.createElement('button');
     b.textContent = s.title; b.dataset.file = s.file; b.classList.toggle('cur', sig && s.file === sig.file);
     b.onclick = () => { closeMenus(); openPlaylist(s); };
@@ -2144,7 +2144,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-21.6';
+const PAGE_VERSION = '2026-12-21.7';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2946,7 +2946,6 @@ window.curatorBack = () => {
   if (search && search.value) { search.value = ''; runSearch(); return true; }
   return false;
 };
-const newestFirst = () => [...signals].sort((a, b) => (b.signal || 0) - (a.signal || 0));
 function renderHome() {
   const all = signals.flatMap(s => s.tracks.filter(t => !t.removed));
   const plays = signals.reduce((n, s) => n + (s.stats?.plays || 0), 0);
@@ -2963,7 +2962,7 @@ function renderHome() {
   $('htitle').textContent = empty ? 'Welcome' : 'Your signals';
   if (empty) $('hsum').textContent = 'A fresh profile, with nothing in it yet.';
   document.body.classList.toggle('fresh', empty);
-  newestFirst().forEach(s => grid.appendChild(card(s)));
+  signals.forEach(s => grid.appendChild(card(s)));
   if (!empty) grid.appendChild(growCard());          // the new-playlist tile comes last
   showDeletedLink();
   $('hviews').hidden = empty;
