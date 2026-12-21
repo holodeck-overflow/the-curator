@@ -81,6 +81,22 @@ except ValueError as e:
     check("adding by name refuses a stranger", "exact song" in str(e), str(e))
 check("typed the other way round", S.resolve_track("Into Flames - Holy Motors")[1] == "Holy Motors — Into Flames")
 check("an album track nobody has is left empty", S.match_track("Holy Motors", "Lonesome Sinner", 200) == (None, False))
+# --- a concert recording, and a file that says nothing about itself
+L, M2, P = "liverecord1", "studiorecd1", "plainfile01"
+(pl / f"Roy — Crying [{L}].m4a").write_bytes(m4a("Roy - Crying (Monument Concert 1965)", "RoyVEVO", 182))
+(pl / f"Nico — These Days [{P}].m4a").write_bytes(b"\0\0\0\x14ftypM4A \0\0\0\0" + b"x" * 60000)
+store.write(note, store.read(note).replace("\n\n## Your notes", f"\n| 8 | [Roy — Crying](https://www.youtube.com/watch?v={L}) | 0.5 |  | love | w |\n| 9 | [Nico — These Days](https://www.youtube.com/watch?v={P}) | 0.5 |  |  | w |\n\n## Your notes"))
+S.title_online = lambda v: {"title": "Jackson Browne - These Days", "artist": "Jackson"}
+S.learn_titles()
+w = {x["id"]: x["kind"] for x in S.wrong_songs()}
+check("a concert recording is noticed", w.get(L) == "version", w)
+check("an untitled file is looked up, and found out", w.get(P) in ("maybe", "wrong"), w)
+S.yt_candidates = lambda q, n=5: [("otherlive01", "Roy", "Roy - Crying (Live)", 180)]
+S.find_records(); time.sleep(.6)
+check("another concert isn't an improvement: kept", L in note.read_text() and L in S.local_files())
+S.yt_candidates = lambda q, n=5: [("otherlive01", "Roy", "Roy - Crying (Live)", 180), (M2, "Roy - Topic", "Crying", 165)]
+S.find_records(); time.sleep(1.5)
+check("the record takes its place, heart and all", M2 in S.local_files() and L not in S.local_files() and any(M2 in l and "love" in l for l in note.read_text().splitlines()), note.read_text()[-500:])
 works[0] = False
 r = S.right_song({"id": G, "label": "Sade — Smooth Operator", "new": "https://youtu.be/brandnewone"}); time.sleep(1)
 check("a failed download keeps the old file", G in S.local_files(), r)

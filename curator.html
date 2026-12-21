@@ -541,6 +541,7 @@
   .arAct button:hover,.arAct button:focus-visible{background:rgba(255,255,255,.08)}
   .apv .agrid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:16px 14px}
   .arMore{all:unset;cursor:pointer;color:var(--mute);font-size:12.5px;padding:8px}.arMore:hover{color:var(--ink)}
+  .apvList button.two{grid-template-columns:26px minmax(0,1fr)}.apvList button.two small{grid-column:2;margin-top:-4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .fixopts button{grid-template-columns:minmax(0,1fr) auto!important}
   .fixopts span b{font-weight:400;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .fixopts span small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2143,7 +2144,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-21.5';
+const PAGE_VERSION = '2026-12-21.6';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -4705,9 +4706,10 @@ async function loadHealth() {
   try { HEALTH = await api('/api/health'); } catch { return; }
   let a = $('healthLink');
   if (!a) { a = el('button', 'healthLink'); a.id = 'healthLink'; a.onclick = openHealth; $('hsum').after(a); }
-  const bad = HEALTH.total - (HEALTH.counts.waiting || 0) - (HEALTH.counts.maybe || 0);
-  a.hidden = !bad && !HEALTH.job.running;
-  a.textContent = HEALTH.job.running ? 'Fixing your library…' : `⚠ ${bad} ${bad === 1 ? 'song needs' : 'songs need'} attention`;
+  const bad = HEALTH.total - (HEALTH.counts.waiting || 0) - (HEALTH.counts.maybe || 0) - (HEALTH.counts.version || 0);
+  const soft = (HEALTH.counts.maybe || 0) + (HEALTH.counts.version || 0);      // fine as they are, worth a look
+  a.hidden = !bad && !soft && !HEALTH.job.running; a.style.color = bad || HEALTH.job.running ? '' : 'var(--mute)';
+  a.textContent = HEALTH.job.running ? 'Fixing your library…' : bad ? `⚠ ${bad} ${bad === 1 ? 'song needs' : 'songs need'} attention` : `${soft} ${soft === 1 ? 'song' : 'songs'} you may want to check`;
   if (HEALTH.job.autofixed && !sessionStorage.getItem('autofixTold')) {
     sessionStorage.setItem('autofixTold', '1');
     toast(`${HEALTH.job.autofixed} ${HEALTH.job.autofixed === 1 ? 'song was' : 'songs were'} missing or cut short, and ${HEALTH.job.autofixed === 1 ? 'is' : 'are'} downloading again`, null, false, 'dlstack');
@@ -4717,6 +4719,7 @@ async function loadHealth() {
 }
 const HKINDS = [['wrong', 'The wrong song', 'Going by what the file says about itself. Fix all looks for the right one; or click a song to choose.'],
   ['maybe', 'Maybe someone else’s version', 'Only the artist differs. Fix all leaves these alone: click one to keep it or change it.'],
+  ['version', 'Concert and TV recordings', 'The right song, but not the record. Fix all leaves these alone; click one to choose or keep it.'],
   ['gone', 'Removed from YouTube', 'Fix all finds another upload of the same song.'],
   ['failed', 'Downloads that failed', 'Fix all tries them again.'],
   ['missing', 'Files that went missing', 'Fix all downloads them again.'],
@@ -4738,10 +4741,13 @@ function renderHealth() {
   HKINDS.forEach(([k, title, fix]) => {
     const items = HEALTH.items.filter(i => i.kind === k); if (!items.length) return;
     const g = el('div', 'hgroup'); g.append(el('p', 'shsub', `${title} · ${items.length}`), el('p', 'shnote', fix));
+    if (k === 'version') { const f = el('button', 'arMore', 'Find the records instead'); f.style.padding = '2px 0 8px'; f.style.textDecoration = 'underline'; f.style.textUnderlineOffset = '3px'; f.disabled = HEALTH.job.running;
+      f.onclick = async () => { f.disabled = true; try { HEALTH = await api('/api/find-records', {}); renderHealth(); } catch (e) { toast(e.message); return; }
+        const tick = setInterval(async () => { await loadHealth(); if (!HEALTH.job.running) { clearInterval(tick); refresh(sig?.file).catch(() => {}); } }, 3000); }; g.appendChild(f); }
     const ol = el('div', 'apvList');
     items.slice(0, 40).forEach(i => { const r = el('button'); r.append(el('i', null, '·'), el('span', null, i.label), el('small', null, i.playlist || ''));
-      r.title = i.why; if (i.kind === 'wrong' || i.kind === 'maybe') r.querySelector('small').textContent = i.why;
-      r.onclick = () => { if (i.kind === 'wrong' || i.kind === 'maybe') { const [a, ...b] = i.label.split(' — '); return openSongFix({ id: i.id, artist: a, title: b.join(' — '), label: i.label }, i); } const s = signals.find(x => x.file === i.file); if (s) { closeAlbumPreview(); openPlaylist(s); } }; ol.appendChild(r); });
+      r.title = i.why; const mine = ['wrong', 'maybe', 'version'].includes(i.kind); if (mine) { r.classList.add('two'); r.querySelector('small').textContent = i.why; }
+      r.onclick = () => { if (mine) { const [a, ...b] = i.label.split(' — '); return openSongFix({ id: i.id, artist: a, title: b.join(' — '), label: i.label }, i); } const s = signals.find(x => x.file === i.file); if (s) { closeAlbumPreview(); openPlaylist(s); } }; ol.appendChild(r); });
     if (items.length > 40) ol.appendChild(el('p', 'shnote', `and ${items.length - 40} more`));
     g.appendChild(ol); box.appendChild(g);
   });

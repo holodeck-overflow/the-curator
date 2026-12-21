@@ -13,6 +13,8 @@ FAKE = re.compile(r"\b(cover(ed)?( by)?|karaoke|tribute|8d|sped up|speed up|slow
                   r"piano version|guitar tab|backing track|type beat|mashup|full album|compilation|1 hour|10 hours|loop(ed)?)\b", re.I)
 # a different recording of it: only when it was asked for, or nothing else exists
 OTHER = re.compile(r"\b(live|remix|rmx|mix|instrumental|acoustic|demo|a ?cappella|session|concert|rehearsal|edit|dub)\b", re.I)
+# played somewhere else than on the record, going by what the upload says
+STAGE = re.compile(r"\b(live|concert|session|rehearsal|unplugged|tv special|ed sullivan|toppop|top of the pops|soul train|documentary|bbc|acoustic|demo|remix|karaoke|cover)\b", re.I)
 # words an upload adds around a title that say nothing about which song it is
 PLAIN = set("official video audio lyric lyrics music hd hq 4k 1080p 720p visualizer visualiser visualisation remaster remastered remasterd version "
             "original album single track full song clip videoclip promo mv m v with on screen ost soundtrack from the a an of in and by feat ft featuring "
@@ -158,6 +160,12 @@ def split_label(label):
     """"Artist — Title" -> (artist, title); without a dash the artist is empty."""
     p = re.split(r"\s+[—–-]\s+", str(label or ""), maxsplit=1)
     return (p[0].strip(), p[1].strip()) if len(p) == 2 else ("", str(label or "").strip())
+
+
+def other_recording(label, title):
+    """What the upload says that the song's name doesn't ("Live", "The Ed Sullivan Show"), or ""."""
+    m = STAGE.search(str(title or ""))
+    return m.group(0) if m and not STAGE.search(label) and not re.search(r"\b" + m.group(0) + r"\b", core(split_label(label)[1]), re.I) else ""
 
 
 def looks_wrong(label, tags, seconds=0):

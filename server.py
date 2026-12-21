@@ -66,7 +66,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.21.5"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.21.6"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -979,7 +979,7 @@ def library_health():
                 items.append(dict(base, kind="missing", why="It was in your library, but the file has gone"))
             else:
                 items.append(dict(base, kind="waiting", why="Not downloaded yet"))
-    items = [dict(w, kind="wrong" if w["kind"] == "wrong" else "maybe") for w in wrong_songs() if w["id"] not in busy] + items
+    items = [dict(w, kind=w["kind"]) for w in wrong_songs() if w["id"] not in busy] + items
     for a in my_albums():
         miss = [t for t in a["tracks"] if t["state"] in ("failed", "missing", "notfound")]
         if miss and not a["busy"]:
@@ -1043,6 +1043,9 @@ def startup_check():
     try:
         h = library_health()
         todo = [i for i in h["items"] if i["kind"] in ("missing", "damaged")]
+        here = local_files()                             # and the odd one never fetched, in a playlist that's otherwise here
+        part = {s["title"]: sum(t["id"] in here for t in s["tracks"]) >= len(s["tracks"]) / 2 for s in all_signals()}
+        todo += [i for i in h["items"] if i["kind"] == "waiting" and part.get(i["playlist"])]
         for i in todo:
             if i["kind"] == "damaged":
                 set_aside(i["id"])
@@ -1052,7 +1055,9 @@ def startup_check():
         for title, tracks in by_list.items():
             start_downloads({"signal": title, "tracks": tracks, "force": True})
         health_job["autofixed"] = len(todo)
-        wrong = [i for i in h["items"] if i["kind"] == "wrong" and not i.get("tried")]
+        if internet():
+            learn_titles()
+        wrong = [i for i in wrong_songs() if i["kind"] == "wrong" and not i.get("tried")]
         if wrong and internet() and (find_ytdlp() or use_lib()):
             fix_wrong(wrong)
     except Exception as e:
@@ -1333,6 +1338,36 @@ def mark_song(vid, **kw):
     store.write_json(SONG_CHECKS, c)
 
 
+def title_online(vid):
+    """A video's title and channel, from YouTube itself, for files that don't carry them (every song on the phone)."""
+    url = "https://www.youtube.com/oembed?format=json&url=" + urllib.parse.quote(f"https://www.youtube.com/watch?v={vid}", safe="")
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=12) as r:
+        d = json.loads(r.read(100_000).decode("utf-8"))
+    return {"title": str(d.get("title") or "")[:200], "artist": str(d.get("author_name") or "")[:120]}
+
+
+def learn_titles(limit=400):
+    """Look up what the untitled files are, once each, a few a second, so they can be checked too."""
+    have, checks, n = local_files(), read_json(SONG_CHECKS, {}), 0
+    for vid in list(have):
+        if n >= limit or not re.fullmatch(r"[\w-]{11}", vid):
+            continue
+        p = local_path(have[vid])
+        c = checks.get(vid) or {}
+        if c.get("title") or c.get("untitled") or not p or not p.is_file() or tags_of(p).get("title"):
+            continue
+        n += 1
+        try:
+            mark_song(vid, **title_online(vid))
+        except urllib.error.HTTPError:
+            mark_song(vid, untitled=True)              # private or gone: nothing to learn
+        except Exception as e:
+            print(f"Song titles: {e}")
+            break                                       # offline: another day
+        time.sleep(.3)
+    return n
+
+
 def wrong_songs():
     """Songs whose file is something else, by what the file itself says: in playlists, their seeds, and albums."""
     have, checks, out, seen = local_files(), read_json(SONG_CHECKS, {}), [], set()
@@ -1349,7 +1384,13 @@ def wrong_songs():
             continue
         seen.add((vid, label))
         try:
-            kind, why = matching.looks_wrong(label, tags_of(local_path(have[vid])), seconds)
+            tags = dict(tags_of(local_path(have[vid])))
+            c = checks.get(vid) or {}
+            if not tags.get("title") and c.get("title"):
+                tags.update(title=c["title"], artist=c.get("artist", ""))
+            kind, why = matching.looks_wrong(label, tags, seconds)
+            if not kind and matching.other_recording(label, tags.get("title")):
+                kind, why = "version", tags["title"]
         except (OSError, AttributeError):
             continue
         if kind:
@@ -1377,8 +1418,11 @@ def right_song(data):
         return {"ok": True}
     if not new:
         artist, title = matching.split_label(label)
-        r = next((r for r in find_uploads(artist, title, int(data.get("seconds") or 0), bool(data.get("seconds")), (old,)) if not r[5]), None)
+        r = next((r for r in find_uploads(artist, title, int(data.get("seconds") or 0), bool(data.get("seconds")), (old,))
+                  if not r[5] and not (data.get("record") and matching.other_recording(label, r[2]))), None)
         if not r:
+            if data.get("record"):
+                raise ValueError("Only other recordings of it turned up.")
             raise ValueError("YouTube doesn't seem to have it. If you know a link, paste it.")
         new = r[0]
     else:
@@ -1441,6 +1485,29 @@ def drop_swapped(new):
                 x.unlink()
             except OSError:
                 pass
+
+
+def find_records(data=None):
+    """Swap concert and TV recordings for the record itself, where YouTube has it. The rest stay as they are."""
+    items = [i for i in wrong_songs() if i["kind"] == "version"]
+    if health_job["running"] or not items:
+        return library_health()
+    health_job.update(running=True, done=0, total=len(items), message="Finding the records…")
+    def run():
+        kept = []
+        try:
+            for i in items:
+                try:
+                    right_song({"id": i["id"], "label": i["label"], "seconds": i.get("seconds") or 0, "record": True})
+                except Exception as e:
+                    kept.append(i["label"])
+                    print(f"Record for {i['label']}: {e}")
+                health_job["done"] += 1
+            health_job["message"] = "Done." + (f" Kept as they are: {', '.join(kept)}." if kept else "")
+        finally:
+            health_job["running"] = False
+    threading.Thread(target=run, daemon=True).start()
+    return library_health()
 
 
 def fix_wrong(items):
@@ -4313,7 +4380,7 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/import": import_shared, "/api/lastfm": lastfm_action,
                   "/api/radio": radio, "/api/health-fix": fix_library, "/api/sound": sound_action, "/api/tuning": tuning_action, "/api/thread-toggle": thread_toggle, "/api/tools/setup": setup_tools, "/api/redownload": redownload,
                   "/api/backup": backup_action, "/api/export-m3u": export_m3u, "/api/share-page": share_page, "/api/album-feel": album_feel, "/api/album-delete": delete_album, "/api/block": block_action, "/api/private": private_action, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
-                  "/api/restore": restore_signal, "/api/generate-cancel": cancel_generate, "/api/relink": relink, "/api/song-options": song_options, "/api/right-song": right_song, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
+                  "/api/restore": restore_signal, "/api/generate-cancel": cancel_generate, "/api/relink": relink, "/api/song-options": song_options, "/api/right-song": right_song, "/api/find-records": find_records, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
                   "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action, "/api/feeling": read_feeling,
                   "/api/album": get_album, "/api/album-retry": retry_album, "/api/art-set": set_art,
