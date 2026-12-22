@@ -44,7 +44,8 @@
   .panel .label{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);padding:8px 10px 4px}
 
   /* ---------- breadcrumb back to all playlists */
-  .crumbs{display:flex;align-items:center;gap:10px}
+  .crumbs{display:flex;align-items:center;gap:10px;min-width:0}.crumb{flex:none}.plname{min-width:0;box-sizing:border-box}#pltitle{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.plname svg{flex:none}
+  @media(min-width:641px){#plname{max-width:max(170px,calc(50vw - var(--size)/2 - 140px))}}
   .crumb{all:unset;cursor:pointer;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);padding:6px 0}
   .crumb:hover,.crumb:focus-visible{color:var(--ink)}
   .crumbs .sep{color:var(--faint);font-size:12px}
@@ -55,7 +56,7 @@
   body.athome .home{display:block;animation:rise .5s ease both}
   body.athome main,body.athome .shelf,body.athome .shelfhint,body.athome header{display:none}
   @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-  .hwrap{max-width:1120px;margin:0 auto;padding:64px 40px 140px}
+  .hwrap{max-width:1120px;margin:0 auto;padding:64px 40px max(140px,var(--end,0px))}
   .hkick{margin:0;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute)}
   .htitle{margin:10px 0 6px;font-size:34px;font-weight:400;letter-spacing:-.01em}
   .hsum{margin:0 0 40px;color:var(--mute);font-size:13px}
@@ -117,6 +118,7 @@
   .prof{all:unset;cursor:pointer;font-size:12px;letter-spacing:.06em;color:var(--mute);padding:4px 10px;border:1px solid var(--faint);border-radius:999px}
   .prof:hover,.prof:focus-visible{color:var(--ink);border-color:rgba(244,241,236,.4)}
   .profmenu{display:none;position:absolute;margin-top:8px;z-index:8;width:280px;padding:8px;background:rgba(20,18,16,.97);border:1px solid var(--faint);border-radius:10px}
+  .profmenu{box-sizing:border-box;max-height:calc(100dvh - 100px);overflow-y:auto;overscroll-behavior:contain}
   .profmenu.on{display:block}
   .profmenu button{all:unset;display:block;width:100%;box-sizing:border-box;padding:8px 10px;border-radius:6px;cursor:pointer;color:var(--mute)}
   .profmenu button:hover,.profmenu button:focus-visible{background:rgba(255,255,255,.07);color:var(--ink)}
@@ -189,11 +191,31 @@
   .wall h2{font-size:30px;font-weight:300;letter-spacing:-.015em;line-height:1.2;margin:0 0 8px;max-width:34em;color:var(--ink);text-wrap:balance}.first .wall .wp{margin:0;max-width:none;color:var(--mute);font-size:14px}
   .wall .wt{align-items:flex-end;gap:24px;margin:0 0 24px}.wall .frb{flex:none}
   .wg{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:20px 16px}.wg>*{transition:opacity .3s}.wg>.out{opacity:0}.wg .fs.wait{pointer-events:none}.wg .fs.wait .c{background:rgba(255,255,255,.05)}
-  .wbar{position:sticky;bottom:16px;z-index:5;display:flex;align-items:center;gap:14px 20px;flex-wrap:wrap;margin:24px 0 0;padding:12px 12px 12px 18px;border:1px solid var(--faint);border-radius:14px;background:rgba(20,18,16,.96)}
   .wbar .wn{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wbar .wr{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--mute)}
   .wbar .wr button{all:unset;cursor:pointer;padding:8px 12px;border-radius:999px}.wbar .wr button.on{background:rgba(255,255,255,.1);color:var(--ink)}
   .wbar .go{all:unset;cursor:pointer;padding:12px 20px;border-radius:10px;background:var(--ink);color:#111;font-size:14px;white-space:nowrap}.wbar .go:disabled{opacity:.4;cursor:default}
-  .wbar button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}body:has(.mini.on) .wbar{bottom:92px}
+  .wbar button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+
+  /* one strip along the bottom: the mini player and Generate side by side, and the page scrolls above it */
+  .wbar{position:fixed;left:0;right:0;bottom:0;z-index:5;box-sizing:border-box;display:flex;align-items:center;gap:20px;min-height:72px;padding:10px var(--edge);border-top:1px solid var(--faint);background:#141210;--edge:max(40px,calc(50vw - 560px))}
+  .wbar[hidden]{display:none}.wbar .wr button{white-space:nowrap}
+  body.docked .home{bottom:var(--dock)}body.athome.docked .hwrap{padding-bottom:max(32px,var(--end,0px))}
+  body.docked .mini{left:max(40px,calc(50vw - 560px));right:auto;bottom:7px;transform:none;box-sizing:border-box;width:300px;padding:8px 0;border-color:transparent;background:none}
+  body.docked:has(.mini.on) .wbar{padding-left:calc(var(--edge) + 324px)}
+  .mini>div{flex:1}
+  .wbar.idle .wr,.wbar.idle .go{display:none}.wbar.idle .wn{color:var(--mute)}
+  @media(max-width:1100px){.wbar .wr span{display:none}}
+  @media(max-width:900px){body.docked .mini{width:230px}body.docked:has(.mini.on) .wbar{padding-left:calc(var(--edge) + 246px)}}
+  @media(max-width:760px){
+    .wbar,body.docked:has(.mini.on) .wbar{flex-wrap:wrap;gap:4px 8px;min-height:0;padding:8px 12px}
+    .wbar:not(.led) .wn{display:none}.wbar .wn{flex:1 0 100%;font-size:13px}.wbar .wr{flex:1;gap:0}.wbar .wr button{padding:12px 10px}.wbar .go{padding:12px 14px}
+    body.docked:has(.mini.on) .wbar{padding-bottom:64px}
+    body.docked:has(.mini.on) .wbar.idle{padding-top:0}
+    body.docked .mini{left:12px;right:12px;width:auto;bottom:3px}
+  }
+  /* once you scroll, Settings steps off the covers; it's back at the top */
+  @media(max-width:1200px){body.athome.scrolled .gear:not([aria-expanded=true],:focus-visible){opacity:0;pointer-events:none}}
+  @media(max-width:760px){body.wallview .hsum{display:none}}
   .seekX{display:none}body.seeking .seekX{all:unset;display:block;width:max-content;cursor:pointer;font-size:13px;color:var(--mute);padding:6px 0;margin:0 0 20px}body.seeking .seekX:hover{color:var(--ink)}
   body.seeking .grid,body.seeking #delLink,body.seeking #healthLink{display:none!important}
   .ways{display:flex;flex-wrap:wrap;gap:4px 20px;margin:-6px 0 14px}.ways button{all:unset;cursor:pointer;font-size:13px;padding:6px 0;text-decoration:underline;text-decoration-color:rgba(244,241,236,.3);text-underline-offset:4px}.ways button:hover{text-decoration-color:var(--ink)}
@@ -206,7 +228,7 @@
   .hist .hin{display:flex;align-items:center;gap:18px;margin:0 0 28px}.hist .frh.inl{display:inline;margin:0}
   .hist dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:16px 0;font-size:13px;line-height:1.45}.hist dd{margin:0;color:var(--mute)}.hist .hf{margin-top:24px;padding-top:20px;border-top:1px solid var(--faint)}.hist .hf p{margin:0;font-size:13px}
   @media(max-width:1100px){.wg{grid-template-columns:repeat(5,minmax(0,1fr))}}
-  @media(max-width:760px){.wg{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 10px}.wall h2{font-size:24px}.wall .wt{display:block}.wall .frb{margin-top:10px}.wbar{bottom:10px;padding:12px}.wbar .wn{flex:1 0 100%}.wbar .wr{flex:1;gap:0}.wbar .wr span{display:none}.wbar .wr button{padding:12px 10px}.ways button{padding:12px 0}.hist .hs button{padding:12px 14px}}
+  @media(max-width:760px){.wg{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 10px}.wall h2{font-size:24px}.wall .wt{display:block}.wall .frb{margin-top:10px}.ways button{padding:12px 0}.hist .hs button{padding:12px 14px}}
   body.nolists #vLiked,body.nolists #vBranch,body.nolists #vRecent,body.nolists .hsearch{display:none}
   @media(max-width:900px){.first{grid-template-columns:minmax(0,1fr);gap:44px;margin-top:36px}.first h1{font-size:34px}.leohi{width:88px;height:88px}.fmore button,.frh button{padding:12px 0}}
   @media(max-width:900px){.fq{max-width:none}}
@@ -215,9 +237,13 @@
   /* generating a signal: a small card floating in the corner, over every page */
   .growing{position:fixed;left:20px;bottom:20px;z-index:12;width:340px;max-width:calc(100vw - 40px)}
   .growing:empty{display:none}
-  @media (max-width:900px){.growing{bottom:88px}}
+  .growing{z-index:10;pointer-events:none}.growing>*{pointer-events:auto}      /* under dialogs and settings; its empty side lets clicks through */
+  @media(max-height:500px){.growing{left:auto;right:20px}}
+  body:not(.athome) .growing{top:104px;bottom:auto!important}                 /* in the player: beside or over the cover, never the controls */
+  @media(max-height:500px){body:not(.athome) .growing{top:14px;right:64px}}
+  @media (max-width:640px),(max-height:760px){body:not(.athome) .gp .cov,body:not(.athome) .gp .seed,body:not(.athome) .gp .step{display:none}}
   .gp{display:flex;gap:14px;align-items:flex-start;padding:12px 12px 14px;border:1px solid var(--faint);border-radius:12px;
-      background:rgba(20,18,16,.94);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 18px 44px -14px #000}
+      background:#141210;box-shadow:0 18px 44px -14px #000}
   .gp .cov{width:56px;height:56px;flex:none;border-radius:8px;background:rgba(255,255,255,.03);display:grid;place-items:center;overflow:hidden}
   /* Leo, the Curator's record, while a signal is generating: drawn in a style picked for the song */
   .gp .cov .lf{display:none}
@@ -242,7 +268,7 @@
   .gp .segs i.now b::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);animation:gpsheen 1.6s linear infinite}
   @keyframes gpsheen{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
   .gpill{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:8px;padding:8px 14px 8px 12px;border-radius:999px;font-size:12px;
-         background:rgba(20,18,16,.94);border:1px solid var(--faint);box-shadow:0 12px 30px -12px #000;font-variant-numeric:tabular-nums}
+         background:#141210;border:1px solid var(--faint);box-shadow:0 12px 30px -12px #000;font-variant-numeric:tabular-nums}
   .gpill::before{content:'';width:7px;height:7px;border-radius:50%;background:#E2A54E;box-shadow:0 0 0 3px rgba(226,165,78,.22)}
   .gpill:hover,.gpill:focus-visible{border-color:rgba(244,241,236,.4)}
   @media (prefers-reduced-motion:reduce){.gp .segs i.now b::after{animation:none;display:none}.gp .segs i b{transition:none}}
@@ -279,7 +305,7 @@
   .growbox input{flex:1;background:rgba(255,255,255,.06);border:1px solid var(--faint);border-radius:8px;padding:11px 12px;color:var(--ink);font:inherit;outline:none}
   .growbox .x{all:unset;cursor:pointer;color:var(--mute);float:right;font-size:13px}
   .mini{all:unset;position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:6;display:none;align-items:center;gap:12px;
-        padding:8px 16px 8px 8px;border-radius:10px;background:rgba(20,18,16,.92);border:1px solid var(--faint);cursor:pointer;max-width:min(520px,86vw)}
+        padding:8px 16px 8px 8px;border-radius:10px;background:#141210;border:1px solid var(--faint);cursor:pointer;max-width:min(520px,86vw)}
   body.athome .mini.on{display:flex}
   .mini img{width:40px;height:40px;border-radius:3px;object-fit:cover;background:#14110f}
   .mini .mt{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -294,6 +320,7 @@
   /* ---------- the app's own title bar (the window has no Windows frame) */
   .titlebar,.winctl,.grip{display:none}
   body.app .titlebar{display:block;position:fixed;top:0;left:0;right:0;height:38px;z-index:9}   /* above the home page and player, below the controls */
+  body.app.athome .titlebar{background:linear-gradient(#050404 60%,transparent)}
   body.app .winctl{display:flex;position:fixed;top:0;right:0;z-index:30}
   .winctl button{all:unset;width:46px;height:34px;display:grid;place-items:center;color:var(--mute);cursor:default}
   .winctl button:hover{background:rgba(255,255,255,.08);color:var(--ink)}
@@ -312,11 +339,12 @@
   /* ---------- small input dialog */
   .ask{position:fixed;inset:0;z-index:20;display:none;place-items:center;background:rgba(0,0,0,.35)}
   .ask.on{display:grid}
-  .ask form{width:min(460px,90vw);background:rgba(22,20,18,.97);border:1px solid var(--faint);
+  .ask form{box-sizing:border-box;max-height:calc(100dvh - 20px);overflow-y:auto;width:min(498px,94vw);background:rgba(22,20,18,.97);border:1px solid var(--faint);
             border-radius:12px;padding:18px}
   .ask label{display:block;font-size:12px;color:var(--mute);margin-bottom:10px}
   .ask input{width:100%;box-sizing:border-box;background:rgba(255,255,255,.06);border:1px solid var(--faint);border-radius:8px;
              padding:11px 12px;color:var(--ink);font:inherit;outline:none}
+  .ask .opt input{width:auto;flex:none;padding:0;margin:0}
   .ask input:focus{border-color:rgba(244,241,236,.45)}
   .ask .row{display:flex;justify-content:flex-end;gap:10px;margin-top:14px;align-items:center}
   .ask .msg{margin-right:auto;font-size:12px;color:var(--mute)}
@@ -371,7 +399,7 @@
   .menu button:hover,.menu button:focus-visible{background:rgba(255,255,255,.07);color:var(--ink)}
 
   /* right-click (or long-press) menus on songs and playlists */
-  .ctx{position:fixed;z-index:60;min-width:200px;max-width:280px;padding:6px;background:rgba(20,18,16,.97);border:1px solid var(--faint);
+  .ctx{box-sizing:border-box;max-height:calc(100dvh - 12px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;position:fixed;z-index:60;min-width:200px;max-width:280px;padding:6px;background:rgba(20,18,16,.97);border:1px solid var(--faint);
        border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.45);font-size:13px}
   .ctx button{all:unset;display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;padding:8px 10px;border-radius:6px;cursor:pointer;color:var(--mute)}
   .ctx button:hover,.ctx button:focus-visible{background:rgba(255,255,255,.07);color:var(--ink)}
@@ -398,7 +426,7 @@
   .lrow .lt{color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .lrow .ls{color:var(--mute);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .lrow .lf{color:#ff6b7f;font-size:13px}
-  .lrow.off{opacity:.45}
+  .lrow.off img,.lrow.off .lf{opacity:.45}.lrow.off .lt{color:var(--mute)}
   .lempty{color:var(--mute);padding:20px 0}
   body.virtual #aRename,body.virtual #aSaveAs,body.virtual #aAdd,body.virtual #aDelete,body.virtual #aOpenPl,body.virtual #aCopyPl{display:none}
   /* search, the Recent tab, the queue */
@@ -468,7 +496,7 @@
   .periods{display:flex;gap:4px;margin:0 0 12px}
   .periods button{all:unset;cursor:pointer;padding:4px 10px;border-radius:999px;color:var(--mute);font-size:12px}
   .periods button.on{background:rgba(255,255,255,.09);color:var(--ink)}
-  .queue{display:none;position:fixed;right:20px;bottom:150px;z-index:40;width:320px;max-height:60vh;overflow:auto;padding:12px;
+  .queue{box-sizing:border-box;display:none;position:fixed;right:20px;bottom:150px;z-index:40;width:320px;max-height:60vh;overflow:auto;padding:12px;
          background:rgba(20,18,16,.97);border:1px solid var(--faint);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.45)}
   .queue.on{display:block}
   .queue h4{margin:4px 6px 6px;font-weight:500;font-size:12px;color:var(--mute);letter-spacing:.06em;text-transform:uppercase;display:flex;justify-content:space-between}
@@ -482,7 +510,8 @@
   .qrow.dragging{opacity:.4}
   .qempty{color:var(--mute);font-size:12px;padding:4px 6px 8px}
   .nav .ib[aria-pressed=true]{color:var(--ink);background:rgba(255,255,255,.1)}
-  .sleepchip{font-size:11px;color:var(--mute);margin-right:6px;cursor:pointer}
+  .nav:has(.sleepchip:not([hidden])) #vol{width:44px}
+  .sleepchip{white-space:nowrap;font-size:11px;color:var(--mute);margin-right:6px;cursor:pointer}
   .fxplay label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0;font-size:12px;color:var(--mute)}
   .fxplay input[type=range]{width:120px}
   .tile.radio::after{content:"∞";position:absolute;top:3px;left:5px;font-size:11px;color:rgba(255,255,255,.75);text-shadow:0 0 4px #000}
@@ -534,17 +563,19 @@
              transition:opacity .25s,transform .25s;box-shadow:0 8px 18px rgba(0,0,0,.4)}
   .tile .art:hover{opacity:.95;transform:translateY(-4px)}
   .tile.on .art{opacity:1;outline:1px solid var(--ink);outline-offset:4px}
-  .tile.missing .art{opacity:.15;cursor:default;transform:none}
+  .tile.missing .art{opacity:.32;cursor:default;transform:none}
   .tile .art:focus-visible{outline:1px solid var(--ink);outline-offset:4px}
   .tile .x{all:unset;position:absolute;top:-8px;right:-8px;width:22px;height:22px;border-radius:50%;cursor:pointer;
            background:rgba(20,18,16,.9);border:1px solid var(--faint);display:grid;place-items:center;color:var(--mute);
            opacity:0;transition:opacity .2s}
   .tile:hover .x,.tile .x:focus-visible{opacity:1}
   .tile .x:hover{color:var(--ink)}
+  @media(hover:none){.tile .x{display:none}}        /* no mouse to show it: Remove is in the song's menu */
   .tile .feel{position:absolute;left:4px;bottom:4px;color:#fff;filter:drop-shadow(0 1px 3px rgba(0,0,0,.8));pointer-events:none}
   .tile.dragging{opacity:.3}
   .tile.over-l .art{box-shadow:-3px 0 0 var(--ink)} .tile.over-r .art{box-shadow:3px 0 0 var(--ink)}
   .tile .art:not(.has)::after{content:attr(data-i);position:absolute;inset:0;display:grid;place-items:center;font-size:13px;color:rgba(244,241,236,.35)}
+  body.virtual .shelfhint{display:none}
   .shelfhint{position:fixed;bottom:4px;left:0;right:0;text-align:center;font-size:10px;letter-spacing:.12em;color:var(--mute);opacity:.6}
 
   /* comments that drift around the cover while the song plays */
@@ -560,7 +591,7 @@
   .lyric.saved{color:#f3c98b;text-shadow:0 0 16px rgba(243,201,139,.35),0 1px 10px rgba(0,0,0,.8)}
   .lyric:focus-visible{outline:1px solid var(--ink);outline-offset:4px}
   .note small{display:block;font-style:normal;font-size:10px;letter-spacing:.12em;color:rgba(255,255,255,.5);margin-top:3px}
-  .pop{position:fixed;z-index:8;width:260px;padding:10px;background:rgba(20,18,16,.95);border:1px solid var(--faint);border-radius:10px;display:none}
+  .pop{box-sizing:border-box;position:fixed;z-index:8;width:260px;padding:10px;background:rgba(20,18,16,.95);border:1px solid var(--faint);border-radius:10px;display:none}
   .pop.on{display:block}
   .pop p{margin:2px 6px 8px;font-size:12px;color:var(--mute)}
   .pop p b{display:block;color:var(--ink);font-weight:500;margin-bottom:3px}
@@ -574,7 +605,7 @@
   .fxdl .bar{height:2px;background:var(--faint);margin:6px 0;position:relative} .fxdl .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--ink)}
   .fxdl .row{display:flex;gap:14px}
   .fxdl .path{word-break:break-all;color:rgba(244,241,236,.75)}
-  .fxdl button{all:unset;cursor:pointer;margin-top:8px;font-size:12px;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+  .fxdl button{all:unset;cursor:pointer;margin:8px 14px 0 0;font-size:12px;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
   .tile .warn{position:absolute;right:5px;bottom:5px;width:8px;height:8px;border-radius:50%;background:#e8a54b;pointer-events:none}
   .tile.missing .art{cursor:pointer}
   .ask .opt{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:12px;color:var(--mute)}
@@ -590,8 +621,8 @@
         cursor:pointer;color:var(--mute);transition:color .2s,background .2s}
   .gear:hover,.gear[aria-expanded=true]{color:var(--ink);background:rgba(255,255,255,.07)}
   .gear:focus-visible{outline:1px solid var(--ink)}
-  .fx{position:fixed;top:60px;right:20px;z-index:11;width:290px;max-height:calc(100vh - 220px);overflow:auto;padding:14px 16px;
-      background:rgba(14,12,11,.92);border:1px solid var(--faint);border-radius:12px;display:none;scrollbar-width:thin}
+  .fx{position:fixed;top:60px;right:20px;z-index:11;width:324px;max-height:calc(100vh - 220px);overflow:auto;padding:14px 16px;box-sizing:border-box;
+      background:#0f0d0c;border:1px solid var(--faint);border-radius:12px;display:none;scrollbar-width:thin}
   .fx.on{display:block}
   .fxhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
   .fxhead button{all:unset;cursor:pointer;font-size:11px;letter-spacing:.04em;text-transform:none;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
@@ -600,8 +631,8 @@
   .fx label{display:grid;grid-template-columns:1fr 44px;gap:2px 10px;align-items:center;font-size:12px;padding:5px 0;color:var(--ink)}
   .fx label output{font-size:11px;color:var(--mute);text-align:right;font-variant-numeric:tabular-nums}
   .fx input[type=range]{grid-column:1 / -1;width:100%;accent-color:#e9e2d6;margin:2px 0 0}
-  .toast{max-width:min(520px,92vw);font-size:13px;position:fixed;left:50%;bottom:130px;transform:translate(-50%,10px);z-index:10;padding:8px 16px 8px 8px;border-radius:12px;
-         background:rgba(20,18,16,.94);border:1px solid var(--faint);display:flex;gap:10px;align-items:center;opacity:0;
+  .toast{max-width:min(520px,92vw);font-size:13px;position:fixed;left:50%;bottom:130px;transform:translate(-50%,10px);z-index:45;padding:8px 16px 8px 8px;border-radius:12px;
+         background:#141210;border:1px solid var(--faint);display:flex;gap:10px;align-items:center;opacity:0;
          pointer-events:none;transition:opacity .25s,transform .25s}
   .toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
   .acard .cv .tl{position:absolute;right:8px;bottom:14px;width:62px;height:62px;border-radius:10px;overflow:hidden;display:block}
@@ -623,7 +654,7 @@
   .rhead .tl{width:56px;height:56px;border-radius:8px;overflow:hidden;flex:none}
   .apv{position:fixed;inset:0;z-index:12;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:20px}
   .apv.on{display:flex}
-  .apvBox{position:relative;width:min(460px,100%);max-height:88vh;overflow:auto;background:rgba(20,18,16,.97);border:1px solid var(--faint);border-radius:14px;padding:18px}
+  .apvBox{box-sizing:border-box;position:relative;width:min(498px,100%);max-height:88vh;overflow:auto;background:rgba(20,18,16,.97);border:1px solid var(--faint);border-radius:14px;padding:18px}
   .apv.wide .apvBox{width:min(820px,100%)}
   .arTop{display:flex;gap:18px;align-items:center;margin:2px 0 18px;padding-right:26px}
   .arTop .pic{width:104px;height:104px;flex:none;border-radius:50%;background:#161412 center/cover}
@@ -643,7 +674,7 @@
   .delrows .ls{font-size:12px;color:var(--mute)}.delrows .lt,.delrows .ls{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .apvList.delrows button{display:block;width:auto;padding:7px 14px;border:1px solid var(--faint);border-radius:999px;font-size:12.5px}
   .ask:focus,.apv:focus,.growbox:focus,.coverbox:focus,.lyf:focus{outline:none}
-  .apvX{all:unset;cursor:pointer;position:absolute;right:12px;top:8px;font-size:22px;color:var(--mute);padding:2px 8px}
+  .apvX{all:unset;cursor:pointer;position:sticky;float:right;top:0;z-index:2;margin:-10px -6px 0 0;border-radius:8px;background:#141210;font-size:22px;color:var(--mute);padding:2px 8px}
   .apvTop{display:flex;gap:14px;align-items:center;margin-bottom:12px;padding-right:26px}
   .apvCv{width:84px;height:84px;flex:none;border-radius:8px;background:#161412 center/cover}
   .apvTop b{display:block;font-weight:500;font-size:16px}.apvTop small{color:var(--mute);font-size:12px}
@@ -671,7 +702,7 @@
   .brn small{display:block;margin-top:2px;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
   .brn:focus-visible .bc,.brn[aria-pressed=true] .bc{outline:2px solid var(--ink);outline-offset:3px}
   .brtree.pick .brn:not(.lit),.brtree.pick path:not(.lit){opacity:.28}
-  .brinfo{position:sticky;bottom:84px;margin-top:20px;background:rgba(20,18,16,.97);border:1px solid var(--faint);border-radius:12px;padding:16px 18px;max-width:680px}
+  .brinfo{position:sticky;bottom:calc(var(--base,0px) + 16px);margin-top:20px;background:#141210;border:1px solid var(--faint);border-radius:12px;padding:16px 18px;max-width:680px}
   .brinfo[hidden]{display:none}
   .brinfo p{margin:4px 0 0;color:var(--mute);font-size:13px;line-height:1.5}.brinfo p.trail{color:var(--ink);font-size:14px;margin:0;padding-right:28px}
   .brinfo .bracts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -765,8 +796,9 @@
   .toast button{all:unset;cursor:pointer;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
   .growbox .in,.coverbox .in{box-sizing:border-box;max-width:calc(100vw - 20px)}
   .growbox input,.growbox .inwrap{min-width:0}
-  .growbox .in{grid-column:1;min-width:0}
-  .toast{width:max-content}
+  .growbox .in{grid-column:1;min-width:0;max-height:calc(100dvh - 20px);overflow-y:auto;overscroll-behavior:contain}
+  .growbox .favs{max-height:min(340px,34dvh)}
+  .toast{width:max-content}.toast button{flex:none;white-space:nowrap}
   .healthLink{margin-bottom:14px}
   /* a comment or lyric line when there's no room beside the cover: along the bottom of the art, one at a time */
   .cap{left:0!important;right:0!important;top:auto!important;bottom:0!important;width:auto!important;max-width:none!important;box-sizing:border-box;padding:44px 18px 16px!important;
@@ -780,6 +812,10 @@
     .meta .artist{grid-column:1 / -1;grid-row:2;width:100%}
     .meta .nav{grid-column:1 / -1;grid-row:3;justify-content:space-between;margin:4px -8px 0}
   }
+  @media (min-width:641px) and (max-width:1100px) and (min-height:701px){
+    :root{--size:min(64vh,58vw,calc(100vh - 440px))}main{padding-top:84px}
+  }
+  @media (min-width:641px){.nav .ib{height:36px}}
   /* a phone on its side: cover on the left, everything else beside it */
   @media (min-width:641px) and (max-height:500px){
     :root{--size:min(38vw,calc(100dvh - 84px))}
@@ -789,20 +825,26 @@
     .shelf,.shelfhint,.dist,body:not(.athome) .status{display:none}
     .vol #vol{width:44px}
     .why{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .toast{bottom:16px}
     .hwrap{padding-top:28px}
-    .fx{max-height:calc(100dvh - 64px)!important}
+    .fx{max-height:calc(100dvh - 72px)!important}
+    header.open .panel{overflow-y:auto;max-height:calc(100dvh - 84px)}#pllist{flex:none;overflow:visible}
+    .queue{bottom:12px;max-height:calc(100dvh - 24px)}
+    .profmenu{max-height:calc(100dvh - 80px)}
   }
   /* fingers: everything you tap answers across at least 44 px, without looking any bigger */
   @media (pointer:coarse){
-    .ib,.crumb,.plname,.prof,.hviews button,.healthLink,.arlink,.toast button,.queue h4 button,.arMore,.arAct button,.ab,.apvGo,.gp .min,.gp .stop,.home .new,#newSig,#fxReset,.fx .fxdl button,.growbox .x,.coverbox button{position:relative}
+    .ib,.crumb,.plname,.prof,.hviews button,.healthLink,.arlink,.toast button,.queue h4 button,.arMore,.arAct button,.ab,.apvGo,.gp .min,.gp .stop,.home .new,#newSig,#fxReset,.fx .fxdl button,.growbox .x,.coverbox button{position:relative!important}
     .ib::after,.crumb::after,.plname::after,.prof::after,.hviews button::after,.healthLink::after,.arlink::after,.toast button::after,.queue h4 button::after,.arMore::after,.arAct button::after,.ab::after,.apvGo::after,.gp .min::after,.gp .stop::after,
     #newSig::after,#fxReset::after,.fx .fxdl button::after,.growbox .x::after,.coverbox button::after,.gear::after,.apvX::after{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
     .profmenu button,.panel button,.menu button,.ctx button,.growbox .sug,.apvList button{min-height:44px;box-sizing:border-box}
     .profmenu button,.panel button,.ctx button{display:flex!important;align-items:center}
     .meta .artist{padding:12px 0;margin:-12px 0}
     .arAct{gap:12px 8px}
-    .hviews{gap:2px}
+    .hviews{gap:2px;padding-block:6px;margin-block:-4px 20px}
+    .mini .mp{width:44px;height:44px;margin-left:0}
+    .periods button{padding:12px 12px}.lhead button{padding:13px 16px}.shchk{min-height:44px}
+    .brinfo .brx{padding:12px 16px;top:2px;right:2px}
+    .gear{background:rgba(20,18,16,.92)}
   }
   /* ---------- phones: one centred column, stacked top to bottom, sized to fit the screen's height */
   @media (max-width:640px){
@@ -833,9 +875,14 @@
     .shelf{bottom:8px;gap:10px;padding:8px 16px 4px;justify-content:safe center}
     .tile,.tile .art{width:58px}.tile .art{height:58px}
     .shelfhint{display:none}
-    .hwrap{padding:52px 16px 110px}
+    .hwrap{padding:52px 16px max(110px,var(--end,0px))}
     .htitle{font-size:30px}
     .hsearch kbd{display:none}
+    .htop .htitle{flex:1}.hsearch{order:3;flex-basis:100%;max-width:none;box-sizing:border-box}.hsum{margin-bottom:18px}
+    body.searching :is(.newsig,.hsum,.healthLink){display:none}
+    .agrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 14px}
+    .card .tag{letter-spacing:.06em;white-space:nowrap;font-size:11px}
+    .dist,.gp .kick,.fx h3,.revbars span,.panel .label{font-size:11px}
     .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 14px}
     .card .ini{font-size:20px}
     .afind{max-width:none}.afind input{min-width:0}
@@ -847,12 +894,15 @@
     .profmenu{position:fixed;left:16px;right:16px;width:auto;box-sizing:border-box}
     .hviews{overflow-x:auto;scrollbar-width:none;margin-right:-16px;padding-right:16px}.hviews::-webkit-scrollbar{display:none}.hviews button{flex:none}
     .mini{left:10px;right:10px;bottom:10px;transform:none;max-width:none}
-    body.athome .hwrap{padding-bottom:110px}
     .lyfBody p{font-size:20px}
-    body.athome .toast{bottom:16px}
     .apv{padding:10px}.apvBox{max-height:calc(100dvh - 20px);padding:16px}
     .ctx{max-width:calc(100vw - 20px)}
     .panel{width:min(300px,calc(100vw - 32px))}
+  }
+  /* the keyboard is up: the player steps aside, so what you type and what it finds stay in view */
+  @media (pointer:coarse) and (max-height:500px){
+    body.athome:has(:is(input:not([type=range],[type=checkbox]),textarea):focus) .mini.on{display:none}
+    .growbox .favs{max-height:none}.growbox form{position:sticky;bottom:-20px;background:#161412;padding:8px 0}
   }
   /* short phones: drop the close/far line and the reason so the player still fits without scrolling */
   @media (max-width:640px) and (max-height:720px){
@@ -997,6 +1047,7 @@
     aria-label="A song, a YouTube link, or a feeling"><div class="finds" id="finds" aria-live="polite"></div></div><button class="go" id="growGo" type="submit">Generate</button></form>
   <p class="byn">Generated by the engine with threads: it follows what the songs you love have in common.</p>
 </div></div>
+<div class="wbar" id="wbar" hidden></div>
 <div class="mini" id="mini" role="button" tabindex="0" aria-label="Back to the player">
   <img id="miniArt" alt=""><div style="min-width:0"><div class="mt" id="miniT"></div><div class="ma" id="miniA"></div></div>
   <button class="mp" id="miniP" aria-label="Play or pause"><svg width="16" height="16" viewBox="0 0 24 24" fill="#fff" id="miniG"><path d="M7 4.5v15l13-7.5z"/></svg></button>
@@ -1758,7 +1809,7 @@ function show(t) {
 function syncFeel() {
   const src = !now || now.isSource;
   ['bLove', 'bUp'].forEach(id => $(id).disabled = !now);          // a playlist's own song can be loved too
-  ['bDown', 'bMore'].forEach(id => $(id).disabled = src);
+  $('bDown').disabled = src; $('bMore').disabled = !now; ['mReplace', 'mRemove'].forEach(id => $(id).hidden = src);
   $('bNote').disabled = !now;
   $('bLove').setAttribute('aria-pressed', now?.feel === 'love');
   $('bUp').setAttribute('aria-pressed', now?.feel === 'up');
@@ -1826,7 +1877,9 @@ function nextFrom(d, auto) {
   }
   return null;
 }
-const toggle = () => { hookAudio(); aud.dataset.id === now?.id ? (aud.paused ? aud.play() : aud.pause()) : play(now); };
+const toggle = () => {
+  if (now && !now.local) return toast(failures[now.id] ? 'Couldn’t download this song. Click its faded cover for options' : 'This song is still downloading', null, false, 'download', { song: now });
+  hookAudio(); aud.dataset.id === now?.id ? (aud.paused ? aud.play() : aud.pause()) : play(now); };
 
 function setFeel(f) {
   if (!now || (now.isSource && f === 'down')) return;
@@ -1848,9 +1901,13 @@ function removeTrack(t) {
   toast('Removed ' + t.title, 'Undo', false, 'breaking', { song: t, id: t.id, key: 'removed ' + (sig?.file || ''), many: n => `Removed ${n} songs` });
 }
 const ONCE = ["dusted"];      // this one plays once, so a repeat plays it again
-let toastTimer, toastRun = { key: '', ids: new Set(), songs: [], undo: null };
+let toastHeld = false, toastTimer, toastRun = { key: '', ids: new Set(), songs: [], undo: null };
 /* o.song: its cover sits beside the words. o.key, o.id and o.many: the same thing again while the popup is up counts up in place, and Undo takes back all of it */
+let toastNext = null;
 function toast(msg, btn, sticky, pose, o = {}) {
+  // a plain word doesn't take away an Undo you may still want: it waits its turn
+  if (!btn && !sticky && toastHeld && $('toast').classList.contains('on')) { toastNext = [msg, btn, sticky, pose, o]; return; }
+  toastHeld = !!btn && !sticky;
   const T = $('toast'), more = !!o.key && o.key === toastRun.key && T.classList.contains('on');
   if (more) { toastRun.ids.add(o.id); toastRun.songs.push(o.song); if (toastRun.ids.size > 1) msg = o.many(toastRun.ids.size); }
   else toastRun = { key: o.key || '', ids: new Set([o.id]), songs: [o.song], undo: null };
@@ -1863,10 +1920,12 @@ function toast(msg, btn, sticky, pose, o = {}) {
   const tc = $('toastArt'), seen = new Set(), songs = toastRun.songs.filter(x => x && x.title && !seen.has(name(x)) && seen.add(name(x))).slice(-3);
   tc.innerHTML = ''; tc.hidden = !songs.length;
   songs.forEach(x => { const c = document.createElement('span'); tc.append(c); artFor(x).then(u => { if (u) bgCover(c, u, 200); else { c.remove(); tc.hidden = !tc.children.length; } }).catch(() => c.remove()); });
-  T.classList.add('on'); clearTimeout(toastTimer);
-  if (!sticky) toastTimer = setTimeout(() => T.classList.remove('on'), 5000);
+  layFloats(); T.classList.add('on'); clearTimeout(toastTimer);
+  if (!sticky) toastTimer = setTimeout(toastDone, 5000);
 }
-$('toastBtn').onclick = () => { const f = undo; undo = null; $('toast').classList.remove('on'); f && f(); };
+function toastDone() { $('toast').classList.remove('on'); toastHeld = false; clearTimeout(toastTimer); if (toastNext) { const n = toastNext; toastNext = null; setTimeout(() => toast(...n), 250); } }
+$('toast').addEventListener('click', e => { if (!e.target.closest('button')) toastDone(); });      // a tap puts it away
+$('toastBtn').onclick = () => { const f = undo; undo = null; toastDone(); f && f(); };
 /* anything that didn't work. again: what Try again does, where trying again could help */
 function oops(e, again, lead) {
   const m = String(e?.message || e || 'Something went wrong'), cap = x => x[0].toUpperCase() + x.slice(1);
@@ -1881,7 +1940,7 @@ function ask(label, value, ok, done, opt) {
   $('askIn').hidden = value === null;             // null: a yes/no question, no text to type
   $('askLabel').textContent = label; $('askIn').value = value || ''; $('askOk').textContent = ok; $('askMsg').textContent = '';
   $('askOpt').hidden = !opt; if (opt) { $('askOptText').textContent = opt; $('askPin').checked = true; }
-  $('ask').classList.add('on'); setTimeout(() => $('askIn').select(), 30); askDone = done;
+  $('ask').classList.add('on'); setTimeout(() => value === null ? $('askOk').focus() : $('askIn').select(), 30); askDone = done;
 }
 const closeAsk = () => { $('ask').classList.remove('on'); askDone = null; };
 $('askCancel').onclick = closeAsk;
@@ -2156,7 +2215,7 @@ function notesFor(t) {
 }
 let notes = [], shown = new Map(), roam = 0, lastRoam = 0;
 function resetNotes() { shown.forEach(el => el.remove()); shown.clear(); notes = now ? notesFor(now) : []; roam = 0; lastRoam = 0; }
-const tight = () => $('cover').getBoundingClientRect().left < 190;        // no room beside the cover
+const tight = () => $('cover').getBoundingClientRect().left < 400;        // no room beside the cover
 function spot() {
   // left or right of the cover, a little in from the edge, never over the art itself
   const side = Math.random() < .5 ? -1 : 1, y = `max(${8 + Math.random() * 74}%,86px)`;
@@ -2311,7 +2370,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-22.14';
+const PAGE_VERSION = '2026-12-22.15';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2727,13 +2786,34 @@ const GROW_STEPS = [
   ['Choosing the songs', /choos|writing|done/i],
 ];
 let growMax = 0, growSmall = false;
-try { growSmall = localStorage.getItem('curator-grow-small') === '1'; } catch {}
+try { const g = localStorage.getItem('curator-grow-small'); growSmall = g === null ? matchMedia('(max-width:640px),(max-height:500px)').matches : g === '1'; } catch {}
 document.body.appendChild($('growing'));       // floats over the home page and the player alike
 function growStep(stage) {
   const i = GROW_STEPS.findIndex(([, re]) => re.test(stage || ''));
   return i < 0 ? growMax : i;
 }
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+/* one place decides where floating things sit, so they never land on each other, on the controls, or on the end of a page */
+function layFloats() {
+  const R = document.documentElement.style, H = innerHeight, home = document.body.classList.contains('athome'), T = $('toast'), G = $('growing');
+  const seen = e => e && e.getClientRects().length ? e.getBoundingClientRect() : null, bars = home ? [$('mini'), $('wbar')].map(seen).filter(Boolean) : [];
+  const base = bars.length ? Math.round(H - Math.min(...bars.map(b => b.top))) : 0, g = seen(G), gh = g && G.childElementCount ? g.height : 0;
+  let gb = 20; if (gh && home && bars.some(b => b.left < 20 + g.width + 12)) gb = base + 12;
+  G.style.bottom = gb + 'px';
+  const page = document.querySelector('.hwrap').getBoundingClientRect().left + 40, over = home && gh && page < 20 + g.width;      // it reaches over the page itself
+  R.setProperty('--base', base + 'px'); R.setProperty('--end', Math.max(document.body.classList.contains('docked') ? 0 : base, over ? gb + gh - (document.body.classList.contains('docked') ? base : 0) : 0) + 40 + 'px');
+  T.style.left = '';
+  if (dialogOpen()) T.style.bottom = '16px';
+  else if (home) {                                                                     // clear of the generating box: beside it if there's room, or above it
+    const w = T.offsetWidth, clash = gh && (innerWidth - w) / 2 < g.right + 10 && (innerWidth + w) / 2 > g.left - 10, room = clash ? innerWidth - g.right - 32 : 0;
+    if (clash && room >= w && g.left < 100) T.style.left = g.right + 12 + room / 2 + 'px';
+    T.style.bottom = (clash && !T.style.left ? Math.max(gb + gh, base) + 10 : base + 16) + 'px';
+  }
+  else T.style.bottom = H <= 500 ? '16px' : Math.max(16, H - $('cover').getBoundingClientRect().bottom + 12) + 'px';               // along the foot of the cover, off the controls
+}
+{ const lay = () => requestAnimationFrame(layFloats), ro = new ResizeObserver(lay);
+  ['mini', 'growing', 'toast', 'cover', 'wbar'].forEach(id => ro.observe($(id))); addEventListener('resize', lay);
+  new MutationObserver(lay).observe(document.body, { attributes: true, attributeFilter: ['class'] }); }
 function setGrowSmall(v) {
   growSmall = v; try { localStorage.setItem('curator-grow-small', v ? '1' : '0'); } catch {}
   $('growing').innerHTML = ''; if (lastGrow) growPanel(lastGrow);
@@ -2989,7 +3069,7 @@ async function wallTiles(w, n) {
 }
 function openWall(kind) {
   wall = { kind, box: $('wall'), tiles: [], picks: [], seen: new Set(), reach: '', ask: kind === 'quiz' ? quizAsk() : {}, line: kind === 'quiz' ? quizLine() : '', called: kind === 'quiz' ? quizName() : '' };
-  hush(); scrollTo({ top: 0 }); return fillWall(wall);
+  hush(); $('home').scrollTop = 0; return fillWall(wall);
 }
 const live = w => w === wall || w === bw;                      // the quiz's wall, and the page's own
 async function fillWall(w, more) {
@@ -3028,7 +3108,7 @@ async function tapWall(w, x, b) {
   });
 }
 function drawWall(w) {
-  const box = w.box; if (hearing && box.contains(hearing.b)) hush(); box.innerHTML = ''; box.hidden = false; if (w === wall) $('first').classList.add('walled');
+  const box = w.box, back = keepHead(w); if (hearing && box.contains(hearing.b)) hush(); box.innerHTML = ''; box.hidden = false; if (w === wall) $('first').classList.add('walled');
   const top = el('div', 'frh wt'), words = el('div'), acts = el('span', 'frb'), g = el('div', 'wg'), page = w.kind === 'browse';
   const said = w.line && w.line[0].toUpperCase() + w.line.slice(1) + '.';
   if (page) {
@@ -3044,16 +3124,16 @@ function drawWall(w) {
   (w.likes ? w.liked = likedTiles().map(x => w.picks.find(p => labelOf(p) === labelOf(x)) || x) : w.waiting ? w.picks : w.tiles).forEach(x => g.append(wallTile(w, x)));
   if (w.waiting && !w.likes) for (let i = 0; i < w.waiting; i++) { const f = el('span', 'fs wait'); f.append(el('span', 'c'), el('b', null, '\u00a0'), el('small', null, '\u00a0')); g.append(f); }
   if (page) box.append(browseHead(w));
-  box.append(top, g); if (page && !w.likes) { const m = el('div', 'wmore'); m.append(textLink('Show more', () => { if (w.busy) return; w.ask = browseAsk(w); fillWall(w, true); })); box.append(m); }
-  box.append(el('div', 'wbar')); drawBar(w);
+  box.append(top, g); back(); if (page && !w.likes) { const m = el('div', 'wmore'); m.append(textLink('Show more', () => { if (w.busy) return; w.ask = browseAsk(w); fillWall(w, true); })); box.append(m); }
+  drawBar(w);
 }
 function drawBar(w) {
-  const bar = w.box.querySelector('.wbar'); if (!bar) return; bar.innerHTML = '';
   const n = w.picks.length, start = n ? w.picks.map(labelOf) : w.ask.answers || [], page = w.kind === 'browse';
   const more = w.box.querySelector('.wmore button'); if (more) { more.textContent = w.busy ? 'Finding more…' : 'Show more'; more.disabled = !!w.busy; }
+  if (dockWall() !== w) return; dock.w = w; const bar = $('wbar'); bar.innerHTML = ''; bar.classList.toggle('led', !!n);
   const t = el('span', 'wn', n ? w.picks.map(x => x.artist).join(', ') : w.waiting ? 'Finding covers…' : start.length ? (page ? 'A mix of the filters above, or tap covers to lead it' : 'A mix of all your answers, or tap covers to lead it') : 'Nothing tapped yet'); t.setAttribute('role', 'status');
   const rr = el('span', 'wr'); rr.setAttribute('role', 'group'); rr.setAttribute('aria-label', 'How far to go'); rr.append(el('span', null, 'How far?'));
-  REACHES.forEach(([k, l]) => { const b = textLink(l, () => { w.reach = k; drawBar(w); w.box.querySelector('.wr .on').focus({ preventScroll: true }); }), on = (w.reach || 'wander') === k; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); rr.append(b); });
+  REACHES.forEach(([k, l]) => { const b = textLink(l, () => { w.reach = k; drawBar(w); bar.querySelector('.wr .on').focus({ preventScroll: true }); }), on = (w.reach || 'wander') === k; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); rr.append(b); });
   const go = textLink(n > 1 ? `Generate from ${n}` : 'Generate', () => {
     lean = { tags: [], text: '', by: '' };
     // one cover tapped: that song leads. Several, or none: a mix, where every answer counts the same
@@ -3061,7 +3141,7 @@ function drawBar(w) {
     $('firstIn').value = mix ? '' : start[0]; pickFirst(mix ? null : songFrom(start[0]), !mix && w.picks[0].art ? proxied(sized(w.picks[0].art, 100)) : ''); firstMix = mix ? { line: mix, songs: n ? w.picks.map(x => ({ ...x })) : start.map(songFrom) } : null;
     grow({ query: start[0], seeds: start.map(label => ({ label })), ...(mix ? { mix: mix[0].toUpperCase() + mix.slice(1), name: called } : {}), ...(w.ask.tags?.length ? { feeling: w.ask.tags, feeling_text: w.line } : {}), ...(w.reach ? { reach: w.reach } : {}) });
   });
-  go.className = 'go'; go.disabled = !start.length; bar.append(t, rr, go);
+  go.className = 'go'; go.disabled = !start.length; bar.append(t, rr, go); dock();
 }
 /* your listening from before: by name, or from a file */
 let histBy = '';
@@ -3106,7 +3186,7 @@ $('histFile').onchange = async () => {
 let seeking = false;
 function lookFrom(what) {
   $('growbox').classList.remove('on'); if (!document.body.classList.contains('athome')) goHome(); if (homeView !== 'signals') setView('signals');
-  seeking = true; $('firstIn').value = ''; pickFirst(null); renderHome(); what === 'history' ? showHistory() : quizAgain(); if (innerWidth > 900) scrollTo({ top: 0 });
+  seeking = true; $('firstIn').value = ''; pickFirst(null); renderHome(); what === 'history' ? showHistory() : quizAgain(); $('home').scrollTop = 0;
 }
 function stopSeeking() { if (!seeking) return false; seeking = false; closeWall(); quizAt = quizSet = 0; quizPicks = []; $('firstQuiz').innerHTML = ''; renderHome(); return true; }
 $('seekX').onclick = stopSeeking; $('wayQuiz').onclick = () => lookFrom('quiz'); $('wayHist').onclick = () => lookFrom('history'); $('fHist').onclick = () => showHistory();
@@ -3160,6 +3240,7 @@ new MutationObserver(() => {                    // while the first signal is on 
 new MutationObserver(() => { if ($('first').classList.contains('on') && !$('firstQuiz').childElementCount) { showQuiz(); pickFirst(null); if (!$('first').classList.contains('busy')) leoSays(); } }).observe($('first'), { attributes: true, attributeFilter: ['class'] });
 $('growForm').onsubmit = e => {
   e.preventDefault(); const v = $('growIn').value.trim(); $('finds').classList.remove('on');
+  if (!v && gPicks.length > 1) { $('pickBar').querySelector('button').click(); return; }
   if (!v) { if (lean.tags.length) grow({}); return; }
   if (!lean.tags.length && finds.feeling.length && !finds.song && finds.q === v && !finds.songs.length) {
     setLean(finds.feeling, v, 'words'); grow({}); return;       // only a feeling was typed: generate from it
@@ -3428,7 +3509,8 @@ function closeTop() {
   if (on('ask')) { closeAsk(); return true; }
   if (on('apv')) { closeAlbumPreview(); return true; }
   for (const id of ['coverbox', 'finds', 'growbox', 'fx', 'queue', 'profMenu', 'pop'])
-    if (on(id)) { $(id).classList.remove('on'); if (id === 'fx') $('gear').setAttribute('aria-expanded', 'false'); return true; }
+    if (on(id)) { if (id === 'queue') toggleQueue(false); $(id).classList.remove('on'); if (id === 'fx') $('gear').setAttribute('aria-expanded', 'false'); return true; }
+  const brx = document.body.classList.contains('branchview') && document.querySelector('.brinfo:not([hidden]) .brx'); if (brx) { brx.click(); return true; }
   if ($('hdr').classList.contains('open') || $('more').classList.contains('open')) { closeMenus(); return true; }
   return false;
 }
@@ -3599,7 +3681,7 @@ function ctxMenu(x, y, items, head) {
 addEventListener('pointerdown', e => { if (ctxEl && !ctxEl.contains(e.target)) closeCtx(); }, true);
 addEventListener('keydown', e => { if (e.key === 'Escape' && ctxEl) { e.stopPropagation(); closeCtx(); } }, true);
 addEventListener('resize', closeCtx);
-document.addEventListener('scroll', closeCtx, true);
+document.addEventListener('scroll', e => { if (!ctxEl?.contains(e.target)) closeCtx(); }, true);
 function onMenu(el, build) {
   const open = (x, y) => { const it = build(); if (it) ctxMenu(x, y, it.items, it.head); };
   el.addEventListener('contextmenu', e => {
@@ -4060,10 +4142,12 @@ function renderQueue() {
   out.forEach(t => box.appendChild(qrow(t, -1, false)));
   if (!out.length) { const p = document.createElement('div'); p.className = 'qempty'; p.textContent = 'Nothing after this one.'; box.appendChild(p); }
 }
+$('shelf').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && $('shelf').scrollWidth > $('shelf').clientWidth) { $('shelf').scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });      // a mouse wheel moves the strip too
 function toggleQueue(on = !$('queue').classList.contains('on')) {
   $('queue').classList.toggle('on', on); $('bQueue').setAttribute('aria-pressed', on); renderQueue();
 }
 $('bQueue').onclick = () => toggleQueue();
+document.addEventListener('click', e => { if ($('queue').classList.contains('on') && e.target.isConnected && !e.target.closest('.queue,.ctx,.toast,.nav,.shelf,.mini')) toggleQueue(false); });
 
 /* ================= search, across every playlist ================= */
 function allSongs() {
@@ -4466,7 +4550,7 @@ async function previewRow(row, n, url, stop) {
   catch { if (pvTurn === me) { stop(); oops('That preview isn’t available.'); } }
 }
 /* dialogs: the keyboard goes into them, can't wander out behind them, and comes back to where it was */
-const DIALOGS = ['ask', 'coverbox', 'growbox', 'apv', 'lyf'], BEHIND = ['home', 'main', 'shelf', 'hdr'];
+const DIALOGS = ['ask', 'coverbox', 'growbox', 'apv', 'lyf'], BEHIND = ['home', 'main', 'shelf', 'hdr', 'mini', 'gear', 'growing', 'wbar'];
 let focusWas = null;
 const dialogOpen = () => DIALOGS.some(id => id === 'lyf' ? !$(id).hidden : $(id).classList.contains('on'));
 let dialogWas = false;
@@ -4480,7 +4564,8 @@ const dialogWatch = new MutationObserver(() => {
 DIALOGS.forEach(id => dialogWatch.observe($(id), { attributes: true, attributeFilter: ['class', 'hidden'] }));
 /* after a click with the mouse or a finger, the button lets go of the keyboard, so Space plays and pauses instead of pressing it again */
 document.addEventListener('click', e => { if (e.detail > 0) e.target.closest('main button,.mini,.mini button,.shelf button,.queue button')?.blur(); });
-function closeAlbumPreview() { pvStop(); $('apv').classList.remove('on', 'wide'); artistPage = null; }
+let healthBack = false;                       // a song opened from Library health goes back to the list
+function closeAlbumPreview() { if (healthBack) { healthBack = false; openHealth(); return; } pvStop(); $('apv').classList.remove('on', 'wide'); artistPage = null; }
 /* a playlist, album or Liked opened while something else plays: its songs with their covers, and play buttons;
    the music carries on until you choose */
 const playingElse = key => !!(aud.dataset.id && !aud.paused && key !== (sig?.album ? 'album:' + sig.album : sig?.vkey ? sig.vkey : sig?.virtual ? 'liked' : sig?.file));
@@ -4652,6 +4737,8 @@ function renderBranches() {
     const acts = el('div', 'bracts'), op = el('button', null, 'Open'), gr = el('button', null, 'Generate another from it'), x = el('button', 'brx', '✕');
     op.onclick = () => openPlaylist(s); gr.onclick = () => grow({ playlist: s.file }); x.setAttribute('aria-label', 'Close'); x.onclick = () => pick(null);
     acts.append(op, gr); info.append(acts, x);
+    const hid = n.el.getBoundingClientRect().bottom + 16 - (innerHeight - parseFloat(getComputedStyle(info).bottom) - info.offsetHeight);      // the one you picked stays in view above it
+    if (hid > 0) $('home').scrollBy({ top: hid, behavior: 'smooth' });
   };
   const phone = innerWidth <= 640, size = phone ? 52 : 68, colW = phone ? 176 : 250, rowH = phone ? 76 : 94, nodeW = phone ? 142 : 196;
   let row = 0, deep = 0;
@@ -4736,6 +4823,15 @@ const FILTERS = {
     ['Tens', 'from the tens', [], ['Frank Ocean — Pink + White', 'Tame Impala — Let It Happen', 'Solange — Cranes in the Sky'], [2010, 2019]],
     ['Now', 'from right now', [], ['Billie Eilish — Birds of a Feather', 'Fontaines D.C. — Starburster', 'Little Simz — Gorilla'], [2018, 2035]]]};
 const timeNow = () => { const h = new Date().getHours(), d = new Date().getDay(); return h < 5 || h >= 23 ? 'Past midnight' : h < 9 ? 'First light' : h < 13 ? (d === 0 ? 'Sunday morning' : 'First light') : h < 18 ? 'Afternoon' : h < 21 ? 'Dinner' : d === 5 || d === 6 ? 'Going out' : 'Past midnight'; };
+/* which wall is on screen, and the strip that goes with it */
+const dockWall = () => $('browse').getClientRects().length ? bw : $('wall').getClientRects().length ? wall : null;
+function dock() {
+  const w = dockWall(), b = $('wbar'); if (w && dock.w !== w) return drawBar(w);
+  const can = !!w && !!(w.picks.length || w.ask.answers?.length);        // nothing to generate from yet: only the mini player's strip
+  b.classList.toggle('idle', !can); b.hidden = !w || !(can || $('mini').classList.contains('on'));
+  document.body.classList.toggle('docked', !b.hidden); document.body.style.setProperty('--dock', b.offsetHeight + 'px');
+}
+{ const ro = new ResizeObserver(dock); ['browse', 'wall', 'wbar', 'mini'].forEach(id => ro.observe($(id), { box: 'border-box' })); }
 let bw = null, wallLikes = new Map();           // the page's own wall, kept while you look elsewhere; what you liked, and whether it counts fully yet
 const likeKey = l => fold(l).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const setLikes = r => { wallLikes = new Map(r.likes.map(x => [likeKey(x.label), x])); };
@@ -4751,7 +4847,7 @@ function browseReset(w) {
   w.ask = browseAsk(w); w.line = f.map(x => x[1]).join(', '); w.called = order.slice(0, 2).map((x, i) => i ? x[0].toLowerCase() : x[0]).join(', ');
 }
 function openBrowse() {
-  if (!bw) { bw = { kind: 'browse', box: $('browse'), tiles: [], picks: [], seen: new Set(), reach: '', on: {}, row: 'Mood', fresh: true, around: [], yours: [] }; browseReset(bw); loadLikes().then(() => fillWall(bw)); }
+  if (!bw) { bw = { kind: 'browse', box: $('browse'), tiles: [], picks: [], seen: new Set(), reach: '', on: {}, row: innerWidth > 760 ? 'Mood' : '', fresh: true, around: [], yours: [] }; browseReset(bw); loadLikes().then(() => fillWall(bw)); }
   else if (!bw.box.childElementCount) drawWall(bw);
 }
 function setFilter(w, k, n) {
@@ -4772,7 +4868,12 @@ function browseHead(w) {
   } else head.append(pills);
   return head;
 }
-function drawHead(w, focus) { const h = browseHead(w); w.box.querySelector('.bh').replaceWith(h); if (focus) h.querySelector(`[data-k="${focus}"]`)?.focus({ preventScroll: true }); }
+/* the filters are redrawn with every change: keep how far they were swiped, and the one in focus */
+function keepHead(w) {
+  const o = w.box.querySelector('.bh'), left = o?.querySelector('.bp').scrollLeft || 0, i = o ? [...o.querySelectorAll('button')].indexOf(document.activeElement) : -1;
+  return () => { const h = w.box.querySelector('.bh'); if (!h) return; h.querySelector('.bp').scrollLeft = left; if (i >= 0) h.querySelectorAll('button')[i]?.focus({ preventScroll: true }); };
+}
+function drawHead(w, focus) { const h = browseHead(w), back = keepHead(w); w.box.querySelector('.bh').replaceWith(h); back(); if (focus) h.querySelector(`[data-k="${focus}"]`)?.focus({ preventScroll: true }); }
 /* the songs you've liked here, the latest first */
 function likedTiles() { return [...wallLikes.values()].filter(x => x.state !== 'no').map(x => ({ ...songFrom(x.label), why: x.state === 'sure' ? 'Counts like a thumbs up' : 'A nudge, until you hear it through' })); }
 async function likeSong(x, on) {
@@ -4802,6 +4903,7 @@ async function keepLikes() {
   catch (e) { oops(e); }
 }
 $('vWall').onclick = () => setView('wall');
+$('home').addEventListener('scroll', () => document.body.classList.toggle('scrolled', $('home').scrollTop > 40), { passive: true });
 const _applyView4 = applyView;
 applyView = function () {
   _applyView4();
@@ -4812,7 +4914,7 @@ applyView = function () {
   ['vSig', 'vLiked', 'vRecent', 'vAlbums', 'vBranch'].forEach(id => { $(id).classList.remove('on'); $(id).setAttribute('aria-selected', false); });
   $('htitle').textContent = 'The wall'; openBrowse();
 };
-$('fWall').onclick = () => { browsing = true; renderHome(); setView('wall'); scrollTo({ top: 0 }); };
+$('fWall').onclick = () => { browsing = true; renderHome(); setView('wall'); $('home').scrollTop = 0; };
 try { if (localStorage.getItem('curator-view') === 'wall') homeView = 'wall'; } catch {}
 
 /* ================= a playlist as a web page to send ================= */
@@ -5489,7 +5591,7 @@ function renderHealth() {
     const ol = el('div', 'apvList');
     items.slice(0, 40).forEach(i => { const r = el('button'); r.append(el('i', null, '·'), el('span', null, i.label), el('small', null, i.playlist || ''));
       r.title = i.why; const mine = ['wrong', 'maybe', 'version'].includes(i.kind); if (mine) { r.classList.add('two'); r.querySelector('small').textContent = i.why; }
-      r.onclick = () => { if (mine) { const [a, ...b] = i.label.split(' — '); return openSongFix({ id: i.id, artist: a, title: b.join(' — '), label: i.label }, i); } const s = signals.find(x => x.file === i.file); if (s) { closeAlbumPreview(); openPlaylist(s); } }; ol.appendChild(r); });
+      r.onclick = () => { if (mine) { const [a, ...b] = i.label.split(' — '); return openSongFix({ id: i.id, artist: a, title: b.join(' — '), label: i.label }, i), healthBack = true; } const s = signals.find(x => x.file === i.file); if (s) { closeAlbumPreview(); openPlaylist(s); } }; ol.appendChild(r); });
     if (items.length > 40) ol.appendChild(el('p', 'shnote', `and ${items.length - 40} more`));
     g.appendChild(ol); box.appendChild(g);
   });
