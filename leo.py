@@ -49,14 +49,14 @@ MOODS_POP = [      # picked one by one for the popups and empty panels
     ("sadalert",   "Something went wrong", "sad", "frown", "alert"),
     ("queue",      "On the list",    "closed", "smile",  "queue"),
     ("breaking",   "Heart breaks",   "sad",    "frown",  "breaking"),
-    ("smoke",      "Dealt with",     "shades", "none",   "smoke"),
+    ("dusted",     "Turns to dust",  "sad",    "wobble", "nothing"),
     ("empty",      "Empty sleeve",   "up",     "flat",   "emptysleeve"),
     ("frame",      "New picture",    "wide",   "o",      "frame"),
     ("loop",       "Round again",    "closed", "o",      "loop"),
     ("loopoff",    "Repeat off",     "flat",   "small",  "loopoff"),
     ("pulse",      "Healthy",        "closed", "smile",  "pulse"),
-    ("twin",       "Comparing",      "up",     "small",  "twin"),
-    ("detective",  "Detective",      "up",     "small",  "detective"),
+    ("venn",       "What they share", "closed", "smile", "venn"),
+    ("crate",      "Digging the crates", "down", "small", "crate"),
     ("unplugged",  "Unplugged",      "sad",    "frown",  "plug"),
     ("dust",       "Dust ball",      "flat",   "small",  "dust"),
     ("yawn",       "Yawning",        "flat",   "big",    "zz"),
@@ -64,7 +64,7 @@ MOODS_POP = [      # picked one by one for the popups and empty panels
     ("search",     "Searching",      "up",     "small",  "search"),
     ("alert",      "Uh-oh",          "open",   "wobble", "alert"),
     ("coolinf",    "Endless on",     "shades", "smirk",  "coolinf"),
-    ("disguise",   "In disguise",    "open",   "none",   "disguise"),
+    ("trench",     "In a trench coat", "hidden", "flat", "trench"),
 ]
 GEN = ("generating", "Generating", "closed", "o", "notes")      # the progress-card animation
 
@@ -246,8 +246,16 @@ KEYFRAMES = """
 @keyframes lvfall{0%{transform:translateY(0);opacity:0}20%{opacity:1}80%{transform:translateY(20px);opacity:1}100%{transform:translateY(24px);opacity:0}}
 @keyframes lvfloat2{0%{transform:translate(0,0)}25%{transform:translate(1px,-3px)}50%{transform:translate(-1px,-5px)}75%{transform:translate(1px,-2px)}}
 @keyframes lvsnore{0%{transform:scale(.35)}20%{transform:scale(.6)}40%{transform:scale(.85)}60%{transform:scale(1.05)}75%{transform:scale(.8)}88%{transform:scale(.5)}}
-@keyframes lvbrkl{0%{transform:none}22%{transform:translate(-.6px,0)}28%{transform:translate(.6px,0)}34%{transform:translate(-.6px,0)}42%{transform:translate(-.8px,0) rotate(-4deg)}52%{transform:translate(-1.6px,.6px) rotate(-9deg)}64%,100%{transform:translate(-2.2px,1.4px) rotate(-13deg)}}
-@keyframes lvbrkr{0%{transform:none}22%{transform:translate(-.6px,0)}28%{transform:translate(.6px,0)}34%{transform:translate(-.6px,0)}42%{transform:translate(.8px,0) rotate(4deg)}52%{transform:translate(1.6px,.6px) rotate(9deg)}64%,100%{transform:translate(2.2px,1.4px) rotate(13deg)}}
+@keyframes lvhbeat{0%,22%,46%,100%{transform:scale(1);animation-timing-function:ease-out}10%{transform:scale(1.13);animation-timing-function:ease-in}34%{transform:scale(1.13);animation-timing-function:ease-in}60%{transform:translateX(-.5px)}68%{transform:translateX(.6px)}76%{transform:translateX(-.8px)}84%{transform:translateX(.9px)}92%{transform:translateX(-.6px)}}
+@keyframes lvhcrack{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes lvhold{from,to{opacity:1}}
+@keyframes lvhl{0%{transform:none;animation-timing-function:cubic-bezier(.1,.8,.3,1)}22%{transform:translate(-4.6px,-1.5px) rotate(-16deg);animation-timing-function:ease-in-out}42%{transform:translate(-3.4px,0) rotate(-11deg);animation-timing-function:ease-in-out}100%{transform:translate(-4.4px,3px) rotate(-16deg)}}
+@keyframes lvhr{0%{transform:none;animation-timing-function:cubic-bezier(.1,.8,.3,1)}22%{transform:translate(4.6px,-1.5px) rotate(16deg);animation-timing-function:ease-in-out}42%{transform:translate(3.4px,0) rotate(11deg);animation-timing-function:ease-in-out}100%{transform:translate(4.4px,4.5px) rotate(18deg)}}
+@keyframes lvshard{0%{transform:none;opacity:1}100%{transform:translate(var(--x),var(--y)) rotate(var(--r));opacity:0}}
+@keyframes lvsweep{from{transform:translateX(70px)}to{transform:translateX(-118px)}}
+@keyframes lvmote{0%{transform:none;opacity:0}7%{opacity:1}55%{opacity:.85}100%{transform:translate(var(--x),var(--y)) rotate(var(--r));opacity:0}}
+@keyframes lvshifty{0%,30%{transform:translateX(-2.3px)}38%,72%{transform:translateX(2.3px)}80%,100%{transform:translateX(-2.3px)}}
+@keyframes lvflip{0%,30%,100%{transform:none}12%{transform:translateY(-9px) rotate(-5deg)}18%{transform:translateY(-9px) rotate(-5deg)}}
 @keyframes lvroll{0%{transform:translateX(5px) rotate(0)}25%{transform:translate(2px,-3px) rotate(-60deg)}50%{transform:translateX(-2px) rotate(-120deg)}75%{transform:translate(2px,-2px) rotate(-60deg)}}
 .lv-bf{visibility:hidden}
 @media (prefers-reduced-motion: reduce){.lv *{animation:none!important}.lv .lv-bf0{visibility:visible}.lv .lv-shut{visibility:hidden}}
@@ -319,6 +327,9 @@ def eyes(st, kind, neon=False):
         return (opened(-8, -1.2, 1.0) + opened(8, -1.2, 1.0)
                 + f'<path d="M-13 -6.5l8 -3.2M13 -6.5l-8 -3.2" stroke="{ink}" stroke-width="{lw*.8:.1f}" stroke-linecap="round"/>'
                 + f'<path d="M-12.5 3.4q2 3 0 4.6q-2 -1.6 0 -4.6z" fill="#8fd8ff" stroke="{ink}" stroke-width=".7"/>')
+    if kind == "hidden": return ""
+    if kind == "down":
+        return "".join(f'<circle cx="{x}" cy="1.6" r="2.7" fill="{ink}"/><circle cx="{x-.7}" cy=".8" r=".9" fill="#fff" fill-opacity=".85"/><path d="M{x-4} -2.6q4 -1.8 8 0" fill="none" stroke="{ink}" stroke-width="1.3" stroke-linecap="round"/>' for x in (-8, 8))
     if kind == "asleep":         # heavy lids with lashes, not the happy arcs
         lid = lambda x, d: (f'<path d="M{x-5} -2.4q5 5.6 10 0" fill="none" stroke="{ink}" stroke-width="{lw}" stroke-linecap="round"/>'
                             f'<path d="M{x-4.4*d} .2l{-2*d} 2.2M{x-1.4*d} 1.4l{-.9*d} 2.8" stroke="{ink}" stroke-width="1.1" stroke-linecap="round"/>')
@@ -413,16 +424,19 @@ def props(st, k):
     if k == "queue": return badge(L("M-7 -5H7M-7 0H2M-7 5H2M7 1.5V8.5M3.5 5H10.5", 2.1)) + tail
     if k == "breaking":          # whole, then it cracks and falls in two; it stays broken
         h = st["heart"]
-        crack = "0 -7L-3 -2.6L2.4 .4L-1.6 3.4L0 6"
-        half = lambda d, a, still: (f'<g transform="{still}" style="animation:{a} 2s steps(1,end) .25s 1 both;transform-origin:0px 6px">'
-                                    f'<path d="{d}" fill="{h}" stroke="{bg}" stroke-width=".7" stroke-linejoin="round"/></g>')
-        return (f'<g transform="translate(33 -31) scale(1.9)">' + half(f"M{crack}C-9 0 -11 -6 -6.5 -9C-3.5 -11 -1 -9 0 -7Z", "lvbrkl", "translate(-2 1) rotate(-10)")
-                + half(f"M{crack}C9 0 11 -6 6.5 -9C3.5 -11 1 -9 0 -7Z", "lvbrkr", "translate(2 1) rotate(10)") + '</g>')
-    if k == "smoke":
-        wisp = lambda x, y, d: f'<g{A("lvrise", 2.4, 6, d)}>{L(f"M{x} {y}q5 -5 0 -10t0 -10", 2.6)}</g>'
-        return (L("M-3.6 7.2Q-1 8.8 2 7.4", 1.6, ink) + f'<g transform="translate(1.6 7.6) rotate(14)"><rect x="0" y="-2" width="21" height="4" rx="1" fill="#fff" stroke="{ink}" stroke-width=".9"/>'
-                f'<rect x="0" y="-2" width="6" height="4" rx="1" fill="#d98a3d" stroke="{ink}" stroke-width=".9"/><g{A("lvtw", .8)}><rect x="19" y="-2" width="3.6" height="4" rx="1.4" fill="#ff5a36"/></g></g>'
-                + wisp(28, 4, 0) + wisp(33, -8, 1.2) + tw(star(-10, -7, 4, "#fff"), .4))
+        crack = "L-3.6 -5.6L3 -1.2L-2.6 4.2L1.6 8.6L0 14"
+        go = lambda name, dur, wait, ease="linear": f"animation:{name} {dur}s {ease} {wait}s both"
+        def half(outer, name, still, shine=""):      # each half turns about the heart's foot
+            return (f'<g transform="translate(0 14)"><g transform="{still}" style="{go(name, 1.5, 1.3)}"><g transform="translate(0 -14)">'
+                    f'<path d="M0 -11{crack}{outer}Z" fill="{h}" stroke="{bg}" stroke-width=".8" stroke-linejoin="round"/>{shine}</g></g></g>')
+        shard = lambda x, y, dx, dy, a, z: (f'<g transform="translate({x} {y})"><path d="M0 -{z}L{z} {z*.7:.1f}L-{z*.8:.1f} {z*.5:.1f}Z" fill="{h}" opacity="0" '
+                                            f'style="--x:{dx}px;--y:{dy}px;--r:{a}deg;animation:lvshard .9s cubic-bezier(.15,.7,.4,1) 1.3s"/></g>')
+        gleam = '<path d="M-15 -8Q-14.4 -12.6 -10 -13.4" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2" stroke-linecap="round"/>'
+        return ('<g transform="translate(31 -32) scale(1.04)"><g style="' + go("lvhbeat", 1.3, 0) + '">'
+                + half("C-20 0 -22 -14 -11 -17C-5 -18.6 -1 -15 0 -11", "lvhl", "translate(-4.4 3) rotate(-16)", gleam)
+                + half("C20 0 22 -14 11 -17C5 -18.6 1 -15 0 -11", "lvhr", "translate(4.4 4.5) rotate(18)")
+                + f'<g opacity="0" style="animation:lvhold 1.3s linear"><path d="M0 14C-20 0 -22 -14 -11 -17C-5 -18.6 -1 -15 0 -11C1 -15 5 -18.6 11 -17C22 -14 20 0 0 14Z" fill="{h}" stroke="{bg}" stroke-width=".8"/>{gleam}<path d="M0 -11{crack}" pathLength="1" stroke-dasharray="1 2" fill="none" stroke="{bg}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" style="{go("lvhcrack", .55, .72, "ease-in")}"/></g></g>'
+                + shard(-1, -6, -9, -13, -120, 2) + shard(1, -1, 13, -9, 150, 1.7) + shard(-1, 4, -14, 2, -90, 1.5) + shard(1, 8, 11, 8, 100, 1.3) + shard(0, -9, 3, -15, 60, 1.3) + '</g>')
     if k == "emptysleeve": return at(f'<rect x="-14" y="-14" width="28" height="28" rx="3" fill="none" stroke="{c}" stroke-width="2.2" stroke-dasharray="5 4"/>', 37, -36, 1.05)
     if k == "frame":
         return at(f'<rect x="-14" y="-14" width="28" height="28" rx="2.5" fill="{c}" stroke="{ink}" stroke-width="1.4"/><rect x="-10.5" y="-10.5" width="21" height="21" fill="{h}"/><circle cx="4" cy="-4" r="3.4" fill="{lab}"/>'
@@ -430,14 +444,14 @@ def props(st, k):
     if k == "loop": return badge(L(REP, 2)) + tail
     if k == "loopoff": return badge(f'<g opacity=".55">{L(REP, 2)}</g>', None, True)
     if k == "pulse": return badge(L("M-10 0H-5L-2 -7L2 7L5 0H10", 2.4, h)) + shine
-    if k == "twin":
-        return "".join(at(f'<circle r="12" fill="{st["rec"]}" stroke="{c}" stroke-width="1.4"/><circle r="4.4" fill="{col}"/>', x, -36, 1, "lvfloat2", d) for x, col, d in ((-38, h, 1.5), (39, lab, 1.9)))
-    if k == "detective":
-        hat = (f'<path d="M-15 -12Q-15 -30 0 -30Q15 -30 15 -12Z" fill="#8a6a44" stroke="{ink}" stroke-width="1.5"/><path d="M-7 -29Q-9 -20 -8 -12M7 -29Q9 -20 8 -12M-14.4 -20H14.4" fill="none" stroke="#5d4428" stroke-width="1.3"/>'
-               f'<path d="M-25 -9Q-20 -15 -13 -14H13Q20 -15 25 -9Q12 -12.5 0 -12.5Q-12 -12.5 -25 -9Z" fill="#a5835a" stroke="{ink}" stroke-width="1.4" stroke-linejoin="round"/><path d="M0 -30l-5 -4.4v5.6zM0 -30l5 -4.4v5.6z" fill="{h}" stroke="{ink}" stroke-width="1"/>')
-        glass = L("M14 3L22 14", 5.4, ink) + L("M14 3L22 14", 3, "#a5835a") + f'<circle cx="9.5" cy="-3" r="7.4" fill="#cfeaff" fill-opacity=".28" stroke="{ink}" stroke-width="3.6"/><circle cx="9.5" cy="-3" r="7.4" fill="none" stroke="{c}" stroke-width="2"/>'
-        step = lambda x, y, a: f'<g transform="translate({x} {y}) rotate({a})" fill="{c}"><ellipse cy="-2.4" rx="2.7" ry="3.9"/><ellipse cy="4.2" rx="1.9" ry="2"/></g>'
-        return hat + glass + "".join(tw(step(*p), i * .2) for i, p in enumerate(((26, -31, 38), (36, -30, 38), (35, -43, 38), (46, -42, 38), (45, -55, 38))))
+    if k == "venn":              # two sounds, and what they share
+        return at(f'<circle cx="-6" r="11" fill="{st["heart"]}" fill-opacity=".8"/><circle cx="6" r="11" fill="{lab}" fill-opacity=".8"/><path d="M0 -9.2A11 11 0 0 1 0 9.2A11 11 0 0 1 0 -9.2Z" fill="{c}"/>') + tail
+    if k == "crate":             # leaning over a crate of sleeves, flipping through them
+        cols = [h, "#5fa8a0", lab, c, "#8f7bc4"]
+        sleeve = lambda i, x: (f'<g transform="translate({x} 27)"><g style="animation:lvflip 3s ease-in-out {i*.6:.1f}s infinite both"><rect x="-11" y="0" width="22" height="26" rx="1.6" fill="{cols[i]}" stroke="{ink}" stroke-width="1.3"/>'
+                               f'<circle cy="8.5" r="4.6" fill="#1a1210" fill-opacity=".8"/><circle cy="8.5" r="1.5" fill="{cols[i]}"/></g></g>')
+        slat = lambda y: f'<rect x="-45" y="{y}" width="90" height="9.4" rx="1.6" fill="#b07d46" stroke="{ink}" stroke-width="1.4"/><path d="M-36 {y+3.2}H-8M4 {y+6}H34" stroke="#8a5c2e" stroke-width="1" stroke-linecap="round"/>'
+        return "".join(sleeve(i, x) for i, x in enumerate((-31, -15.5, 0, 15.5, 31))) + slat(41.5) + slat(52) + "".join(f'<rect x="{x}" y="39.5" width="6.5" height="24" rx="1" fill="#96673a" stroke="{ink}" stroke-width="1.3"/>' for x in (-46, 39.5))
     if k == "plug":
         return at(L("M-16 14C-8 14 -9 2 -5 -1", 2.4) + f'<path d="M-8 -5L2 5L7 0A7 7 0 0 0 -3 -10Z" fill="{lab}" stroke="{ink}" stroke-width="1.2"/>' + L("M3 -9l4 -4M7 -5l4 -4", 2.4) + L("M13 2l3 1M4 -17l-1 -3M12 -14l2 -2", 1.6, h), 36, -34, 1.15, "lvshk", .8)
     if k == "dust":
@@ -452,11 +466,17 @@ def props(st, k):
                   + L("M0 -9C-10 -10 -11 -19 -5 -18C-1 -17 0 -12 0 -9C0 -12 1 -17 5 -18C11 -19 10 -10 0 -9", 2.4, h)) + shine
     if k == "search":
         return at(L("M6 6L14 14", 6, ink) + L("M6 6L14 14", 3.4, lab) + f'<circle r="10" fill="{c}" fill-opacity=".22" stroke="{ink}" stroke-width="4.6"/><circle r="10" fill="none" stroke="{c}" stroke-width="2.6"/>' + L("M-5 -3A6 6 0 0 1 0 -6.4", 1.4)) + shine
-    if k == "disguise":          # joke-shop glasses, nose and moustache
-        brow = lambda s: f'<path d="M{s*3} -9.5Q{s*9} -15 {s*15.5} -9Q{s*9} -11 {s*3.4} -7.4Z" fill="{dark}"/>'
-        return ("".join(f'<circle cx="{x}" cy="-2.5" r="5.8" fill="#fff" fill-opacity=".2" stroke="{dark}" stroke-width="2"/>' for x in (-8, 8)) + L("M-2.4 -3.4Q0 -5 2.4 -3.4M-13.8 -3.4L-18.6 -5M13.8 -3.4L18.6 -5", 1.8, dark)
-                + f'<g{A("lvshk", 1.2)}>{brow(-1)}{brow(1)}</g><path d="M-2 -3Q-5 5 -3.4 6.4Q0 8.4 3.4 6.4Q5 5 2 -3Z" fill="#f0a58c" stroke="{dark}" stroke-width="1"/>'
-                f'<path d="M0 7.4Q-5 5.4 -11.5 11.4Q-5 14.6 0 10.8Q5 14.6 11.5 11.4Q5 5.4 0 7.4Z" fill="{dark}"/>') + at(f'<text text-anchor="middle" y="6" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="17" fill="{c}">?</text>', 34, -34, 1) + shine
+    if k == "trench":            # collar up, hat down, eyes everywhere
+        tan, fold, deep = "#cba36c", "#b0854f", "#7d5a32"
+        P = lambda d, f, w=1.4: f'<path d="{d}" fill="{f}" stroke="{ink}" stroke-width="{w}" stroke-linejoin="round"/>'
+        ln = lambda d, w=1.2: f'<path d="{d}" fill="none" stroke="{deep}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"/>'
+        side = lambda i: f'<g transform="scale({i} 1)">{i and P("M-20 13L-37 -12Q-39 -17 -34 -18L-26 -17Q-22 -15 -21.5 -9L-18.5 8Z", tan)}{P("M-37 -1L-20 9L0 37L-11 47L-20 33L-31 35Z", fold)}{ln("M-44 19L-31 13")}</g>'
+        coat = (P("M-49 66C-52 40 -49 18 -36 6L0 36L36 6C49 18 52 40 49 66Z", tan) + ln("M0 37V66") + side(1) + side(-1)
+                + P("M-51 51H51V59.5H-51Z", fold) + f'<rect x="-6" y="49.4" width="12" height="11.8" rx="1.6" fill="none" stroke="{deep}" stroke-width="2.4"/>'
+                + "".join(f'<circle cx="{x}" cy="{y}" r="2.1" fill="{deep}"/>' for x, y in ((-11, 49 - 5), (11, 49 - 5))))
+        look = "".join(f'<ellipse cx="{x}" cy="-1.4" rx="5.4" ry="4.4" fill="#fff"/>' for x in (-8, 8)) + f'<g style="animation:lvshifty 3.2s ease-in-out infinite both"><circle cx="-8" cy="-.8" r="2.5" fill="{dark}"/><circle cx="8" cy="-.8" r="2.5" fill="{dark}"/></g>'
+        hat = (P("M-18 -12C-19 -26 -17 -37 -9 -38Q-4 -38.6 0 -35Q4 -38.6 9 -38C17 -37 19 -26 18 -12Z", "#6b4d2e") + f'<path d="M-18.4 -19Q0 -15 18.4 -19L18 -11H-18Z" fill="{dark}"/>' + P("M-33 -9.5Q-20 -14 0 -13.4Q20 -14 33 -9.5Q22 -3.2 0 -4.6Q-22 -3.2 -33 -9.5Z", "#7d5b38"))
+        return coat + look + hat
     return ""
 
 def extras(st, kind):
@@ -804,8 +824,8 @@ def draw_pixel(st, mood):
 FALLBACK = {"shufoff": "puzzled", "endoff": "sleepy", "heartoff": "puzzled", "hpfoam2": "headphones", "hpfoam3": "headphones", "hpfoam4": "headphones", "hpclassic": "headphones", "hpstudio": "headphones", "hpfoam": "headphones", "hppop": "headphones", "earbuds": "headphones", "bopping": "humming", "heartseyes": "inlove", "kiss": "inlove", "hug": "inlove", "needle": "deck", "platter": "deck",
             "cool": "content", "shy": "content", "sorry": "puzzled", "excited": "discovery", "download": "thinking", "dlring": "thinking", "dlcloud": "thinking", "dlstack": "thinking", "shuffle": "wink", "offline": "puzzled"}
 FALLBACK.update({"asleep": "sleepy", "endless": "content", "quote": "singing", "saved": "content", "tick": "content", "swap": "thinking", "friend": "discovery", "sad": "puzzled", "sadalert": "puzzled",
-                 "queue": "humming", "breaking": "puzzled", "smoke": "content", "empty": "thinking", "frame": "discovery", "loop": "humming", "loopoff": "sleepy", "pulse": "content", "twin": "thinking",
-                 "detective": "thinking", "unplugged": "puzzled", "dust": "sleepy", "yawn": "sleepy", "gift": "discovery", "search": "thinking", "alert": "puzzled", "coolinf": "content", "disguise": "wink"})
+                 "queue": "humming", "breaking": "puzzled", "dusted": "puzzled", "empty": "thinking", "frame": "discovery", "loop": "humming", "loopoff": "sleepy", "pulse": "content", "venn": "thinking",
+                 "crate": "thinking", "unplugged": "puzzled", "dust": "sleepy", "yawn": "sleepy", "gift": "discovery", "search": "thinking", "alert": "puzzled", "coolinf": "content", "trench": "wink"})
 def draw(st, mood):
     m = st["mode"]
     if m in ("pixel", "glass") and mood[0] in FALLBACK:      # the sprite and the leaded glass only have the original twelve poses
@@ -818,9 +838,32 @@ def draw(st, mood):
         over = '<g opacity=".18">' + "".join(f'<rect x="-64" y="{y}" width="128" height="1" fill="#000"/>' for y in range(-64, 64, 3)) + '</g>'
     return inner + over
 
+_dust = [0]
+def crumble(st, inner):
+    """All of him turns to dust: a ragged edge sweeps across, and every speck it frees blows away. Plays once and leaves nothing."""
+    _dust[0] += 1; mid = f"lv-dust{_dust[0]}"; rnd = random.Random(11)
+    START, LONG = .9, 2.3
+    edge = "".join(f'<rect x="{x:.1f}" y="{y:.1f}" width="{z:.1f}" height="{z:.1f}" transform="rotate({rnd.randrange(90)} {x:.1f} {y:.1f})"/>'
+                   for x, y, z in ((rnd.random() ** 1.7 * 34 - 2, rnd.uniform(-82, 82), rnd.uniform(1.6, 5)) for _ in range(210)))
+    lab = st["lab"] if str(st["lab"]).startswith("#") else "#E2A54E"
+    tones = ["#a79c90", "#7d736a", "#c9bfb3", "#5f5750"]
+    motes, ca, sa = "", math.cos(math.radians(-24)), math.sin(math.radians(-24))
+    for _ in range(120):
+        a, d = rnd.uniform(0, 2 * math.pi), 46 * math.sqrt(rnd.random())
+        x, y = d * math.cos(a), d * math.sin(a)
+        along = x * ca + y * sa                                   # when the edge gets here
+        wait = START + LONG * (70 - along) / 188 + rnd.uniform(-.05, .12)
+        dx, dy = rnd.uniform(16, 52), rnd.uniform(-44, -8)
+        col = lab if d < 20 else rnd.choice(tones); z = rnd.uniform(1.3, 3.4)
+        still = f' transform="translate({dx*.4:.0f} {dy*.4:.0f})" opacity="{.8 if along > 6 else 0}"'
+        motes += (f'<g transform="translate({x:.1f} {y:.1f})"><rect x="{-z/2:.1f}" y="{-z/2:.1f}" width="{z:.1f}" height="{z*rnd.uniform(.6, 1):.1f}" rx=".5" fill="{col}"{still} '
+                  f'style="--x:{dx:.0f}px;--y:{dy:.0f}px;--r:{rnd.randrange(-200, 200)}deg;animation:lvmote {rnd.uniform(1, 1.7):.2f}s cubic-bezier(.3,.1,.5,1) {wait:.2f}s both"/></g>')
+    return (f'<mask id="{mid}" maskUnits="userSpaceOnUse" x="-64" y="-64" width="128" height="128"><g transform="rotate(-24)" fill="#fff"><g transform="translate(-6 0)" style="animation:lvsweep {LONG}s linear {START}s both">'
+            f'<rect x="-400" y="-120" width="400" height="240"/>{edge}</g></g></mask><g mask="url(#{mid})">{inner}</g>{motes}')
+
 def svg(st, mood, size):
     return (f'<svg class="lv" viewBox="-64 -64 128 128" width="{size}" height="{size}" aria-hidden="true" '
-            f'style="display:block;overflow:hidden">{draw(st, mood)}</svg>')
+            f'style="display:block;overflow:hidden">{crumble(st, draw(st, mood)) if mood[0] == "dusted" else draw(st, mood)}</svg>')
 
 
 # ---------------------------------------------------------------- which style for which signal
@@ -863,7 +906,7 @@ SPOT_POSES = ("shufoff", "endoff", "heartoff", "sleepy", "discovery", "puzzled",
 
 def pose_set(key, size=48):
     st = BY_KEY.get(key) or BY_KEY["app"]
-    same = lambda p: st["mode"] in ("pixel", "glass") and p in FALLBACK       # these two draw the original twelve: send each once
+    same = lambda p: st["mode"] in ("pixel", "glass") and p in FALLBACK and p != "dusted"       # these two draw the original twelve: send each once
     base = tuple(m[0] for m in MOODS if m[0] not in SPOT_POSES) if st["mode"] in ("pixel", "glass") else ()
     return {"style": st["key"], "bg": st["bg"], "poses": {p: "=" + FALLBACK[p] if same(p) else svg(st, POSE_ALL[p], size) for p in SPOT_POSES + base}}
 

@@ -1730,6 +1730,7 @@ function removeTrack(t) {
   undo = () => { t.removed = false; list.splice(at, 0, t); renderShelf(); persist(); };
   toast('Removed ' + t.title, 'Undo', false, 'breaking', { song: t, id: t.id, key: 'removed ' + (sig?.file || ''), many: n => `Removed ${n} songs` });
 }
+const ONCE = ["breaking", "dusted"];      // these play once, so a repeat plays them again
 let toastTimer, toastRun = { key: '', ids: new Set(), songs: [], undo: null };
 /* o.song: its cover sits beside the words. o.key, o.id and o.many: the same thing again while the popup is up counts up in place, and Undo takes back all of it */
 function toast(msg, btn, sticky, pose, o = {}) {
@@ -1739,7 +1740,7 @@ function toast(msg, btn, sticky, pose, o = {}) {
   if (btn) { const last = undo, before = toastRun.undo; if (more && before) undo = async () => { await last?.(); await before(); }; toastRun.undo = undo; }
   $('toastMsg').textContent = msg; $('toastBtn').hidden = !btn; $('toastBtn').textContent = btn || '';
   const tl = $('toastLeo');
-  if (!(more && tl.dataset.pose === pose)) { tl.hidden = true; tl.innerHTML = ''; }
+  if (!(more && tl.dataset.pose === pose && !ONCE.includes(pose))) { tl.hidden = true; tl.innerHTML = ''; }
   tl.dataset.pose = pose || '';
   if (pose && tl.hidden) leoSpot(pose).then(h => { if (h && $('toastMsg').textContent === msg) { tl.innerHTML = h.svg; tl.style.background = h.bg; tl.hidden = false; } });
   const tc = $('toastArt'), seen = new Set(), songs = toastRun.songs.filter(x => x && x.title && !seen.has(name(x)) && seen.add(name(x))).slice(-3);
@@ -2187,7 +2188,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-22.3';
+const PAGE_VERSION = '2026-12-22.4';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2869,7 +2870,7 @@ function blockArtist(artist) {
 function setPrivate(on) {
   privateOn = on; try { localStorage.setItem('curator-private', on ? '1' : '0'); } catch {}
   $('privChip').hidden = !on;
-  toast(on ? 'Private listening: nothing you play now shapes your taste' : 'Private listening off', null, false, on ? 'disguise' : 'discovery');
+  toast(on ? 'Private listening: nothing you play now shapes your taste' : 'Private listening off', null, false, on ? 'trench' : 'discovery');
 }
 
 /* ---------------- listening: plays, finishes, skips and rewinds, for the taste model */
@@ -3264,7 +3265,7 @@ function playlistMenu(s) {
     { label: 'Make a page to send…', icon: '', act: () => openSharePage(s) },
     { label: 'Export as M3U', icon: '', act: () => exportM3u({ what: 'playlist', file: s.file }) },
     { label: s.private ? 'Let it shape my taste again' : 'Keep private (doesn’t shape my taste)', icon: '◌', on: !!s.private,
-      act: async () => { try { await api('/api/private', { file: s.file, on: !s.private }); await refresh(sig?.file); toast(s.private ? s.title + ' shapes your taste again' : s.title + ' is private: playing it won’t change your taste', null, false, s.private ? 'discovery' : 'disguise'); } catch (e) { oops(e); } } },
+      act: async () => { try { await api('/api/private', { file: s.file, on: !s.private }); await refresh(sig?.file); toast(s.private ? s.title + ' shapes your taste again' : s.title + ' is private: playing it won’t change your taste', null, false, s.private ? 'discovery' : 'trench'); } catch (e) { oops(e); } } },
     s.playlistUrl && { label: 'Open as a YouTube playlist', icon: '', act: () => window.open(s.playlistUrl, '_blank', 'noopener') },
     s.playlistUrl && { label: 'Copy YouTube playlist link', icon: '', act: () => copy(s.playlistUrl, 'YouTube playlist link') },
     '-',
@@ -3925,7 +3926,7 @@ function renderMine() {
       '-', { label: 'Export as M3U', icon: '', act: () => exportM3u({ what: 'album', key: a.key }) },
       { label: 'Delete album…', icon: '✕', act: () => ask(`Delete “${a.title}” and its songs from your library? Songs that are also in a playlist are kept.`, null, 'Delete', async () => {
           if (sig?.album === a.key) { aud.pause(); aud.removeAttribute('src'); delete aud.dataset.id; }
-          await api('/api/album-delete', { key: a.key }); toast('Deleted ' + a.title, null, false, 'smoke'); loadAlbums(); }) }] }));
+          await api('/api/album-delete', { key: a.key }); toast('Deleted ' + a.title, null, false, 'dusted'); loadAlbums(); }) }] }));
     box.appendChild(c);
   });
 }
@@ -4261,7 +4262,7 @@ function soundRows(box, r) {
   box.appendChild(ol);
 }
 async function soundsLike(t) {
-  closeMenus(); const box = $('apvBody'); box.innerHTML = '<p class="aempty">Comparing your songs…</p>'; leoInto(box.firstChild, 'twin', true); $('apv').classList.add('on');
+  closeMenus(); const box = $('apvBody'); box.innerHTML = '<p class="aempty">Comparing your songs…</p>'; leoInto(box.firstChild, 'venn', true); $('apv').classList.add('on');
   let r; try { r = await api('/api/sound-find?' + new URLSearchParams({ id: t.id })); } catch (e) { closeAlbumPreview(); oops(e, () => soundsLike(t)); return; }
   box.innerHTML = ''; const top = el('div', 'apvTop'), d = el('div');
   d.append(el('b', null, 'Sounds like ' + t.title), el('small', null, r.deep ? 'From your library, closest first, by deep listening' : 'From your library, closest first, by tempo, key, energy and timbre'));
@@ -4755,7 +4756,7 @@ async function restoreList(file, title) {
   try { const r = await api('/api/restore', { file }); await refresh(sig?.file); if (document.body.classList.contains('athome')) renderHome(); toast(`${r.title} is back`, null, false, 'kiss'); return true; }
   catch (e) { oops(e, () => restoreList(file, title), `Couldn’t restore ${title}: `); return false; }
 }
-function deletedToast(title, r) { undo = () => restoreList(r.to, title); toast('Deleted ' + title, 'Undo', false, 'smoke', { id: r.to, key: 'deleted', many: n => `Deleted ${n} playlists` }); }
+function deletedToast(title, r) { undo = () => restoreList(r.to, title); toast('Deleted ' + title, 'Undo', false, 'dusted', { id: r.to, key: 'deleted', many: n => `Deleted ${n} playlists` }); }
 async function showDeletedLink() {
   let d; try { d = (await api('/api/deleted')).deleted; } catch { return; }
   let b = $('delLink'); if (!b) { b = el('button', 'arMore'); b.id = 'delLink'; b.onclick = openDeleted; $('grid').after(b); }
@@ -4780,7 +4781,7 @@ async function openSongFix(t, why) {
   $('apv').classList.remove('wide'); artistPage = null; $('apv').classList.add('on'); box.innerHTML = '';
   const top = el('div', 'apvTop'), d = el('div'); d.append(el('b', null, 'Not the right song?'), el('small', null, label)); top.appendChild(d); box.appendChild(top);
   if (why?.why) box.appendChild(el('p', 'shnote', why.why.replace(/[.!?]?$/, m => m || '.')));
-  const ol = el('div', 'apvList fixopts'); { const w = el('p', 'aempty', 'Looking on YouTube…'); leoInto(w, 'detective', true); ol.appendChild(w); }
+  const ol = el('div', 'apvList fixopts'); { const w = el('p', 'aempty', 'Looking on YouTube…'); leoInto(w, 'crate', true); ol.appendChild(w); }
   const use = async (id, extra) => {
     try { const r = await api('/api/right-song', { id: t.id, label, new: id, ...extra }); closeAlbumPreview(); healed.add(r.id);
       if (extra?.ok) toast('Kept as it is', null, false, 'kiss'); else if (handleDl(r)) toast('Getting the right one', null, false, 'download');
