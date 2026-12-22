@@ -5,7 +5,7 @@ How it works, in short:
   says hello on port 8780 (a broadcast) so they can find it. The player page itself stays on this device only.
 - Pairing, once: one device shows a 6-digit code, you type it on the other. The code never crosses the network;
   both sides prove they know it, and the pair then shares a secret that signs every request between them.
-- Syncing: each paired device links one profile on each side. Playlists are notes, merged song by song against
+- Syncing: each paired device links one profile on each side, and the others too if "all profiles" is on. Playlists are notes, merged song by song against
   the version both last agreed on, so a heart on the phone and a new song on the PC both survive. Listening
   logs are combined. A few player settings follow whichever device changed them last. Songs can copy too.
 - Sending: any nearby Curator can be offered a playlist or a whole profile; the other side has to accept it.
@@ -564,6 +564,7 @@ class Sync:
         c.setdefault("name", default_name(self.android))
         c.setdefault("enabled", False)
         c.setdefault("songs", False)
+        c.setdefault("all", False)                   # offer paired devices every profile, not only the linked one
         c.setdefault("peers", {})
         c.setdefault("prefs", {"ts": 0, "data": {}})
         return c
@@ -589,9 +590,10 @@ class Sync:
                 peers.append({"id": k, "name": p["name"], "here": any(n["id"] == k for n in near),
                               "last": p.get("last", ""), "result": p.get("result", ""), "ok": p.get("ok", True),
                               "addr": p.get("addr", ""),
-                              "profile": self.h["profile_name"](p.get("profile")), "theirs": p.get("their_profile", "")})
+                              "profile": self.h["profile_name"](p.get("profile")), "theirs": p.get("their_profile", ""),
+                              "more": [n for n in (self.h["profile_name"](x) for x in (p.get("links") or {}).values()) if n]})
             return {"enabled": self.cfg["enabled"], "running": self.running, "id": self.cfg["id"], "name": self.cfg["name"],
-                    "ip": my_ip() if self.running else "", "songs": self.cfg["songs"], "nearby": near, "peers": peers,
+                    "ip": my_ip() if self.running else "", "songs": self.cfg["songs"], "all": self.cfg["all"], "nearby": near, "peers": peers,
                     "pin": self.pin["code"] if self.pin and self.pin["until"] > now else "",
                     "pinLeft": int(self.pin["until"] - now) if self.pin and self.pin["until"] > now else 0,
                     "offers": [{k: o[k] for k in ("id", "from", "kind", "title", "size")} for o in self.offers],
@@ -837,10 +839,14 @@ class Sync:
             self.cfg["peers"].pop(pid, None)
             self._save()
         shutil.rmtree(self.dir / "base" / pid, ignore_errors=True)
+        for f in (self.dir / "base").glob(f"{pid}-*.json"):        # what the extra profiles had agreed
+            store.remove(f)
 
     # ----- what a profile holds, as files
-    def _folder(self, pid_peer):
-        p = self.h["profile_paths"](self.cfg["peers"][pid_peer].get("profile"))
+    def _folder(self, pid_peer, uid=""):
+        """uid: one of the other profiles synced with that device; without it, the linked one."""
+        peer = self.cfg["peers"][pid_peer]
+        p = self.h["profile_paths"]((peer.get("links") or {}).get(uid) if uid else peer.get("profile"))
         if not p:
             raise ValueError("The profile this device syncs no longer exists.")
         return Path(p[0]), Path(p[1])
@@ -991,6 +997,9 @@ class Sync:
             for p in self.cfg["peers"].values():
                 if p.get("cursor", "") > oldest:
                     p["cursor"] = oldest
+                for u, at in (p.get("cursors") or {}).items():
+                    if at > oldest:
+                        p["cursors"][u] = oldest
         return added
 
     # ----- player settings that follow you
@@ -1024,6 +1033,63 @@ class Sync:
             except OSError:
                 pass
         return ids
+
+    # ----- the other profiles: matched by an id of their own, and made where they're missing
+    def _offered(self, pid):
+        """This device's profiles for that one, beside the linked one: all of them if that's switched on, else those already shared."""
+        if "profiles" not in self.h:
+            return []
+        peer = self.cfg["peers"][pid]
+        links = peer.get("links") or {}
+        return [p for p in self.h["profiles"]() if p["pid"] != peer.get("profile") and (self.cfg["all"] or p["uid"] in links)]
+
+    def _linked_elsewhere(self, local):
+        return any(local in (p.get("links") or {}).values() for p in self.cfg["peers"].values())
+
+    def _link(self, pid, uid, name, by_name):
+        """Which profile here is that one: the same id, else the same name (by_name), else a new one."""
+        peer = self.cfg["peers"][pid]
+        links = peer.setdefault("links", {})
+        mine = [p for p in self.h["profiles"]() if p["pid"] != peer.get("profile")]
+        if uid in links and any(p["pid"] == links[uid] for p in mine):
+            return links[uid]
+        hit = next((p["pid"] for p in mine if p["uid"] == uid), None)
+        same = next((p["pid"] for p in mine if p["name"].casefold() == name.casefold() and not self._linked_elsewhere(p["pid"])), None)
+        if not hit and same and by_name:
+            self.h["profile_uid"](same, uid)
+            hit = same
+        if not hit:
+            taken = {p["name"].casefold() for p in self.h["profiles"]()}
+            hit = self.h["make_profile"](name if name.casefold() not in taken else f"{name} ({peer['name']})"[:40], uid)
+            self.note(f"Added the profile {name} from {peer['name']}.")
+            self.version += 1
+        links[uid] = hit
+        self._save()
+        return hit
+
+    def _extras(self, pid, theirs):
+        """Sync the other profiles, each like the linked one. Returns what to add to the result."""
+        if theirs is None:
+            return f"; to sync the other profiles too, update The Curator on {self.cfg['peers'][pid]['name']}" if self._offered(pid) else ""
+        uids = []
+        for t in theirs:
+            uid, name = re.sub(r"[^0-9a-f]", "", str(t.get("uid") or ""))[:32], str(t.get("name") or "Profile")[:40]
+            here = next((p for p in self.h["profiles"]() if p["name"].casefold() == name.casefold()), None)
+            links = self.cfg["peers"][pid].get("links") or {}
+            if len(uid) < 8 or (here and here["uid"] != uid and uid not in links and self.cfg["all"] and self._linked_elsewhere(here["pid"])):
+                continue                                 # ours is already shared under its own id: offered below, and they take that
+            self._link(pid, uid, name, by_name=self.cfg["all"])
+            uids.append(uid)
+        for p in self._offered(pid):
+            if p["uid"] not in uids:
+                self._call(pid, "/sync/profile", {"uid": p["uid"], "name": p["name"]}, timeout=20)
+                self.cfg["peers"][pid].setdefault("links", {})[p["uid"]] = p["pid"]
+                self._save()
+                uids.append(p["uid"])
+        out = ""
+        for uid in uids:
+            out += f"; {self.h['profile_name'](self.cfg['peers'][pid]['links'][uid])}: " + self._sync_body(pid, uid)
+        return out
 
     # ----- the sync itself
     def sync_with(self, pid, why="asked"):
@@ -1072,9 +1138,9 @@ class Sync:
     def _heal(self):
         """Every playlist gets a uid; copies of one playlist (same uid) are folded back into one."""
         healed = 0
-        for pid in list(self.cfg["peers"]):
+        for pid, uid in [(k, u) for k, p in list(self.cfg["peers"].items()) for u in ["", *(p.get("links") or {})]]:
             try:
-                folder = self._folder(pid)[0]
+                folder = self._folder(pid, uid)[0]
             except Exception:
                 continue
             ensure_uids(folder)
@@ -1096,22 +1162,28 @@ class Sync:
             except Exception as e:
                 self.note(f"Couldn't renumber after syncing: {e}")
 
-    def _sync_body(self, pid):
-        folder, listens = self._folder(pid)
+    def _sync_body(self, pid, uid=""):
+        folder, listens = self._folder(pid, uid)
         started = datetime.now()
         name = self.cfg["peers"][pid]["name"]
+        base_id = f"{pid}-{uid}" if uid else pid
+        cursors = self.cfg["peers"][pid].setdefault("cursors", {}) if uid else self.cfg["peers"][pid]
+        cursor_of = uid or "cursor"
+
+        def call(path, *a, **kw):                        # the same questions, about this profile
+            return self._call(pid, path + (("&" if "?" in path else "?") + "pf=" + uid if uid else ""), *a, **kw)
         self.step(name, "Comparing playlists")
         if self.h.get("backup"):
             self.h["backup"]()
         with store.NOTES:                                # nothing half-numbered is ever compared
-            mine, bases = self.manifest(folder), self._bases(pid)
-        theirs = self._call(pid, "/sync/manifest" + ("?songs=1" if self.cfg["songs"] else ""), timeout=60)
+            mine, bases = self.manifest(folder), self._bases(base_id)
+        theirs = call("/sync/manifest" + ("?songs=1" if self.cfg["songs"] else ""), timeout=60)
         if theirs.get("proto") != PROTO:
             raise ValueError(f"Update The Curator on {name} first: it syncs the older way.")
         files, their_prefs, their_songs_on = theirs["files"], theirs.get("prefs") or {}, theirs.get("songs")
         got = sent = merged = gone = back = 0
         todo = sorted(set(mine) | set(files) | set(bases), key=lambda k: (files.get(k) or mine.get(k) or {"rel": k})["rel"])
-        fetch = lambda key: store.decode(self._call(pid, "/sync/file?" + urllib.parse.urlencode({"k": key}), raw=True))
+        fetch = lambda key: store.decode(call("/sync/file?" + urllib.parse.urlencode({"k": key}), raw=True))
         sha_of = lambda key: (lambda d, x: d + "|" + csha(x) if x is not None else None)(*base_unpack(bases.get(key)))
         # A playlist deleted in the app moves to Deleted. One that has vanished altogether was more likely lost: a
         # couple are taken at their word, but several at once are put back from the other device instead.
@@ -1176,37 +1248,38 @@ class Sync:
                     send = (self._place(folder, mine, key, rel, text), text)
                     merged += 1
             if drop:
-                if self._call(pid, "/sync/delete", {"k": key, "was": t}).get("kept"):
+                if call("/sync/delete", {"k": key, "was": t}).get("kept"):
                     bases.pop(key, None)                 # it was changed there meanwhile: it comes back next time
                 else:
                     bases.pop(key, None)
                     gone += 1
             elif send:
-                self._call(pid, "/sync/put", {"k": key, "p": send[0], "text": send[1], "was": t})
+                call("/sync/put", {"k": key, "p": send[0], "text": send[1], "was": t})
                 bases[key] = base_pack(send[0], send[1])
             if k_ % 10 == 9:
-                self._save_bases(pid, bases)             # a sync cut short remembers what it had agreed
-        self._save_bases(pid, bases)
+                self._save_bases(base_id, bases)             # a sync cut short remembers what it had agreed
+        self._save_bases(base_id, bases)
         if got or merged or gone:
             self.version += 1
             self.dirty = True
         # listening: everything since a day before the last sync, both ways (repeats are recognised)
-        since = (datetime.fromisoformat(self.cfg["peers"][pid]["cursor"]) - timedelta(days=1)).isoformat(timespec="seconds") \
-            if self.cfg["peers"][pid].get("cursor") else ""
+        since = (datetime.fromisoformat(cursors[cursor_of]) - timedelta(days=1)).isoformat(timespec="seconds") if cursors.get(cursor_of) else ""
         self.step(name, "Listening history")
-        rows_in = self._call(pid, "/sync/listens?" + urllib.parse.urlencode({"since": since}), timeout=60)["rows"]
+        rows_in = call("/sync/listens?" + urllib.parse.urlencode({"since": since}), timeout=60)["rows"]
         added = self._merge_rows(listens, rows_in, folder)
-        self._call(pid, "/sync/listens", {"rows": self._rows_since(listens, since)}, timeout=60)
-        self.cfg["peers"][pid]["cursor"] = started.isoformat(timespec="seconds")
+        call("/sync/listens", {"rows": self._rows_since(listens, since)}, timeout=60)
+        cursors[cursor_of] = started.isoformat(timespec="seconds")
         if added:
             self.dirty = True                            # the notes' own play counts follow the log
-        # player settings: whichever changed last
-        if float(their_prefs.get("ts") or 0) > float(self.cfg["prefs"].get("ts") or 0):
+        # player settings: whichever changed last (these, the sounds and the picks belong to the device, not to one profile)
+        if uid:
+            pass
+        elif float(their_prefs.get("ts") or 0) > float(self.cfg["prefs"].get("ts") or 0):
             self.cfg["prefs"] = their_prefs
         elif float(self.cfg["prefs"].get("ts") or 0) > float(their_prefs.get("ts") or 0):
             self._call(pid, "/sync/prefs", self.cfg["prefs"])
         # what each device has listened to (tempo, key, sound): the phone can't listen, so the PC's measures go across
-        ears = self.h.get("sound")
+        ears = None if uid else self.h.get("sound")
         if ears and theirs.get("sound_ids") is not None:
             self.step(name, "What the songs sound like")
             mine_s, theirs_s = set(ears.ids()), set(theirs["sound_ids"])
@@ -1217,7 +1290,7 @@ class Sync:
             give = new(mine_s, theirs_s)
             if give:
                 self._call(pid, "/sync/sound-put", {"entries": ears.get(give)}, timeout=120)
-        tuner = self.h.get("tuner")                    # the engine's picks and their reasons, for self-tuning
+        tuner = None if uid else self.h.get("tuner")                    # the engine's picks and their reasons, for self-tuning
         if tuner and theirs.get("picks") is not None and theirs["picks"] != len(tuner.picks()):
             self.step(name, "What the engine has learned")
             r = self._call(pid, "/sync/picks", {"rows": tuner.picks()}, timeout=120)
@@ -1230,6 +1303,8 @@ class Sync:
             result += f"; put back {back} playlists that had gone missing on one device"
         if self.cfg["songs"] or their_songs_on:
             result += self._songs(pid, folder, theirs.get("songs_list") or {}, pull=self.cfg["songs"], push=their_songs_on)
+        if not uid and "profiles" in self.h:
+            result += self._extras(pid, theirs.get("profiles"))
         return result
 
     def _songs(self, pid, folder, theirs, pull, push):
@@ -1289,8 +1364,9 @@ class Sync:
                 if not near or now - near["seen"] > 40:
                     continue
                 try:
-                    folder = self._folder(pid)[0]
-                    sig = _sha(json.dumps(self.manifest(folder), sort_keys=True))
+                    held = lambda: _sha(json.dumps([self.manifest(self._folder(pid, u)[0]) for u in ["", *(p.get("links") or {})]
+                                                    if self.h["profile_paths"]((p.get("links") or {}).get(u) if u else p.get("profile"))], sort_keys=True))
+                    sig = held()
                 except Exception:
                     continue
                 last = p.get("last")
@@ -1298,7 +1374,7 @@ class Sync:
                 if stale or changed_at.get(pid) != sig:
                     changed_at[pid] = sig
                     if self.sync_with(pid, "auto").get("ok"):
-                        changed_at[pid] = _sha(json.dumps(self.manifest(folder), sort_keys=True))
+                        changed_at[pid] = held()
 
     # ----- continue on another device: the song, where it had got to, and what it was playing from
     def send_handoff(self, pid, d):
@@ -1439,7 +1515,19 @@ class Sync:
                     if u.path == "/sync/unpair":
                         svc.unpair(pid, tell=False)
                         return self._send({"ok": True})
-                    folder, listens = svc._folder(pid)
+                    if u.path == "/sync/profile" and "profiles" in svc.h:        # one of theirs we don't have yet
+                        uid = re.sub(r"[^0-9a-f]", "", str(d.get("uid") or ""))[:32]
+                        if len(uid) < 8:
+                            return self._send({"error": "Which profile?"}, 400)
+                        svc._link(pid, uid, str(d.get("name") or "Profile").strip()[:40] or "Profile", by_name=svc.cfg["all"])
+                        return self._send({"ok": True})
+                    uid = q.get("pf", [""])[0]
+                    if uid and (own := next((p for p in svc._offered(pid) if p["uid"] == uid), None)):      # one we offered: now it's shared
+                        svc.cfg["peers"][pid].setdefault("links", {}).setdefault(uid, own["pid"])
+                    if uid and uid not in (svc.cfg["peers"][pid].get("links") or {}):
+                        return self._send({"error": "That profile isn't shared with this device."}, 404)
+                    base_id = f"{pid}-{uid}" if uid else pid
+                    folder, listens = svc._folder(pid, uid)
                     if u.path == "/sync/manifest":
                         with store.NOTES:
                             man = svc.manifest(folder)
@@ -1452,6 +1540,8 @@ class Sync:
                         out = {"proto": PROTO, "files": man, "mtimes": mt, "prefs": svc.cfg["prefs"], "songs": svc.cfg["songs"],
                                "sound_ids": svc.h["sound"].ids() if svc.h.get("sound") else None,
                                "picks": len(svc.h["tuner"].picks()) if svc.h.get("tuner") else None}
+                        if "profiles" in svc.h and not uid:
+                            out["profiles"] = [{"uid": p["uid"], "name": p["name"]} for p in svc._offered(pid)]
                         if svc.cfg["songs"] or q.get("songs"):         # only when someone copies songs
                             out["songs_list"] = svc._song_list()
                         return self._send(out)
@@ -1465,7 +1555,7 @@ class Sync:
                                 return self._send({"error": "No such playlist here."}, 404)
                             return self._send(None, raw=cur[1].encode("utf-8"), ctype="text/markdown")
                         with store.NOTES:
-                            man, bases = {}, svc._bases(pid)
+                            man, bases = {}, svc._bases(base_id)
                             cur = svc._now_at(folder, man, key)
                             here = lsha(cur[0], cur[1]) if cur else None
                             touched = "was" in d and here != d["was"]        # changed here since they looked
@@ -1483,7 +1573,7 @@ class Sync:
                                 if cur:
                                     svc._let_go(folder, cur[0])
                                 bases.pop(key, None)
-                            svc._save_bases(pid, bases)
+                            svc._save_bases(base_id, bases)
                         svc.version += 1
                         svc.dirty = True
                         return self._send({"ok": True})

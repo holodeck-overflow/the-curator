@@ -192,27 +192,29 @@
   .wall h2{font-size:30px;font-weight:300;letter-spacing:-.015em;line-height:1.2;margin:0 0 8px;max-width:34em;color:var(--ink);text-wrap:balance}.first .wall .wp{margin:0;max-width:none;color:var(--mute);font-size:14px}
   .wall .wt{align-items:flex-end;gap:24px;margin:0 0 24px}.wall .frb{flex:none}
   .wg{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:20px 16px}.wg>*{transition:opacity .3s}.wg>.out{opacity:0}.wg .fs.wait{pointer-events:none}.wg .fs.wait .c{background:rgba(255,255,255,.05)}
-  .wbar .wn{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wbar .wr{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--mute)}
-  .wbar .wr button{all:unset;cursor:pointer;padding:8px 12px;border-radius:999px}.wbar .wr button.on{background:rgba(255,255,255,.1);color:var(--ink)}
+  .wbar .wn{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wbar .wr{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--mute)}.wbar .wr>span{margin-right:12px}
+  .wbar .wr button{all:unset;cursor:pointer;padding:8px 14px;border-radius:999px;text-align:center}.wbar .wr button.on{background:rgba(255,255,255,.1);color:var(--ink)}
   .wbar .go{all:unset;cursor:pointer;padding:12px 20px;border-radius:10px;background:var(--ink);color:#111;font-size:14px;white-space:nowrap}.wbar .go:disabled{opacity:.4;cursor:default}
   .wbar button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 
-  /* one strip along the bottom: the mini player and Generate side by side, and the page scrolls above it */
-  .wbar{position:fixed;left:0;right:0;bottom:0;z-index:5;box-sizing:border-box;display:flex;align-items:center;gap:20px;min-height:72px;padding:10px var(--edge);border-top:1px solid var(--faint);background:#141210;--edge:max(40px,calc(50vw - 560px))}
-  .wbar[hidden]{display:none}.wbar .wr button{white-space:nowrap}
-  body.docked .home{bottom:var(--dock)}body.athome.docked .hwrap{padding-bottom:max(32px,var(--end,0px))}
-  body.docked .mini{left:max(40px,calc(50vw - 560px));right:auto;bottom:7px;transform:none;box-sizing:border-box;width:300px;padding:8px 0;border-color:transparent;background:none}
-  body.docked:has(.mini.on) .wbar{padding-left:calc(var(--edge) + 324px)}
-  .mini>div{flex:1}
-  .wbar.idle .wr,.wbar.idle .go{display:none}.wbar.idle .wn{color:var(--mute)}
-  @media(max-width:1100px){.wbar .wr span{display:none}}
-  @media(max-width:900px){body.docked .mini{width:230px}body.docked:has(.mini.on) .wbar{padding-left:calc(var(--edge) + 246px)}}
-  @media(max-width:760px){
-    .wbar,body.docked:has(.mini.on) .wbar{flex-wrap:wrap;gap:4px 8px;min-height:0;padding:8px 12px}
-    .wbar:not(.led) .wn{display:none}.wbar .wn{flex:1 0 100%;font-size:13px}.wbar .wr{flex:1;gap:0}.wbar .wr button{padding:12px 10px}.wbar .go{padding:12px 14px}
-    body.docked:has(.mini.on) .wbar{padding-bottom:64px}
-    body.docked:has(.mini.on) .wbar.idle{padding-top:0}
-    body.docked .mini{left:12px;right:12px;width:auto;bottom:3px}
+  /* the panel you generate from, and the mini player: two floating panels of their own. The page ends above them and fades out, so no name is ever behind one */
+  body.docked .home{bottom:var(--dock);-webkit-mask-image:linear-gradient(#000 calc(100% - 30px),transparent);mask-image:linear-gradient(#000 calc(100% - 30px),transparent)}
+  body.docked:has(.profmenu.on) .home{-webkit-mask-image:none;mask-image:none;bottom:0}
+  body.athome.docked .hwrap{padding-bottom:max(48px,var(--end,0px))}
+  .wbar{position:fixed;left:var(--cl,40px);right:var(--cr,40px);bottom:22px;z-index:5;box-sizing:border-box;height:60px;display:flex;align-items:center;gap:24px;padding:0 8px 0 20px;border:1px solid var(--faint);border-radius:14px;background:#141210}
+  .wbar[hidden]{display:none}.wbar .wr button{white-space:nowrap}.mini>div{flex:1}
+  body.genbar .mini{left:var(--cl,40px);transform:none;box-sizing:border-box;width:290px;height:60px;border-radius:14px}
+  body.genbar:has(.mini.on) .wbar{left:calc(var(--cl,40px) + 306px)}
+  @media(max-width:1100px){body.genbar .mini{width:250px}body.genbar:has(.mini.on) .wbar{left:calc(var(--cl,40px) + 262px)}.wbar{gap:16px}.wbar .wr>span{display:none}}
+  /* no room side by side: one above the other, still two */
+  @media(max-width:900px) and (min-height:501px){
+    body.genbar .mini{left:50%;transform:translateX(-50%);width:auto;height:auto;border-radius:10px}
+    .wbar,body.genbar:has(.mini.on) .wbar{left:var(--cl,40px)}body.genbar:has(.mini.on) .wbar{bottom:94px}
+  }
+  @media(max-width:640px){
+    body.genbar .mini{left:10px;transform:none}
+    .wbar,body.genbar:has(.mini.on) .wbar{left:10px;right:10px;bottom:10px;gap:6px;padding:0 7px;border-radius:12px}body.genbar:has(.mini.on) .wbar{bottom:78px}
+    .wbar .wn{display:none}.wbar .wr{flex:1;gap:0}.wbar .wr button{padding:13px 9px}.wbar .go{padding:13px 14px}
   }
   /* once you scroll, Settings steps off the covers; it's back at the top */
   @media(max-width:1200px){body.athome.scrolled .gear:not([aria-expanded=true],:focus-visible){opacity:0;pointer-events:none}}
@@ -703,7 +705,7 @@
   .brn small{display:block;margin-top:2px;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
   .brn:focus-visible .bc,.brn[aria-pressed=true] .bc{outline:2px solid var(--ink);outline-offset:3px}
   .brtree.pick .brn:not(.lit),.brtree.pick path:not(.lit){opacity:.28}
-  .brinfo{position:sticky;bottom:calc(var(--base,0px) + 16px);margin-top:20px;background:#141210;border:1px solid var(--faint);border-radius:12px;padding:16px 18px;max-width:680px}
+  .brinfo{position:sticky;bottom:34px;margin-top:20px;background:#141210;border:1px solid var(--faint);border-radius:12px;padding:16px 18px;max-width:680px}
   .brinfo[hidden]{display:none}
   .brinfo p{margin:4px 0 0;color:var(--mute);font-size:13px;line-height:1.5}.brinfo p.trail{color:var(--ink);font-size:14px;margin:0;padding-right:28px}
   .brinfo .bracts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -988,10 +990,10 @@
     <div class="hviews" id="hviews" role="tablist" aria-label="Show">
       <button role="tab" id="vSig" class="on" aria-selected="true">Signals</button>
       <button role="tab" id="vLiked" aria-selected="false">Liked</button>
-      <button role="tab" id="vBranch" aria-selected="false">Branches</button>
+      <button role="tab" id="vBranch" aria-selected="false">Constellations</button>
       <button role="tab" id="vRecent" aria-selected="false">Recent</button>
       <button role="tab" id="vAlbums" aria-selected="false">Albums</button>
-      <button role="tab" id="vWall" aria-selected="false">Wall</button></div>
+      <button role="tab" id="vWall" aria-selected="false">Starfield</button></div>
     <div class="first" id="first">
       <div class="fl">
         <button type="button" class="seekX" id="seekX">Back to your signals</button>
@@ -1001,7 +1003,7 @@
         <button type="button" class="fplay" id="firstPlay" hidden>Play these while you wait</button>
         <form id="firstForm"><span class="fa" id="firstArt" hidden></span><input id="firstIn" placeholder="Song and artist, or a link" aria-label="A song you love" autocomplete="off"><button type="submit" id="firstGo">Generate</button>
           <div class="finds" id="firstFinds" aria-live="polite"></div></form>
-        <div class="fmore"><span>Already have something?</span><button type="button" id="fHist">Bring your history</button><button type="button" id="fWall">Browse the wall</button><button type="button" id="fCode">Add a share code</button><button type="button" id="fProf">Import a profile</button><button type="button" id="fSync">Sync another device</button><button type="button" id="fAlb">Download an album</button></div>
+        <div class="fmore"><span>Already have something?</span><button type="button" id="fHist">Bring your history</button><button type="button" id="fWall">Browse the starfield</button><button type="button" id="fCode">Add a share code</button><button type="button" id="fProf">Import a profile</button><button type="button" id="fSync">Sync another device</button><button type="button" id="fAlb">Download an album</button></div>
       </div>
       <div class="fr">
         <div id="firstQuiz"></div>
@@ -1014,7 +1016,7 @@
     <div class="branches" id="branches" role="tabpanel" aria-label="Where your signals came from"></div>
     <div class="liked" id="liked" role="tabpanel" aria-label="Liked songs"></div>
     <div class="recent" id="recent" role="tabpanel" aria-label="Recently played"></div>
-    <div class="browse wall" id="browse" role="tabpanel" aria-label="The wall"></div>
+    <div class="browse wall" id="browse" role="tabpanel" aria-label="The starfield"></div>
     <div class="albums" id="albums" role="tabpanel" aria-label="Albums">
       <form class="afind" id="afind"><input id="afindIn" type="search" placeholder="Find an artist to download their albums" autocomplete="off" aria-label="Find an artist">
         <button type="submit">Find</button></form>
@@ -2371,7 +2373,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-22.16';
+const PAGE_VERSION = '2026-12-22.17';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2799,10 +2801,13 @@ function layFloats() {
   const R = document.documentElement.style, H = innerHeight, home = document.body.classList.contains('athome'), T = $('toast'), G = $('growing');
   const seen = e => e && e.getClientRects().length ? e.getBoundingClientRect() : null, bars = home ? [$('mini'), $('wbar')].map(seen).filter(Boolean) : [];
   const base = bars.length ? Math.round(H - Math.min(...bars.map(b => b.top))) : 0, g = seen(G), gh = g && G.childElementCount ? g.height : 0;
+  const col = document.querySelector('.hwrap').getBoundingClientRect(), pad = parseFloat(getComputedStyle(document.querySelector('.hwrap')).paddingLeft);
+  if (home) { R.setProperty('--cl', Math.round(col.left + pad) + 'px'); R.setProperty('--cr', Math.round(innerWidth - col.right + pad) + 'px'); }
+  document.body.classList.toggle('docked', !!base); R.setProperty('--dock', base + 10 + 'px');
   let gb = 20; if (gh && home && bars.some(b => b.left < 20 + g.width + 12)) gb = base + 12;
   G.style.bottom = gb + 'px';
-  const page = document.querySelector('.hwrap').getBoundingClientRect().left + 40, over = home && gh && page < 20 + g.width;      // it reaches over the page itself
-  R.setProperty('--base', base + 'px'); R.setProperty('--end', Math.max(document.body.classList.contains('docked') ? 0 : base, over ? gb + gh - (document.body.classList.contains('docked') ? base : 0) : 0) + 40 + 'px');
+  const over = home && gh && col.left + pad < 20 + g.width;      // it reaches over the page itself
+  R.setProperty('--base', base + 'px'); R.setProperty('--end', (over ? Math.max(0, gb + gh - base) : 0) + 40 + 'px');
   T.style.left = '';
   if (dialogOpen()) T.style.bottom = '16px';
   else if (home) {                                                                     // clear of the generating box: beside it if there's room, or above it
@@ -3114,11 +3119,11 @@ function drawWall(w) {
   const said = w.line && w.line[0].toUpperCase() + w.line.slice(1) + '.';
   if (page) {
     const who = a => andList([...new Set(a.map(l => l.split(' — ')[0]))]), others = w.around.filter(l => !w.yours.includes(l)), from = !w.around.length ? '' : !others.length ? 'artists you love: ' + who(w.yours) : who(others) + (w.yours.length ? ', and from your own favourites ' + who(w.yours) : '');
-    words.append(el('h2', null, w.likes ? 'What you’ve liked here.' : said || 'Have a look around.'), el('p', 'wp', w.likes ? 'Each is a nudge until you hear it to the end or keep it in a playlist. Then it counts like a thumbs up.' : from && !w.waiting ? `Looking around ${from}. Tap up to four to lean the wall and generate from them.` : 'Tap up to four to lean the wall and generate from them.'));
+    words.append(el('h2', null, w.likes ? 'What you’ve liked here.' : said || 'Have a look around.'), el('p', 'wp', w.likes ? 'Each is a nudge until you hear it to the end or keep it in a playlist. Then it counts like a thumbs up.' : from && !w.waiting ? `Looking around ${from}. Tap up to four to pull it their way and generate from them.` : 'Tap up to four to pull it their way and generate from them.'));
     acts.append(w.likes ? textLink('Save them as a playlist', keepLikes) : textLink('Show others', () => { if (w.busy) return; w.ask = browseAsk(w); w.tiles = [...w.picks]; fillWall(w); }));
   } else {
     words.append(el('h2', null, said || (w.kind === 'history' ? 'You played these most.' : 'Anything here you love?')),
-      el('p', 'wp', w.kind === 'history' ? 'Tap up to four that still hold. Artists you haven’t played come in around them.' : 'Tap up to four you love. The wall leans towards them.'));
+      el('p', 'wp', w.kind === 'history' ? 'Tap up to four that still hold. Artists you haven’t played come in around them.' : 'Tap up to four you love, and more like them come in.'));
     acts.append(textLink('Show others', () => { if (!w.busy) fillWall(w); }), textLink(w.kind === 'quiz' ? 'Start again' : 'Back', w.kind === 'history' ? () => showHistory() : quizAgain));
   }
   top.append(words, acts); g.setAttribute('aria-busy', !!w.waiting);
@@ -3157,8 +3162,8 @@ async function showHistory(h) {
   if (h.source) {
     const a = el('div', 'hin'), f = el('span', 'frh inl');
     f.append(textLink('Forget it', () => ask('Forget your history? Your signals stay as they are.', null, 'Forget it', async () => { showHistory(await api('/api/history', { action: 'forget' })); })));
-    a.append(btn('Show me the wall', () => openWall('history'), true), f); box.append(a, el('p', null, 'Bringing in another replaces it.'));
-  } else box.append(el('p', null, 'The artists you’ve played most become a wall to start from. They count as mild likes, and songs you already know won’t be suggested.'));
+    a.append(btn('Show me the starfield', () => openWall('history'), true), f); box.append(a, el('p', null, 'Bringing in another replaces it.'));
+  } else box.append(el('p', null, 'The artists you’ve played most become a starfield to start from. They count as mild likes, and songs you already know won’t be suggested.'));
   const seg = el('div', 'hs'); [['lastfm', 'Last.fm'], ['listenbrainz', 'ListenBrainz']].forEach(([k, l]) => { const b = textLink(l, () => { histBy = k; showHistory(h); }); b.classList.toggle('on', histBy === k); b.setAttribute('aria-pressed', histBy === k); seg.append(b); });
   box.append(seg);
   if (histBy === 'lastfm' && !h.key) { const p = el('p', null, 'Last.fm needs a free key first. '), s = el('span', 'frh inl'); s.append(textLink('Add it in Settings', () => $('gear').click())); p.append(s); box.append(p); }
@@ -4716,8 +4721,8 @@ function branchNode(n, small) {
 function renderBranches() {
   const box = $('branches'); const keep = brOpen; box.innerHTML = ''; brOpen = null;
   const nodes = branchData(), roots = nodes.filter(n => !n.up), trees = roots.filter(n => n.kids.length), solo = roots.filter(n => !n.kids.length);
-  box.appendChild(el('p', 'brnote', trees.length ? 'Each branch leads from a playlist to one you generated from it. The more songs you liked in it, the thicker the branch. Pick one to see how you got there.'
-    : 'When you generate a new signal from a song in one of your playlists, it branches off here. Open a playlist, right-click or hold a song, and choose Generate a new signal from it.'));
+  box.appendChild(el('p', 'brnote', trees.length ? 'Each line leads from a playlist to one you generated from it. The more songs you liked in it, the thicker the line. Pick one to see how you got there.'
+    : 'When you generate a new signal from a song in one of your playlists, it joins up here. Open a playlist, right-click or hold a song, and choose Generate a new signal from it.'));
   const tree = el('div', 'brtree'), info = el('div', 'brinfo'); info.hidden = true; info.setAttribute('aria-live', 'polite');
   const pick = n => {
     const same = !n || brOpen === n.s.file; brOpen = same ? null : n.s.file;
@@ -4888,13 +4893,12 @@ async function lookGenre(w, text) {
   setFilter(w, 'Genre', f[0]);
 }
 const timeNow = () => { const h = new Date().getHours(), d = new Date().getDay(); return h < 5 || h >= 23 ? 'Past midnight' : h < 9 ? 'First light' : h < 13 ? (d === 0 ? 'Sunday morning' : 'First light') : h < 18 ? 'Afternoon' : h < 21 ? 'Dinner' : d === 5 || d === 6 ? 'Going out' : 'Past midnight'; };
-/* which wall is on screen, and the strip that goes with it */
+/* which wall is on screen, and the panel that goes with it */
 const dockWall = () => $('browse').getClientRects().length ? bw : $('wall').getClientRects().length ? wall : null;
 function dock() {
   const w = dockWall(), b = $('wbar'); if (w && dock.w !== w) return drawBar(w);
-  const can = !!w && !!(w.picks.length || w.ask.answers?.length);        // nothing to generate from yet: only the mini player's strip
-  b.classList.toggle('idle', !can); b.hidden = !w || !(can || $('mini').classList.contains('on'));
-  document.body.classList.toggle('docked', !b.hidden); document.body.style.setProperty('--dock', b.offsetHeight + 'px');
+  b.hidden = !w || !(w.picks.length || w.ask.answers?.length);           // nothing to generate from yet: no panel
+  document.body.classList.toggle('genbar', !b.hidden); layFloats();
 }
 { const ro = new ResizeObserver(dock); ['browse', 'wall', 'wbar', 'mini'].forEach(id => ro.observe($(id), { box: 'border-box' })); }
 let bw = null, wallLikes = new Map();           // the page's own wall, kept while you look elsewhere; what you liked, and whether it counts fully yet
@@ -4993,7 +4997,7 @@ applyView = function () {
   if (!on) { if (hearing && $('browse').contains(hearing.b)) hush(); return; }
   document.body.classList.remove('likedview', 'recentview', 'albumview', 'branchview');
   ['vSig', 'vLiked', 'vRecent', 'vAlbums', 'vBranch'].forEach(id => { $(id).classList.remove('on'); $(id).setAttribute('aria-selected', false); });
-  $('htitle').textContent = 'The wall'; openBrowse();
+  $('htitle').textContent = 'The starfield'; openBrowse();
 };
 $('fWall').onclick = () => { browsing = true; renderHome(); setView('wall'); $('home').scrollTop = 0; };
 try { if (localStorage.getItem('curator-view') === 'wall') homeView = 'wall'; } catch {}
@@ -5416,7 +5420,7 @@ function syncStatusCard(box) {
   box.appendChild(c);
 }
 function renderSync() {
-  const key = JSON.stringify([SY.enabled, SY.name, SY.ip, SY.songs, SY.pin, SY.busy, SY.nearby, SY.peers, SY.progress, SY.stage && [SY.stage.text, SY.stage.done], Math.floor(Date.now() / 30000)]);
+  const key = JSON.stringify([SY.enabled, SY.name, SY.ip, SY.songs, SY.all, SY.pin, SY.busy, SY.nearby, SY.peers, SY.progress, SY.stage && [SY.stage.text, SY.stage.done], Math.floor(Date.now() / 30000)]);
   if (key === syKey && !SY.pin) return; syKey = key;
   const box = $('fxSync'); box.innerHTML = '';
   const sm = syncSummary(); const h3 = el('h3'); h3.dataset.key = 'Wi-Fi sync';
@@ -5437,7 +5441,7 @@ function renderSync() {
   if (SY.peers.length) box.appendChild(el('p', 'shsub', 'Paired'));
   SY.peers.forEach(p => {
     const d = el('div', 'sydev'); const dot = el('span', 'dot' + (p.here ? ' on' : ''));
-    const nm = el('b', null, p.name); d.append(dot, nm, el('div', null, `Syncs ${p.profile || 'a profile'} here with ${p.theirs || 'a profile'} there`),
+    const nm = el('b', null, p.name); d.append(dot, nm, el('div', null, `Syncs ${p.profile || 'a profile'} here with ${p.theirs || 'a profile'} there${p.more?.length ? ', and ' + andList(p.more) : ''}`),
       el('div', null, p.last ? `${p.ok === false ? 'Failed' : 'Synced'} ${ago(p.last)}: ${p.result}` : (p.here ? 'Syncing soon…' : 'Not in sight: syncs when you’re both on this Wi-Fi')),
       el('small', null, p.here ? 'On this Wi-Fi' + (p.addr ? ' · ' + p.addr.split(':')[0] : '') : 'Not in sight'));
     const s = el('button', null, SY.stage ? 'Syncing…' : 'Sync now'); s.onclick = async () => { s.textContent = 'Syncing…';
@@ -5455,6 +5459,7 @@ function renderSync() {
     d.appendChild(el('div')).appendChild(b); box.appendChild(d); });
   const add = el('button', null, 'Not seeing it? Add by address'); add.onclick = () => ask('The other device’s address (shown under This device in its settings)', '', 'Find it', async v => {
     const r = await api('/api/sync', { action: 'address', address: v }); SY = r; syKey = ''; renderSync(); toast('Found ' + r.added.name); }); box.appendChild(add);
+  chk('Sync all my profiles, not only the linked one', SY.all, async (v, c) => { try { SY = await api('/api/sync', { action: 'all', on: v }); syKey = ''; renderSync(); } catch (e) { c.checked = !v; oops(e); } });
   chk('Copy downloaded songs too (fast, but uses storage)', SY.songs, async v => { try { SY = await api('/api/sync', { action: 'songs', on: v }); } catch (e) { oops(e); } });
   if (SY.progress && SY.progress.total) line(`Copying songs: ${SY.progress.done} of ${SY.progress.total}`);
   line('Each device keeps its own downloads and learns its own taste; playlists, hearts, plays and player settings follow you. Windows may ask once to let The Curator through its firewall.', 'shnote');
