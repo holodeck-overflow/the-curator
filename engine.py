@@ -27,6 +27,7 @@ import urllib.parse
 import urllib.request
 
 from net import urlopen
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 API = "https://api.deezer.com"
@@ -176,6 +177,19 @@ class Engine:
                              "filler": bool(FILLER.search(name or "")) or (releases >= 60 and bool(first) and first >= 2018)}
         return self._artist[aid]
 
+    def ahead(self, artists, n):
+        """Read several artists' albums and songs side by side (they're kept, so reading them again one by one is instant)."""
+        if len(artists) < 3 or not hasattr(self.dz, "cache"):
+            return
+        def one(job):
+            try:
+                self.dz.data(job[0], limit=job[1])
+            except Exception:
+                pass                                      # the real reading will say what's wrong
+        jobs = [j for a in artists for j in ((f"/artist/{a}/albums", 100), (f"/artist/{a}/top", n * 2))]
+        with ThreadPoolExecutor(6) as ex:
+            list(ex.map(one, jobs))
+
     def top(self, aid, n=10):
         seen, out = set(), []
         for t in self.dz.data(f"/artist/{aid}/top", limit=n * 2):
@@ -219,8 +233,10 @@ class Engine:
         hood = self.neighbourhood(artist, title)
         return self.choose(hood, taste, exclude, size)
 
-    def neighbourhood(self, artist, title):
-        """The seed and every candidate around it, each with a closeness from +1 to -1."""
+    def neighbourhood(self, artist, title, share=1):
+        """The seed and every candidate around it, each with a closeness from +1 to -1.
+        share: how many songs the playlist comes from; the more there are, the fewer neighbours each needs to bring."""
+        near, far = {1: (30, 14), 2: (14, 8), 3: (10, 6)}.get(share, (8, 5))
         steps = [0, 0]
         def tick(stage, add=1, total=None):
             steps[0] += add
@@ -256,13 +272,17 @@ class Engine:
                 if h:
                     ring1.append({"id": h["id"], "name": h["name"], "lb": True})
                     have.add(norm(name))
+        ring1 = ring1[:near]
         tick("Finding its neighbours", 0, 4 + len(ring1) * 2 + 7 + 14 * 2)
         ids1 = {a["id"] for a in ring1} | {A["id"]}
         try:                                        # facts for every neighbour in a few requests; optional
             self.prefetch([A["name"]] + [a["name"] for a in ring1])
         except Exception:
             pass
+        self.ahead([a["id"] for a in ring1[:len(ring1) // 2]], 3); tick("Reading the neighbours", 0)
         for i, a in enumerate(ring1):
+            if i == len(ring1) // 2:
+                self.ahead([a["id"] for a in ring1[i:]], 3)
             f = self.artist_facts(a["id"], a["name"]); tick("Reading the neighbours")
             for j, t in enumerate(self.top(a["id"], 3)):
                 cands.append({"artist": a["name"], "aid": a["id"], "title": tidy(t["title"]), "rank": t.get("rank", 0), "preview": t.get("preview") or "", "dzid": t.get("id"),
@@ -279,11 +299,12 @@ class Engine:
                 place[b["id"]] = min(place.get(b["id"], 99), pos)
             tick("Going further out")
         # the most connected first, then taking turns between the neighbours they came through
-        ring2 = sorted(support, key=lambda k: (-support[k], place[k]))[:14]
+        ring2 = sorted(support, key=lambda k: (-support[k], place[k]))[:far]
         try:
             self.prefetch([via[k][1] for k in ring2])
         except Exception:
             pass
+        self.ahead(ring2, 2)
         for k in ring2:
             f = self.artist_facts(k, via[k][1]); tick("Going further out")
             for j, t in enumerate(self.top(k, 2)):
@@ -494,14 +515,14 @@ class Engine:
         try:
             hoods = []
             try:
-                hoods.append(self.neighbourhood(artist, title))
+                hoods.append(self.neighbourhood(artist, title, 1 + len(list(more)[:3])))
             except ValueError:
                 if not (mixed and more):          # in a mix, one song the catalogue doesn't have can be done without
                     raise
             for lab in list(more)[:3]:
                 a2, _, t2 = lab.partition(" — ")
                 try:
-                    hoods.append(self.neighbourhood(a2, t2 or a2))
+                    hoods.append(self.neighbourhood(a2, t2 or a2, 1 + len(list(more)[:3])))
                 except Exception:
                     pass
             if not hoods:
@@ -534,6 +555,7 @@ class Engine:
             except Exception as ex:
                 print("Listening to candidates:", ex)
         res = self.choose(hood, taste, exclude, size)
+        res["unread"] = hood.get("unread") or []
         far = [t for t in res["tracks"] if t["close"] < -.1]
         if heard:
             lin_notes.append(f"Listened to {heard} of the candidates' previews and leaned towards the ones that sound "

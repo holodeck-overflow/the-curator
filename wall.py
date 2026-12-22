@@ -34,17 +34,17 @@ class Wall:
         for t in songs:
             art = (t.get("album") or {}).get("cover_big") or (t.get("album") or {}).get("cover_medium") or ""
             if art and norm((t.get("artist") or {}).get("name") or name) == norm(name):
-                return {"artist": name, "title": tidy(t["title"]), "art": art, "why": why}
+                return {"artist": name, "title": tidy(t["title"]), "art": art, "why": why, "album": (t.get("album") or {}).get("title", "")}
         return None
 
-    def build(self, answers=(), loved=(), years=None, tags=(), skip=(), n=18, known=(), vary=False):
+    def build(self, answers=(), loved=(), years=None, tags=(), skip=(), n=18, known=(), vary=False, found=None):
         """answers, loved: 'Artist — Title'. years: (first, last). skip: artists already seen or not wanted."""
         pulls = [(l, 1.0) for l in answers] + [(l, LOVED) for l in loved]
         names = [l.split(" — ")[0] for l, _ in pulls]
         no = {norm(s) for s in skip} | {norm(x) for x in names}
         with ThreadPoolExecutor(5) as ex:
-            found = list(ex.map(self.find, names))
-            near = list(ex.map(lambda a: self.dz.data(f"/artist/{a['id']}/related", limit=20) if a else [], found))
+            known_as = list(ex.map(self.find, names))
+            near = list(ex.map(lambda a: self.dz.data(f"/artist/{a['id']}/related", limit=20) if a else [], known_as))
             score, who, via = {}, {}, {}
             for (_, pull), name, rel in zip(pulls, names, near):
                 for pos, a in enumerate(rel):
@@ -70,7 +70,12 @@ class Wall:
             out = []
             while order and len(out) < n:                    # a few artists have no usable song: go on to the next
                 batch, order = order[:n - len(out)], order[n - len(out):]
-                out += [t for t in ex.map(lambda k: self.tile(k, who[k], "Near " + " and ".join(via[k][:2]), known, vary), batch) if t]
+                def one(k):
+                    t = self.tile(k, who[k], "Near " + " and ".join(via[k][:2]), known, vary)
+                    if t and found:
+                        found(t)
+                    return t
+                out += [t for t in ex.map(one, batch) if t]
         return out
 
     def warm(self, **kw):

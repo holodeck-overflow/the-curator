@@ -369,7 +369,7 @@ class Ears:
                 out = [(i, cosine(mine, z(self.store[i]["vec"]))) for i in have if i != vid]
         return sorted([(i, round(c, 4)) for i, c in out if c is not None], key=lambda x: -x[1])[:n]
 
-    def score(self, cands, profile, words=None, progress=None, limit=48, word_share=.3):
+    def score(self, cands, profile, words=None, progress=None, limit=48, word_share=.3, seconds=45):
         """c["sound"] in -1..1 for candidates with a preview: how much more (or less) they sound like your
         favourites than the other candidates do. Returns how many were listened to."""
         wvec = self.text(words) if words else None
@@ -383,7 +383,10 @@ class Ears:
         for turn in itertools.zip_longest(*rings.values()):
             todo += [c for c in turn if c]
         todo = todo[:limit]
+        began = time.time()
         for i, c in enumerate(todo):
+            if time.time() - began > seconds and len(heard) >= 16:      # enough to compare; the slowest PCs shouldn't wait on the rest
+                break
             if progress:
                 progress("Listening to the candidates", i + 1, len(todo))
             s = self.analyse_preview(str(c.get("dzid") or hashlib.sha1(c["preview"].encode()).hexdigest()[:16]), c["preview"])

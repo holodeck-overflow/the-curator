@@ -48,7 +48,8 @@ class Web:
     def _fetch(self, url):
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
         with urlopen(req, timeout=20) as r:
-            return json.loads(r.read().decode("utf-8"))
+            body = r.read()
+            return json.loads(body.decode("utf-8")) if body.strip() else []       # an empty answer means there's nothing, not a fault
 
     def get(self, url):
         host = urllib.parse.urlparse(url).hostname

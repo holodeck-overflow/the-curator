@@ -70,7 +70,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.22.12"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.22.13"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -194,7 +194,7 @@ def parse_all(folder, deleted=False):
 
 ART_CACHE = DATA / "art-cache.json"
 ART_MISS_DAYS = 3                      # a song with no cover anywhere is looked up again after this many days
-_art = {"cache": None, "lock": threading.Lock(), "itunes_until": 0.0, "itunes_lock": threading.Lock(), "itunes_last": 0.0, "dirty": False}
+_art = {"cache": None, "lock": threading.Lock(), "dirty": False}
 FEAT = re.compile(r"\s*[\(\[]?\s*(feat\.?|ft\.?|featuring)\s.*$", re.I)
 VIDEO_NOISE = re.compile(r"\s*[\(\[][^)\]]*(official|video|audio|lyrics?|visuali[sz]er|hd|hq|4k)[^)\]]*[\)\]]", re.I)
 
@@ -245,23 +245,24 @@ def _art_deezer(artist, title):
     return ""
 
 
-def _itunes(artist, title):
-    """Apple's catalogue for a song, gently: about 40 a minute at most, and a minute's rest when told to slow down."""
-    with _art["itunes_lock"]:
-        if time.time() < _art["itunes_until"]:
-            return []                                    # let the others answer for a minute
-        wait = _art["itunes_last"] + 1.5 - time.time()
-        if wait > 0:
-            time.sleep(min(wait, 3))
-        _art["itunes_last"] = time.time()
-    q = urllib.parse.urlencode({"term": f"{artist} {title}".strip(), "entity": "song", "limit": 5})
+def _itunes(artist, title, paid=False):
+    """Apple's catalogue for a song, within what it takes (ROOM). paid: room has been made for this question already."""
+    if not paid:
+        for _ in range(12):
+            if ROOM["apple"].take():
+                break
+            time.sleep(.25)
+        else:
+            return []                                    # let the others answer
+    q = urllib.parse.urlencode({"term": f"{artist} {title}".strip(), "entity": "song", "limit": 8})
     try:
         req = urllib.request.Request(f"https://itunes.apple.com/search?{q}", headers={"User-Agent": UA})
         with net_open(req, timeout=6) as r:
             return json.loads(r.read().decode("utf-8")).get("results", [])
     except urllib.error.HTTPError as e:
         if e.code in (403, 429):
-            _art["itunes_until"] = time.time() + 60
+            ROOM["apple"].shut(60)
+            print("Covers: Apple's search asked for a minute's rest.", flush=True)
         raise
 
 
@@ -1149,7 +1150,7 @@ def shared_picture(label, vid, big, _kept={}):
             if m:
                 data, ctype = (COVERS / m.group(1)).read_bytes(), mimetypes.guess_type(m.group(1))[0] or "image/jpeg"
             else:
-                data, ctype, _ = cover_for(url)
+                data, ctype = cover_for(url)
             if not str(ctype).startswith("image/"):
                 return ""
             if len(_kept) > 80:
@@ -1657,6 +1658,7 @@ def my_albums(everyone=False):
             t["state"] = ("here" if t["local"] else "downloading" if t.get("id") in pct else "queued" if t.get("id") in busy
                           else "failed" if t.get("id") in bad else "missing" if t.get("id")
                           else "finding" if j and not j.get("finished") else "notfound")
+        name_cover(m.get("cover"), m.get("artist", ""), m["tracks"][0]["title"], m.get("title", ""))
         m.update(key=key, have=sum(1 for t in m["tracks"] if t["local"]), job=j,
                  busy=bool(j and not j.get("finished")) or any(t["state"] in ("downloading", "queued") for t in m["tracks"]))
         out.append(m)
@@ -2648,17 +2650,53 @@ def rename(data):
 IMG_HOSTS = (".mzstatic.com", ".dzcdn.net", "coverartarchive.org", "i.ytimg.com")
 
 
-# ---------------- pictures. Deezer's picture server turns an address away for a good while (403) when covers are asked
-# for in a burst, so: one size of each is fetched and kept, a few a second, and while it says no, it's left alone and
-# the cover comes from Apple or the Cover Art Archive instead.
-IMG_CACHE, IMG_KEEP = DATA / "cache" / "covers", 2500
-IMG_PACE, IMG_BURST, IMG_REST = .5, 4, (600, 1200, 2400, 3600)   # seconds between pictures from one site, after the first few; how long to leave it after a no
-_img = {"n": 0, "lock": threading.Lock(), "next": {}, "until": {}, "nos": {}, "names": {}, "read": 0, "busy": {}, "other": threading.Semaphore(3)}
+# ---------------- pictures. Each site only gives out so many so fast: Deezer's picture server turns an address away for
+# a good while (403) after a handful, Apple's search takes about twenty questions a minute, and so on. So a cover is
+# asked of whichever of three catalogues has room right now, several at once, the ones on the page first; every one is
+# kept on disk; and a site that says no is left alone.
+IMG_CACHE, IMG_KEEP = DATA / "cache" / "covers", 4000
+IMG_REST = (600, 1200, 2400, 3600)                             # how long to leave a site after a no, longer each time
 IMG_SIZE = re.compile(r"/(\d+)x\d+(-\d+-\d+-\d+-\d+\.jpg|bb\.\w+)$")
+_img = {"n": 0, "lock": threading.Lock(), "until": {}, "nos": {}, "names": {}}
+
+
+class Room:
+    """How many questions a site takes: some at once, then one every so many seconds."""
+
+    def __init__(self, burst, every):
+        self.burst, self.every, self.left, self.at, self.lock = burst, every, float(burst), time.time(), threading.Lock()
+
+    def _fill(self):
+        now = time.time()
+        self.left, self.at = min(self.burst, self.left + (now - self.at) / self.every), now
+
+    def take(self):
+        with self.lock:
+            self._fill()
+            if self.left < 1:
+                return False
+            self.left -= 1
+            return True
+
+    def spare(self):
+        with self.lock:
+            self._fill()
+            return self.left
+
+    def shut(self, seconds, slower=1.5):                 # it said no: nothing for a while, and gentler after
+        with self.lock:
+            self.left, self.at, self.every = 0.0, time.time() + seconds, min(30, self.every * slower)
+
+
+ROOM = {"deezer": Room(3, 6), "apple": Room(16, 3), "archive": Room(2, 1.3)}
 
 
 class Resting(Exception):
     """The picture site has asked for a rest."""
+
+
+class NotYet(Exception):
+    """The cover is on its way."""
 
 
 def cover_kind(data):
@@ -2686,12 +2724,21 @@ def cover_file(url, tail=""):
     return IMG_CACHE / (hashlib.sha1(url.encode()).hexdigest() + tail)
 
 
-def kept_cover(p):
-    try:
-        data = p.read_bytes()
-        return (data, cover_kind(data)) if cover_kind(data) else None
-    except OSError:
-        return None
+def picture_id(url):
+    return IMG_SIZE.sub("", url)
+
+
+def kept_cover(url):
+    """(picture, kind) if it's on disk already, in this size, the other, or as another catalogue has it."""
+    want, other = cover_sizes(url)
+    for p in (cover_file(want), other and cover_file(other), cover_file(picture_id(url), ".else")):
+        try:
+            data = p.read_bytes() if p else b""
+        except OSError:
+            continue
+        if cover_kind(data):
+            return data, cover_kind(data)
+    return None
 
 
 def keep_cover(p, data):
@@ -2709,18 +2756,9 @@ def keep_cover(p, data):
 
 
 def fetch_image(url):
-    """A picture from one of the picture sites, waiting its turn; a site that says no is left alone for a while."""
+    """A picture from one of the picture sites; a site that says no is left alone for a while."""
     host = cover_address(url).hostname
-    with _img["lock"]:
-        now = time.time()
-        if now < _img["until"].get(host, 0):
-            raise Resting(host)
-        at = max(now - IMG_BURST * IMG_PACE, _img["next"].get(host, 0))
-        if at - now > 20:
-            raise Resting(host)                          # a very long queue: better to try again later
-        _img["next"][host] = at + IMG_PACE
-    time.sleep(max(0, at - now))
-    if time.time() < _img["until"].get(host, 0):         # it said no while this one waited
+    if time.time() < _img["until"].get(host, 0):
         raise Resting(host)
     try:
         with net_open(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=8) as r:
@@ -2737,20 +2775,17 @@ def fetch_image(url):
         raise
     if not cover_kind(data):
         raise ValueError("not a picture")
-    _img["nos"].pop(host, None)
     return data, cover_kind(data)
 
 
-def picture_id(url):
-    return IMG_SIZE.sub("", url)
-
-
-def name_cover(url, artist, title):
-    """Remember whose cover a picture is."""
+def name_cover(url, artist, title, album=""):
+    """Remember whose cover a picture is, so another catalogue can be asked for it."""
     if url and artist:
         if len(_img["names"]) > 20000:
             _img["names"].clear()
-        _img["names"][picture_id(url)] = (artist, title)
+        k = picture_id(url)
+        if album or k not in _img["names"]:
+            _img["names"][k] = (artist, title, album)
 
 
 def whose_cover(url):
@@ -2758,58 +2793,174 @@ def whose_cover(url):
     if k not in _img["names"]:
         with _art["lock"]:
             for label, u in _art_cache().items():
-                if isinstance(u, str) and " — " in label and picture_id(u) == k:
-                    _img["names"][k] = tuple(label.split(" — ", 1))
-                    break
+                if isinstance(u, str) and " — " in label:
+                    _img["names"].setdefault(picture_id(u), (*label.split(" — ", 1), ""))
+        _img["names"].setdefault(k, None)
     return _img["names"].get(k)
 
 
-def cover_elsewhere(url):
-    """The same song's cover from another catalogue, kept beside where the real one would be."""
-    who = whose_cover(url)
-    if not who or not _img["other"].acquire(blocking=False):       # a few at a time: the page asks again
-        return None
-    try:
-        for source in (_art_itunes, _art_caa):
+def same_record(who, artist, title, album):
+    """How surely another catalogue's record is this one: 0 is no."""
+    n, (a, t, al) = curator_engine.norm, who
+    if not _same_artist(a, artist):
+        return 0
+    score = 1 + (n(artist) == n(a)) + 3 * (bool(t) and n(title) == n(t)) - bool(curator_engine.COMPILATION.search(album or ""))
+    if al:
+        score += 4 if n(album) == n(al) else 2 if n(album) and (n(album).startswith(n(al)) or n(al).startswith(n(album))) else 0
+    return score
+
+
+def cover_from(source, url):
+    """The cover from one catalogue, kept. None when it doesn't have it."""
+    if source == "deezer":                               # also any other address that is itself the only place to ask
+        want = cover_sizes(url)[0]
+        got = fetch_image(want)
+        keep_cover(cover_file(want), got[0])
+        return got
+    who, found = whose_cover(url), []
+    if source == "apple":
+        for h in _itunes(who[0], who[1], paid=True):
+            if h.get("artworkUrl100"):
+                found.append((same_record(who, h.get("artistName", ""), h.get("trackName", ""), h.get("collectionName", "")), h["artworkUrl100"].replace("100x100bb", "600x600bb")))
+    else:
+        q = urllib.parse.urlencode({"query": f'recording:"{who[1]}" AND artist:"{who[0]}"', "fmt": "json", "limit": 5})
+        with net_open(urllib.request.Request("https://musicbrainz.org/ws/2/recording?" + q, headers={"User-Agent": UA}), timeout=8) as r:
+            recs = json.loads(r.read().decode("utf-8")).get("recordings", [])
+        for rec in recs:
+            by = " & ".join((c.get("name") or "") for c in rec.get("artist-credit") or [] if isinstance(c, dict)) or who[0]
+            for rel in rec.get("releases", [])[:6]:
+                if (rel.get("status") or "Official") == "Official":
+                    found.append((same_record(who, by, rec.get("title", ""), rel.get("title", "")), f"https://coverartarchive.org/release/{rel['id']}/front-500"))
+    for score, u in sorted(found, key=lambda x: -x[0])[:1 if source == "apple" else 2]:
+        if score > 1:
             try:
-                u = source(*who)
-                if u and urllib.parse.urlparse(u).hostname != urllib.parse.urlparse(url).hostname:
-                    data, kind = fetch_image(cover_sizes(u)[0])
-                    keep_cover(cover_file(picture_id(url), ".else"), data)
-                    return data, kind
-            except Exception:
+                got = fetch_image(u)
+            except (Resting, urllib.error.HTTPError, ValueError):
                 continue
-    finally:
-        _img["other"].release()
+            keep_cover(cover_file(picture_id(url), ".else"), got[0])
+            return got
     return None
 
 
-def cover_for(url):
-    """(picture, kind, the real one?) for the page: kept, fetched, in another size, or from another catalogue."""
-    cover_address(url)
-    want, other = cover_sizes(url)
-    with _img["lock"]:
-        gate = _img["busy"].setdefault(want, [threading.Lock(), 0])
-        gate[1] += 1
-    try:
-        with gate[0]:                                    # the same cover asked for five times is fetched once
-            hit = kept_cover(cover_file(want)) or (other and "/500x" in want and kept_cover(cover_file(other)))
-            if hit:
-                return (*hit, True)
+class Covers:
+    """The covers being fetched: whatever's on the page first, several at a time, each from whoever has room."""
+    WORKERS = 8
+
+    def __init__(self):
+        self.jobs, self.cond, self.seq, self.started, self.asked = {}, threading.Condition(), 0, False, 0.0
+
+    def ask(self, url, rank=1):
+        """rank: 1 on the page now, 0 will be soon, -1 one day."""
+        k = picture_id(url)
+        with self.cond:
+            if rank > 0:
+                self.asked = time.time()
+            j = self.jobs.get(k)
+            if not j:
+                self.seq += 1
+                j = self.jobs[k] = {"url": url, "tried": set(), "busy": False, "done": threading.Event(), "got": None, "key": None, "seq": self.seq, "rank": rank}
+            j["rank"] = max(rank, j["rank"])
+            j["key"] = (-j["rank"], -int(time.time() / 4), j["seq"])       # the latest page before an older one, each in its own order
+            if not self.started:
+                self.started = True
+                for _ in range(self.WORKERS):
+                    threading.Thread(target=self.work, daemon=True).start()
+            self.cond.notify()
+        return j
+
+    def sources(self, url):
+        host = urllib.parse.urlparse(url).hostname or ""
+        if not host.endswith(".dzcdn.net"):
+            return ["deezer"]                            # its own address is all there is
+        out = [] if time.time() < _img["until"].get(host, 0) else ["deezer"]
+        return out + (["apple", "archive"] if whose_cover(url) else [])
+
+    def next(self):
+        """(job, source) that can go now, or None."""
+        for j in sorted((j for j in self.jobs.values() if not j["busy"]), key=lambda j: j["key"]):
+            left = [s for s in self.sources(j["url"]) if s not in j["tried"]]
+            if not left:
+                self.jobs.pop(picture_id(j["url"]), None)
+                j["done"].set()
+                continue
+            for s in left:
+                if ".dzcdn.net/" not in j["url"] or ROOM[s].take():
+                    j["busy"] = True
+                    return j, s
+        return None
+
+    def work(self):
+        while True:
+            with self.cond:
+                try:
+                    go = self.next()
+                except Exception as e:
+                    print("Covers:", e)
+                    go = None
+                if not go:
+                    self.cond.wait(.25 if self.jobs else None)
+                    continue
+            j, s = go
             try:
-                hit = fetch_image(want)
-                keep_cover(cover_file(want), hit[0])
-                return (*hit, True)
+                j["got"] = kept_cover(j["url"]) or cover_from(s, j["url"])
             except Exception:
-                hit = (other and kept_cover(cover_file(other))) or kept_cover(cover_file(picture_id(url), ".else")) or cover_elsewhere(url)
-                if hit:
-                    return (*hit, False)
-                raise
-    finally:
-        with _img["lock"]:
-            gate[1] -= 1
-            if not gate[1]:
-                _img["busy"].pop(want, None)
+                j["got"] = None
+            with self.cond:
+                j["tried"].add(s)
+                j["busy"] = False
+                if j["got"]:
+                    self.jobs.pop(picture_id(j["url"]), None)
+                    j["done"].set()
+                self.cond.notify()
+
+
+COVERS_NOW = Covers()
+
+
+def cover_for(url, wait=25):
+    """(picture, kind) for the page. NotYet when it isn't here within the wait: it carries on coming."""
+    cover_address(url)
+    hit = kept_cover(url)
+    if hit:
+        return hit
+    j = COVERS_NOW.ask(url)
+    if not j["done"].wait(wait):
+        raise NotYet()
+    if not j["got"]:
+        raise LookupError("No cover")
+    return j["got"]
+
+
+def cover_ahead(url, rank=0):
+    """Fetch a cover that will be wanted soon."""
+    try:
+        cover_address(url)
+        if not kept_cover(url):
+            COVERS_NOW.ask(url, rank)
+    except ValueError:
+        pass
+
+
+def keep_covers():
+    """Quietly, when nothing else is wanted: the covers of the songs in your playlists, so those pages open with them."""
+    time.sleep(40)
+    given_up = set()
+    while True:
+        time.sleep(5)
+        try:
+            if time.time() - COVERS_NOW.asked < 20 or COVERS_NOW.jobs or ROOM["apple"].spare() < 10:
+                continue
+            with _art["lock"]:
+                urls = [u for u in _art_cache().values() if isinstance(u, str) and u.startswith("https://")]
+            u = next((u for u in urls if picture_id(u) not in given_up and not kept_cover(u)), None)
+            if not u:
+                time.sleep(600)
+                continue
+            given_up.add(picture_id(u))                  # one try each until the next start
+            cover_ahead(u, -1)
+        except Exception as e:
+            print("Covers:", e)
+            time.sleep(60)
 
 
 def song_preview(artist, title):
@@ -3495,13 +3646,19 @@ def wall_view(d):
     kw = dict(answers=answers + around, loved=loved, years=years, tags=[clean(t, 60) for t in (d.get("tags") or [])[:8]], skip=skip, n=n)
     if d.get("browse"):
         kw.update(known=known, vary=True)
+    def found(t):                                        # its cover starts coming while the rest of the wall is still being gathered
+        name_cover(t["art"], t["artist"], t["title"], t.get("album", ""))
+        cover_ahead(t["art"])
     if d.get("warm"):
+        if len(answers) >= 3:                            # by now most of this wall will be on the real one
+            kw["found"] = found
+            kw["n"] = 9
         the_wall().warm(**kw)
         return {"ok": True}
     try:
-        tiles = the_wall().build(**kw)
+        tiles = the_wall().build(**kw, found=found)
         for t in tiles:                                  # whose cover it is, in case it has to come from elsewhere
-            name_cover(t["art"], t["artist"], t["title"])
+            name_cover(t["art"], t["artist"], t["title"], t.pop("album", ""))
         return {"tiles": tiles, "around": loved or answers + around, "yours": around}
     except OSError:
         raise ValueError("Couldn't reach the music catalogue. Check the internet and try again.")
@@ -4227,6 +4384,17 @@ def cancel_generate(data=None):
     return {"cancelled": True}
 
 
+def learn_later(mb, names):
+    """The artists there wasn't time to look up, read quietly once the signal is done, so the next one knows them."""
+    for n in names:
+        if gen["running"]:
+            return
+        try:
+            mb.artist(n)
+        except Exception:
+            pass
+
+
 REACH = {"close": (.6, "You asked it to stay close."), "wander": (1.0, "You asked it to wander."),
          "far": (1.5, "You asked it to go far out.")}
 
@@ -4412,6 +4580,8 @@ def _generate(data, token):
         except Exception as e:
             print("Self-tuning:", e)
         gen_set(token, running=False, stage="Done", file=path.name)
+        if res.get("unread") and not ANDROID:
+            threading.Thread(target=learn_later, args=(mb, res["unread"][:40]), daemon=True).start()
     except Cancelled:
         print("Generating was cancelled.")
     except Exception as e:
@@ -4927,14 +5097,16 @@ class Handler(SimpleHTTPRequestHandler):
                 cover_address(url)
             except ValueError:
                 return self.send_json({"error": "Not found"}, 404)
-            try:
-                data, ctype, sure = cover_for(url)
+            try:                                         # soon=1: say so when it isn't here yet, rather than keep the page waiting
+                data, ctype = cover_for(url, .8 if q.get("soon") else 25)
+            except NotYet:
+                return self.send_json({"soon": True}, 503)
             except Exception:
                 return self.send_json({"error": "No cover right now"}, 404)
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "max-age=2592000" if sure else "max-age=600")
+            self.send_header("Cache-Control", "max-age=2592000")
             self.end_headers()
             self.wfile.write(data)
         elif self.path.startswith(("/api/downloads", "/api/omniget")):
@@ -5200,6 +5372,7 @@ def main():
             time.sleep(3 * 3600 if ANDROID else 6 * 3600)
     threading.Thread(target=check_updates, daemon=True).start()
     threading.Thread(target=startup_check, daemon=True).start()
+    threading.Thread(target=keep_covers, daemon=True).start()
     threading.Thread(target=backup_loop, daemon=True).start()
     threading.Thread(target=first_run_tools, daemon=True).start()
     if not ANDROID:

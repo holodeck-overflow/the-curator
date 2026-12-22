@@ -35,6 +35,9 @@ S.curator_engine.Deezer = DZ; S.curator_sources.Ensemble = MB; S.researcher = la
 S.curator_threads.MusicBrainz = lambda *a, **k: None
 looked = []; S.resolve_track = lambda q, **k: (looked.append(q) or "AAAAAAAAAAA", q)
 S.activate()
+S_seen, real_apply = [], S.curator_threads.apply
+def counted(hood, *a, **k): S_seen.append(len({c["artist"] for c in hood["cands"]})); return real_apply(hood, *a, **k)
+S.curator_threads.apply = counted
 def make(**d):
     S.gen.update(token="t", running=True, cancelled=False, error="", file="", mixed=bool(d.get("mix")))
     S._generate(d, "t")
@@ -48,6 +51,7 @@ ck("nothing is looked up to play first", not looked, looked)
 n = collections.Counter(t["artist"].split(" ")[0] for t in s["tracks"]); ck("every answer gets a fair share", len(s["tracks"]) == 12 and len(n) == 4 and min(n.values()) >= 2 and max(n.values()) <= 4, n)
 early = {t["artist"].split(" ")[0] for t in s["tracks"][:5]}; ck("from the start, not only at the end", len(early) >= 3, [t["artist"] for t in s["tracks"]])
 wrong = [(t["artist"], t["why"]) for t in s["tracks"] if any(o in t["why"] for o in SEEDS if o != t["artist"].split(" ")[0])]; ck("the reasons name the right song", not wrong, wrong)
+ck("a mix of four looks up about as much as one song does", S_seen and max(S_seen) <= 60, S_seen)
 text = (S.SIGNALS / s["file"]).read_text(encoding="utf-8"); ck("the note says so", "a mix: A low voice" in text and "no song leads: Cash — Song; Portishead — Song" in text and text.count("**Source:**") == 1, text[:900])
 s2 = make(query="Cash — Song", seeds=four[:1], mix="A low voice", name="Low and close"); ck("one answer is still a mood, not that song", s2["source"] == "A low voice" and not s2["sourceId"], s2["source"])
 s3 = make(query="Nobody — X", seeds=[{"label": "Nobody — X"}] + four[1:3], mix="Two of three"); ck("one it can't find doesn't stop the rest", len(s3["tracks"]) >= 6)

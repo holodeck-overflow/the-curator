@@ -178,8 +178,10 @@
   .hear::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(#fff calc(var(--p)*360deg),rgba(255,255,255,.25) 0);-webkit-mask:radial-gradient(closest-side,#0000 calc(100% - 2.5px),#000 calc(100% - 2px));mask:radial-gradient(closest-side,#0000 calc(100% - 2.5px),#000 calc(100% - 2px));opacity:0}
   .hear.on::before{opacity:1}.hear:hover{background:#0c0a09}.hear.wait{opacity:.6}.hear .pa,.hear.on .pl{display:none}.hear.on .pa{display:block}.hear:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
   .mixart,.fbig.four{display:grid;grid-template-columns:1fr 1fr;gap:3px}.mixart{position:absolute;inset:0}.fbig .c,.mixart .c{display:grid;place-items:center;min-width:0;min-height:0;overflow:hidden;background:#1b1815;color:rgba(244,241,236,.35);font-size:28px}.mixart .c{font-size:16px}
-  .fbig .c img,.mixart .c img{grid-area:1/1;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s;position:static}.fbig .c img.on,.mixart .c img.on{opacity:1}.fbig .c{height:100%;border-radius:12px}.fbig.four .c{border-radius:0}.fbig.four{overflow:hidden}
-  .first.busy .fbig.four{display:grid}.fbig.four[data-n="3"] .c:first-child,.mixart[data-n="3"] .c:first-child{grid-row:span 2}.fbig.four[data-n="2"],.mixart[data-n="2"]{grid-template-rows:1fr}.mixart:not([data-n="2"]),.fbig.four:not([data-n="2"]){grid-template-rows:1fr 1fr}
+  .fbig .c img,.mixart .c img{grid-area:1/1;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s;position:static}.fbig .c img.on,.mixart .c img.on{opacity:1}.fbig .fw{min-width:0;min-height:0}.fbig .c{height:100%;border-radius:12px}.fbig .hear{right:12px;top:12px;width:40px;height:40px}.fbig .fw:has(.hear.on) .c::after{content:'';grid-area:1/1;width:100%;height:100%;box-shadow:inset 0 0 0 3px rgba(244,241,236,.9);z-index:1}
+  .fplay{all:unset;cursor:pointer;margin-top:22px;padding:10px 18px;border-radius:999px;border:1px solid var(--faint);font-size:14px}.fplay[hidden]{display:none}.fplay:hover{border-color:rgba(244,241,236,.4)}.fplay:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+  .fbig.four .c{border-radius:0}.fbig.four{overflow:hidden}
+  .first.busy .fbig.four{display:grid}.fbig.four[data-n="3"] .fw:first-child,.mixart[data-n="3"] .c:first-child{grid-row:span 2}.fbig.four[data-n="2"],.mixart[data-n="2"]{grid-template-rows:1fr}.mixart:not([data-n="2"]),.fbig.four:not([data-n="2"]){grid-template-rows:1fr 1fr}
   .lik{all:unset;position:absolute;left:8px;top:8px;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;cursor:pointer;color:#fff;background:rgba(12,10,9,.72);opacity:0;transition:opacity .15s}.lik::after{content:"";position:absolute;inset:-5px;border-radius:50%}.lik svg{width:16px;height:16px;fill:none;stroke:currentColor}
   .fw:hover .lik,.fw:focus-within .lik,.lik.on{opacity:1}@media(hover:none){.lik{opacity:1}}.lik:hover{background:#0c0a09}.lik.on{background:rgba(244,241,236,.92);color:#111}.lik.sure svg{fill:currentColor}.lik:focus-visible{outline:2px solid var(--ink);outline-offset:3px;opacity:1}
   /* the wall: covers to start from, once the quiz or your history has found the neighbourhood */
@@ -230,9 +232,9 @@
   .gp .stop{all:unset;cursor:pointer;margin-left:auto;padding:4px 8px;border-radius:6px;color:var(--mute);font-size:12px;letter-spacing:0;text-transform:none}
   .gp .stop:hover,.gp .stop:focus-visible{background:rgba(255,255,255,.08);color:var(--ink)}
   .gp .min:hover,.gp .min:focus-visible{background:rgba(255,255,255,.08);color:var(--ink)}
-  .gp .seed{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .gp .step{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .gp .step b{font-weight:400;color:var(--ink)}
+  .gp .seed{font-size:14px;line-height:1.35;overflow-wrap:anywhere;text-wrap:pretty}
+  .gp .step{font-size:12px;line-height:1.45;color:var(--mute);margin-top:2px}
+  .gp .step b{display:block;font-weight:400;color:var(--ink)}.gp .step span{display:inline-block}.gp .step span+span::before{content:'·';margin:0 .4em}
   .gp .segs{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:7px}
   .gp .segs i{height:3px;border-radius:2px;background:rgba(244,241,236,.14);position:relative;overflow:hidden}
   .gp .segs i b{position:absolute;left:0;top:0;bottom:0;background:var(--ink);border-radius:2px;transition:width .6s ease}
@@ -944,6 +946,7 @@
         <div class="leohi" id="leoHi"></div>
         <h1 id="firstT">What’s a song you love?</h1>
         <p id="firstP">I’m Leo. Give me one song and I’ll generate a playlist around it: close to it at first, then further out.</p>
+        <button type="button" class="fplay" id="firstPlay" hidden>Play these while you wait</button>
         <form id="firstForm"><span class="fa" id="firstArt" hidden></span><input id="firstIn" placeholder="Song and artist, or a link" aria-label="A song you love" autocomplete="off"><button type="submit" id="firstGo">Generate</button>
           <div class="finds" id="firstFinds" aria-live="polite"></div></form>
         <div class="fmore"><span>Already have something?</span><button type="button" id="fHist">Bring your history</button><button type="button" id="fWall">Browse the wall</button><button type="button" id="fCode">Add a share code</button><button type="button" id="fProf">Import a profile</button><button type="button" id="fSync">Sync another device</button><button type="button" id="fAlb">Download an album</button></div>
@@ -951,7 +954,7 @@
       <div class="fr">
         <div id="firstQuiz"></div>
       </div>
-      <span class="fbig" id="firstBig" aria-hidden="true"></span>
+      <div class="fbig" id="firstBig" role="group" aria-label="The songs it starts from"></div>
       <div class="wall" id="wall" hidden></div>
     </div>
     <div class="growing" id="growing" role="status" aria-live="polite"></div>
@@ -1120,6 +1123,38 @@ const name = t => (t.artist ? t.artist + ' — ' : '') + t.title;
 const fmt = s => isFinite(s) ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '';
 const initials = t => (t.title || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 const proxied = u => !u ? '' : u.startsWith('/') ? u : '/api/img?u=' + encodeURIComponent(u);   // your own covers are served here already
+/* covers come a few at a time, the ones you can see first. One that isn't here yet is asked for again in a moment; one
+   that can't be had is tried now and then. The app always gets answers through: two of its lines are never used for this */
+const coverQ = []; let coverBusy = 0;
+function loadCover(src, el, done) {
+  if (!src.startsWith('/api/img')) return done(src);
+  coverQ.push({ src: src + '&soon=1', el, done, at: Date.now(), waits: 0, fails: 0 }); setTimeout(pumpCovers);
+}
+function pumpCovers() {
+  while (coverBusy < 4 && coverQ.length) {
+    let best = -1, rank = -1;
+    for (let i = 0; i < coverQ.length; i++) {
+      const { el, at } = coverQ[i];
+      if (el && !el.isConnected && Date.now() - at > 4000) { coverQ.splice(i--, 1); continue; }      // its page has gone
+      const b = el?.isConnected ? el.getBoundingClientRect() : null, r = !b ? 0 : b.width && b.bottom > 0 && b.top < innerHeight ? 2 : 1;
+      if (r > rank) { rank = r; best = i; if (r === 2) break; }
+    }
+    if (best < 0) return;
+    fetchCover(coverQ.splice(best, 1)[0]);
+  }
+}
+async function fetchCover(c) {
+  coverBusy++; let again = 0;
+  try {
+    const r = await fetch(c.src);
+    if (r.ok) { await r.blob(); c.done(c.src); }
+    else again = r.status === 503 ? (c.waits++ < 80 ? 500 : 20000) : [15000, 60000, 180000][c.fails++];
+  } catch { again = c.fails++ < 5 ? 4000 : 0; }
+  coverBusy--; if (again) setTimeout(() => { c.at = Math.max(c.at, Date.now() - 3900); coverQ.push(c); pumpCovers(); }, again);
+  pumpCovers();
+}
+function bgCover(el, u, px) { const src = proxied(px ? sized(u, px) : u); el._cover = src; loadCover(src, el, x => { if (el._cover === src) el.style.backgroundImage = `url("${x}")`; }); }
+function imgCover(im, u, px) { const src = proxied(px ? sized(u, px) : u); im._cover = src; loadCover(src, im, x => { if (im._cover === src) im.src = x; }); }
 async function api(path, body) {
   const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
   const j = await r.json();
@@ -1183,8 +1218,7 @@ async function paint(t) {
     const copy = new Image(); copy.src = img.src;      // its own copy: the <img> gets reused next track
     sky.prev = sky.img; sky.img = copy; sky.fade = 0; sky.bloom = 1;
   };
-  img.onerror = () => { if (img.src !== url) img.src = url; };  // proxy failed: show it anyway
-  img.src = proxied(url);
+  imgCover(img, url);
   mediaInfo(t, url);
 }
 
@@ -1825,7 +1859,7 @@ function toast(msg, btn, sticky, pose, o = {}) {
   if (pose && tl.hidden) leoSpot(pose).then(h => { if (h && $('toastMsg').textContent === msg) { tl.innerHTML = h.svg; tl.style.background = h.bg; tl.hidden = false; } });
   const tc = $('toastArt'), seen = new Set(), songs = toastRun.songs.filter(x => x && x.title && !seen.has(name(x)) && seen.add(name(x))).slice(-3);
   tc.innerHTML = ''; tc.hidden = !songs.length;
-  songs.forEach(x => { const c = document.createElement('span'); tc.append(c); artFor(x).then(u => { if (u) c.style.backgroundImage = `url("${proxied(sized(u, 200))}")`; else { c.remove(); tc.hidden = !tc.children.length; } }).catch(() => c.remove()); });
+  songs.forEach(x => { const c = document.createElement('span'); tc.append(c); artFor(x).then(u => { if (u) bgCover(c, u, 200); else { c.remove(); tc.hidden = !tc.children.length; } }).catch(() => c.remove()); });
   T.classList.add('on'); clearTimeout(toastTimer);
   if (!sticky) toastTimer = setTimeout(() => T.classList.remove('on'), 5000);
 }
@@ -2268,7 +2302,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-22.12';
+const PAGE_VERSION = '2026-12-22.13';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2697,6 +2731,7 @@ function setGrowSmall(v) {
   $('growing').querySelector(v ? '.gpill' : '.min')?.focus();
 }
 let lastGrow = null;
+const el_ = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
 function growPanel(g) {
   lastGrow = g;
   const el = $('growing');
@@ -2727,15 +2762,13 @@ function growPanel(g) {
   const seedTxt = /^https?:|youtu/.test(g.seed || '') ? '' : (g.seed || '');
   if (p.dataset.seed !== seedTxt) {
     p.dataset.seed = seedTxt;
-    const sd = p.querySelector('.seed'); sd.textContent = seedTxt ? 'From ' + seedTxt : 'Looking up your link…'; sd.title = sd.textContent;
+    const sd = p.querySelector('.seed'); sd.textContent = seedTxt ? (g.mixed ? '' : 'From ') + seedTxt : 'Looking up your link…'; sd.title = sd.textContent;
   }
   p.querySelector('.cov').classList.toggle('found', i === GROW_STEPS.length - 1);   // Leo looks up when the songs are being chosen
   leoFor(p);
   const st = p.querySelector('.step'); st.innerHTML = '';
   const nb = document.createElement('b'); nb.textContent = GROW_STEPS[i][0]; st.appendChild(nb);
-  st.append(` · step ${i + 1} of ${GROW_STEPS.length}` + (i === cur && g.total > 1 ? ` · ${Math.min(g.done, g.total)}/${g.total}` : ''));
-  if (g.lean?.length) st.append(' · leaning ' + g.lean.slice(0, 2).join(', '));
-  st.title = st.textContent;
+  [`Step ${i + 1} of ${GROW_STEPS.length}`, i === cur && g.total > 1 && `${Math.min(g.done, g.total)} of ${g.total}`, g.lean?.length && 'leaning ' + g.lean.slice(0, 2).join(', ')].filter(Boolean).forEach(x => st.append(el_('span', x)));
   const segs = p.querySelector('.segs'); segs.setAttribute('aria-valuenow', pct); segs.setAttribute('aria-valuetext', `${pct}%, ${GROW_STEPS[i][0]}`);
   [...segs.children].forEach((x, k) => { x.className = k === i ? 'now' : ''; x.firstChild.style.width = (k < i ? 100 : k === i ? Math.max(6, frac * 100) : 0) + '%'; });
 }
@@ -2822,35 +2855,42 @@ const LEO_WORKING = [
   x => `I’ve got ${x} on, and I’m asking around next door. Back in a minute.`,
   x => `I’m following ${x} outwards, one neighbour at a time. I’ll lay it all out here when I’m done.`,
   x => `I’m listening for what makes ${x} tick. Your playlist lands here when I’ve found the rest.`];
-function saysNext(key, n) {                                    // the next one in a shuffled order, remembered between visits
-  let d = null; try { d = JSON.parse(localStorage.getItem(key)); } catch {}
-  if (!Array.isArray(d) || !d.length || d.some(i => !(i >= 0 && i < n))) { const last = Array.isArray(d) ? -1 : 0; d = [...Array(n).keys()].filter(i => i !== last).sort(() => Math.random() - .5); }
-  const i = d.shift(); try { localStorage.setItem(key, JSON.stringify(d.length ? d : null)); } catch {} return i;
+const LEO_MIXING = [
+  x => `Here’s what I’m working with: ${x}. I’m looking for the songs where they all meet.`,
+  x => `I’m holding all of this at once: ${x}. None of it gets to lead. The playlist shows up here when it’s ready.`,
+  x => `Let me see who lives between these: ${x}. Back in a minute.`,
+  x => `I’m taking turns, a little of each: ${x}. I’ll lay it all out here when I’m done.`];
+function saysNext(key, n) {                                    // a shuffled pack, dealt to the end before it's shuffled again, remembered between visits
+  let last = -1, left = []; try { [last, ...left] = JSON.parse(localStorage.getItem(key)).map(Number); } catch {}
+  left = left.filter(i => i >= 0 && i < n);
+  if (!left.length) { left = [...Array(n).keys()].sort(() => Math.random() - .5); if (left[0] === last) left.push(left.shift()); }
+  const i = left.shift(); try { localStorage.setItem(key, JSON.stringify([i, ...left])); } catch {} return i;
 }
-const leoSays = () => { $('firstP').textContent = LEO_SAYS[saysNext('curator-leo-says', LEO_SAYS.length)]; };
+const leoSays = () => { $('firstP').textContent = LEO_SAYS[saysNext('curator-leo-says2', LEO_SAYS.length)]; };
 const STARTERS = `Nina Simone — Feeling Good|Fleetwood Mac — Dreams|Massive Attack — Teardrop|Marvin Gaye — What's Going On|Björk — Hyperballad|Radiohead — Weird Fishes/Arpeggi|Frank Ocean — Pink + White|Cocteau Twins — Heaven or Las Vegas|Miles Davis — Blue in Green|Kendrick Lamar — Money Trees|Joni Mitchell — A Case of You|Portishead — Glory Box|Stevie Wonder — As|Talking Heads — This Must Be the Place|Kate Bush — Cloudbusting|Al Green — Let's Stay Together|Sade — Cherish the Day|Nick Drake — Pink Moon|Erykah Badu — Didn't Cha Know|The Cure — Pictures of You|Burial — Archangel|Dolly Parton — Jolene|Fela Kuti — Water No Get Enemy|Arvo Pärt — Spiegel im Spiegel|Daft Punk — Digital Love|Bill Withers — Ain't No Sunshine|Mazzy Star — Fade Into You`.split('|').map(l => { const [artist, title] = l.split(' — '); return { id: '', artist, title }; });
 /* a cover with words under it. The initials stay until the picture is really there */
 function coverTile(x, big, small) {
   const b = el('button', 'fs'), c = el('span', 'c'), im = el('img'); b.type = 'button'; im.alt = ''; c.append(el('span', null, initials(x)), im); c.firstChild.style.gridArea = '1/1';
   b.append(c, el('b', null, big), el('small', null, small)); b.setAttribute('aria-label', big === x.title ? name(x) : `${big}: ${name(x)}`);
-  (x.art ? Promise.resolve(x.art) : artFor(x)).then(u => { if (!u) return; const src = proxied(sized(u, 400)); let tries = 0;
-    im.onload = () => im.classList.add('on');
-    im.onerror = () => { const wait = [4, 12, 30, 75][tries++]; if (wait) setTimeout(() => { if (im.isConnected) im.src = src + '&again=' + tries; }, wait * 1000); };      // resting or busy: ask again, less and less often
-    im.src = src; });
+  (x.art ? Promise.resolve(x.art) : artFor(x)).then(u => { if (!u) return; im.onload = () => im.classList.add('on'); imgCover(im, u, 400); });
   return b;
 }
 /* hear 30 seconds of a song without picking it: a button on its cover */
 let hearing = null;
-function hush() { if (!hearing) return; const h = hearing; hearing = null; h.a?.pause(); h.b.classList.remove('on', 'wait'); h.b.style.removeProperty('--p'); h.b.setAttribute('aria-label', 'Hear ' + h.t); }
+/* it belongs to its page: whichever way you leave, it stops */
+new MutationObserver(() => { if (hearing && !hearing.b.offsetParent) hush(); }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+function hush() { if (!hearing) return; const h = hearing; hearing = null; h.a?.pause(); h.b.classList.remove('on', 'wait'); h.b.style.removeProperty('--p'); h.b.setAttribute('aria-label', 'Hear ' + h.t); waitLabel(); }
+function waitLabel() { const n = $('firstBig').childElementCount; $('firstPlay').textContent = hearing ? 'Stop' : n > 1 ? 'Play these while you wait' : 'Play it while you wait'; }
 function withSound(tile, x) {
   const w = el('div', 'fw'), b = el('button', 'hear'), t = name(x); b.type = 'button'; b.title = 'Hear 30 seconds'; b.setAttribute('aria-label', 'Hear ' + t);
   b.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path class="pl" d="M7 4v16l13-8z"/><path class="pa" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
   b.onclick = async e => {
     e.stopPropagation(); const same = hearing?.b === b; hush(); if (same) return;
-    const h = hearing = { b, t, a: null }; b.classList.add('wait');
+    const h = hearing = { b, t, a: null }; b.classList.add('wait'); waitLabel();
     try {
-      const a = h.a = await previewAudio({ artist: x.artist, title: x.title }); if (hearing !== h) return; if (!aud.paused) aud.pause();
-      a.onended = () => hearing === h && hush(); a.ontimeupdate = () => b.style.setProperty('--p', a.duration ? a.currentTime / a.duration : 0);
+      const a = h.a = await previewAudio({ artist: x.artist, title: x.title }); if (hearing !== h) return; if (!b.offsetParent) { hush(); return; } if (!aud.paused) aud.pause();
+      a.onended = () => { if (hearing !== h) return; hush(); if (w.parentElement?.id === 'firstBig') w.nextElementSibling?.querySelector('.hear')?.click(); };      // while you wait, on to the next
+      a.ontimeupdate = () => !b.offsetParent ? hearing === h && hush() : b.style.setProperty('--p', a.duration ? a.currentTime / a.duration : 0);
       await a.play();
       if (hearing !== h) { a.pause(); return; }
       b.classList.replace('wait', 'on'); b.setAttribute('aria-label', 'Stop ' + t);
@@ -2858,7 +2898,7 @@ function withSound(tile, x) {
   };
   w.append(tile, b); return w;
 }
-aud.addEventListener('play', hush);
+aud.addEventListener('play', () => { hush(); pvStop(); });
 /* four quick questions: each answer is a song to look around, and a mood or a decade to look for. They end on the wall */
 const QUIZ = [      // each question: its words, then sets of four. "None of these" turns to the next set
   ['Which voice?', [
@@ -2896,7 +2936,7 @@ function showQuiz() {
 /* the next question's covers, fetched while this one is being read */
 function readyNext(at, set) {
   if (at !== quizAt || set !== quizSet || wall || $('firstQuiz').className !== 'fq') return;
-  (QUIZ[at + 1]?.[1][0] || []).forEach(o => artFor(songFrom(o[2])).then(u => { if (u) new Image().src = proxied(sized(u, 400)); }));
+  (QUIZ[at + 1]?.[1][0] || []).forEach(o => artFor(songFrom(o[2])).then(u => { if (u) loadCover(proxied(sized(u, 400)), null, () => {}); }));
 }
 function answer(o) {
   quizPicks.push(o); quizAt++; quizSet = 0;
@@ -2939,7 +2979,7 @@ async function wallTiles(w, n) {
 }
 function openWall(kind) {
   wall = { kind, box: $('wall'), tiles: [], picks: [], seen: new Set(), reach: '', ask: kind === 'quiz' ? quizAsk() : {}, line: kind === 'quiz' ? quizLine() : '', called: kind === 'quiz' ? quizName() : '' };
-  scrollTo({ top: 0 }); return fillWall(wall);
+  hush(); scrollTo({ top: 0 }); return fillWall(wall);
 }
 const live = w => w === wall || w === bw;                      // the quiz's wall, and the page's own
 async function fillWall(w, more) {
@@ -3064,7 +3104,7 @@ let firstMix = null;                           // several songs being generated 
 function pickFirst(x, art) {                    // the song in the box, with its cover beside it
   $('firstFinds').classList.remove('on');
   const a = $('firstArt'); a.hidden = !x; a.style.backgroundImage = art ? `url("${art}")` : '';
-  if (x && !art) artFor(x).then(u => { if (u && !a.hidden && $('firstIn').value === labelOf(x)) a.style.backgroundImage = `url("${proxied(sized(u, 100))}")`; });
+  if (x && !art) artFor(x).then(u => { if (u && !a.hidden && $('firstIn').value === labelOf(x)) bgCover(a, u, 100); });
   $('firstGo').disabled = !$('firstIn').value.trim();
 }
 let firstT = null;
@@ -3075,7 +3115,7 @@ $('firstIn').addEventListener('input', () => {
     let r; try { r = await api('/api/find?q=' + encodeURIComponent(q)); } catch { return; }
     if ($('firstIn').value.trim() !== q || !r.songs?.length) return;
     const box = $('firstFinds'); box.innerHTML = '';
-    r.songs.slice(0, 6).forEach(x => { const b = el('button'), im = el('img'), d = el('span', null, x.label); b.type = 'button'; im.alt = ''; if (x.art) im.src = proxied(x.art);
+    r.songs.slice(0, 6).forEach(x => { const b = el('button'), im = el('img'), d = el('span', null, x.label); b.type = 'button'; im.alt = ''; if (x.art) imgCover(im, x.art);
       if (x.album) d.appendChild(el('small', null, ' · ' + x.album)); b.append(im, d);
       b.onclick = () => { const [artist, ...t] = x.label.split(' — '); $('firstIn').value = x.label; pickFirst({ id: '', artist, title: t.join(' — ') }, x.art); $('firstGo').focus(); }; box.appendChild(b); });
     box.classList.add('on');
@@ -3092,6 +3132,7 @@ document.addEventListener('click', e => { if (!e.target.closest('#firstForm')) $
 $('firstForm').onsubmit = async e => { e.preventDefault(); firstMix = null; const v = $('firstIn').value.trim(); if (!v) return; $('firstFinds').classList.remove('on');
   if (!/^curator\d/i.test(v)) return grow({ query: v });
   try { const r = await api('/api/import', { code: v }); await refresh(r.file); openPlaylist(signals.find(x => x.file === r.file)); toast('Added ' + r.title + '. Its songs are downloading.', null, false, 'dlstack'); } catch (x) { oops(x); } };
+$('firstPlay').onclick = () => { if (hearing) hush(); else $('firstBig').querySelector('.hear')?.click(); };
 $('fCode').onclick = () => importShared();
 $('fProf').onclick = () => $('profImport').click();
 $('fSync').onclick = () => { $('gear').click(); setTimeout(() => $('fxSync').scrollIntoView({ block: 'start' }), 250); };
@@ -3099,11 +3140,12 @@ $('fAlb').onclick = () => { browsing = true; renderHome(); setView('albums'); $(
 new MutationObserver(() => {                    // while the first signal is on its way, the page says so
   const on = !!$('growing').childElementCount; if ($('first').classList.contains('busy') === on) return;
   $('first').classList.toggle('busy', on);
-  if (!on) { $('firstT').textContent = 'What’s a song you love?'; leoSays(); firstMix = null; return; }
+  if (!on) { hush(); $('firstPlay').hidden = true; $('firstT').textContent = 'What’s a song you love?'; leoSays(); firstMix = null; return; }
   const big = $('firstBig'), typed = $('firstIn').value.trim(), songs = firstMix ? firstMix.songs : typed.includes(' — ') ? [songFrom(typed)] : [];
-  big.innerHTML = ''; big.hidden = !songs.length; big.classList.toggle('four', songs.length > 1); big.dataset.n = songs.length; songs.forEach(x => big.append(coverTile(x, '', '').firstChild));
+  big.innerHTML = ''; big.hidden = !songs.length; big.classList.toggle('four', songs.length > 1); big.dataset.n = songs.length; songs.forEach(x => { const c = coverTile(x, '', '').firstChild; c.title = name(x); big.append(withSound(c, x)); });
+  $('firstPlay').hidden = !songs.length; waitLabel();
   $('firstT').textContent = 'Generating your first signal';
-  $('firstP').textContent = LEO_WORKING[saysNext('curator-leo-works', LEO_WORKING.length)](firstMix ? 'a mix of ' + firstMix.line : typed || 'your song');
+  const say = firstMix ? LEO_MIXING : LEO_WORKING; $('firstP').textContent = say[saysNext('curator-leo-' + (firstMix ? 'mixes' : 'works2'), say.length)](firstMix ? firstMix.line : typed || 'your song');
 }).observe($('growing'), { childList: true });
 new MutationObserver(() => { if ($('first').classList.contains('on') && !$('firstQuiz').childElementCount) { showQuiz(); pickFirst(null); if (!$('first').classList.contains('busy')) leoSays(); } }).observe($('first'), { attributes: true, attributeFilter: ['class'] });
 $('growForm').onsubmit = e => {
@@ -3175,7 +3217,7 @@ function showFinds() {
     const l = document.createElement('div'); l.className = 'label'; l.textContent = 'Songs'; el.appendChild(l);
     finds.songs.slice(0, 6).forEach(x => {
       const b = document.createElement('button'); b.type = 'button';
-      const im = document.createElement('img'); im.alt = ''; if (x.art) im.src = proxied(x.art); b.appendChild(im);
+      const im = document.createElement('img'); im.alt = ''; if (x.art) imgCover(im, x.art); b.appendChild(im);
       const d = document.createElement('span'); d.textContent = x.label; if (x.album) { const sm = document.createElement('small'); sm.textContent = ' · ' + x.album; d.appendChild(sm); }
       b.appendChild(d); b.onclick = () => grow({ query: x.label }); el.appendChild(b);
     });
@@ -3201,7 +3243,7 @@ function showFavs() {
   if (!hit.length) { const d = document.createElement('p'); d.className = 'none'; d.textContent = 'Nothing here matches. Type it below to find it in the catalogue.'; el.appendChild(d); return; }
   sugArt?.disconnect();                               // covers are fetched as their rows come into view
   sugArt = new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return; sugArt.unobserve(e.target); const a = e.target, x = a.song;
-    artFor(x).then(u => { if (u) a.style.backgroundImage = `url("${proxied(sized(u, 100))}")`; }); }), { root: el, rootMargin: '120px' });
+    artFor(x).then(u => { if (u) bgCover(a, u, 100); }); }), { root: el, rootMargin: '120px' });
   const row = x => { const b = document.createElement('button'); b.className = 'sug';
     const [ar, ...rest] = x.label.split(' — '), title = rest.join(' — ') || ar, artist = rest.length ? ar : '';
     const art = document.createElement('span'); art.className = 'sa'; art.song = { id: x.id, artist, title }; sugArt.observe(art);
@@ -3437,11 +3479,11 @@ function card(s) {
   c.setAttribute('aria-label', `${s.signal ? 'Signal ' + pad3(s.signal) + ': ' : ''}${s.title}, from ${s.source}`);
   const img = c.querySelector('img');
   if (isMix(s) && s.mix.length > 1) { const m = el('span', 'mixart'); m.dataset.n = s.mix.length; s.mix.forEach(l => m.append(coverTile(songFrom(l), '', '').firstChild)); c.querySelector('.cv').prepend(m); c.querySelector('.ini').textContent = ''; }
-  else artFor(src).then(u => { if (!u) return; img.onload = () => img.classList.add('on'); img.src = proxied(sized(u, 500)); });
+  else artFor(src).then(u => { if (!u) return; img.onload = () => img.classList.add('on'); imgCover(img, u, 500); });
   const strip = c.querySelector('.strip');
   tr.slice(0, 6).forEach(t => {
     const sp = document.createElement('span'); strip.appendChild(sp);
-    artFor(t).then(u => { if (u) sp.style.backgroundImage = `url("${proxied(sized(u, 100))}")`; });
+    artFor(t).then(u => { if (u) bgCover(sp, u, 100); });
   });
   c.onclick = () => openPlaylist(s);
   onMenu(c, () => playlistMenu(s));
@@ -3453,7 +3495,7 @@ function syncMini() {
   document.querySelectorAll('.card').forEach(c => c.classList.toggle('cur', on && c.dataset.file === sig?.file && !aud.paused));
   if (!on) return;
   $('miniT').textContent = now.title; $('miniA').textContent = (now.artist ? now.artist + ' · ' : '') + (sig?.title || '');
-  artFor(now).then(u => { $('miniArt').src = u ? proxied(sized(u, 100)) : ''; });
+  artFor(now).then(u => { u ? imgCover($('miniArt'), u, 100) : $('miniArt').removeAttribute('src'); });
   $('miniG').innerHTML = aud.paused ? '<path d="M7 4.5v15l13-7.5z"/>' : '<path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/>';
 }
 $('mini').onclick = e => { if (!e.target.closest('.mp')) showPlayer(); };
@@ -3729,7 +3771,7 @@ function renderLiked() {
     r.title = t.local ? name(t) : name(t) + ' (not downloaded yet)';
     r.onclick = () => openLiked(t.id, false);
     onMenu(r, () => songMenu(t));
-    artFor(t).then(u => { if (u) img.src = proxied(sized(u, 100)); });
+    artFor(t).then(u => { if (u) imgCover(img, u, 100); });
     box.appendChild(r);
   });
   applyView();
@@ -3968,7 +4010,7 @@ function qrow(t, i, queued) {
   r.onclick = () => { if (!queued) { if (t.local) play(t); return renderQueue(); }
     upNext.splice(i, 1); const at = queuedFrom || now; if (t.local) { play(list.find(x => x.id === t.id && fileOf(x) === t.file) || t, true); queuedFrom = at; } renderQueue(); };
   onMenu(r, () => songMenu(t));
-  artFor(t).then(u => { if (u) img.src = proxied(sized(u, 100)); });
+  artFor(t).then(u => { if (u) imgCover(img, u, 100); });
   return r;
 }
 let qDrag = null;
@@ -4025,7 +4067,7 @@ function songRow(t, onPlay) {
   r.append(img, mid, f);
   r.onclick = onPlay || (() => playSong(t));
   onMenu(r, () => songMenu(t));
-  artFor(t).then(u => { if (u) img.src = proxied(sized(u, 100)); });
+  artFor(t).then(u => { if (u) imgCover(img, u, 100); });
   return r;
 }
 /* play a song from search or Recent: open its playlist at that song */
@@ -4083,7 +4125,7 @@ function runSearch() {
       const b = document.createElement('div'); b.className = 'ls'; b.textContent = 'from ' + s.source;
       mid.append(a, b); r.append(img, mid, document.createElement('span'));
       r.onclick = () => openPlaylist(s); onMenu(r, () => playlistMenu(s));
-      artFor(sourceTrack(s)).then(u => { if (u) img.src = proxied(sized(u, 100)); });
+      artFor(sourceTrack(s)).then(u => { if (u) imgCover(img, u, 100); });
       box.appendChild(r);
     });
   }
@@ -4231,7 +4273,7 @@ function coverDone(t, url) {
   if (document.body.classList.contains('athome')) renderHome();
   if (sig) renderShelf();
   if (now && name(now) === name(t)) paint(now);
-  const mi = $('miniArt'); if (mi && now && name(now) === name(t)) mi.src = url ? proxied(sized(url, 100)) : '';
+  const mi = $('miniArt'); if (mi && now && name(now) === name(t)) url ? imgCover(mi, url, 100) : mi.removeAttribute('src');
 }
 async function setCover(body, msg) {
   const t = coverFor; if (!t) return;
@@ -4257,7 +4299,7 @@ async function openCover(t) {
   opts.forEach(o => {
     const b = document.createElement('button'); b.type = 'button'; if (o.url === r.current) { b.classList.add('on'); b.setAttribute('aria-current', 'true'); }
     b.setAttribute('aria-label', `Use this cover, from ${o.from}${o.note ? ': ' + o.note : ''}`);
-    const im = document.createElement('span'); im.className = 'im'; im.style.backgroundImage = `url("${proxied(sized(o.url, 250))}")`;
+    const im = document.createElement('span'); im.className = 'im'; bgCover(im, o.url, 250);
     const sm = document.createElement('small'); sm.textContent = o.note ? `${o.from} · ${o.note}` : o.from; sm.title = sm.textContent;
     b.append(im, sm); b.onclick = () => setCover({ url: o.url }); g.appendChild(b);
   });
@@ -4297,7 +4339,7 @@ async function loadAlbums() {
 function albumCard(cover, title, sub, onOpen, btn) {
   const c = document.createElement('div'); c.className = 'acard';
   const cv = document.createElement('button'); cv.className = 'cv'; cv.setAttribute('aria-label', title);
-  if (cover) cv.style.backgroundImage = `url("${proxied(cover)}")`;
+  if (cover) bgCover(cv, cover);
   if (onOpen) cv.onclick = onOpen; else cv.tabIndex = -1;
   const t = document.createElement('div'); t.className = 'at'; t.textContent = title;
   const s2 = document.createElement('div'); s2.className = 'as'; s2.textContent = sub;
@@ -4341,7 +4383,7 @@ async function findArtist(q) {
   if (!r.length) { const p = document.createElement('p'); p.className = 'aempty'; p.textContent = 'No artist by that name in the music catalogue.'; leoInto(p, 'puzzled', true); box.appendChild(p); return; }
   r.slice(0, 6).forEach((a, i) => {
     const b = document.createElement('button'); b.dataset.id = a.id;
-    const im = document.createElement('img'); im.alt = ''; if (a.picture) im.src = proxied(a.picture);
+    const im = document.createElement('img'); im.alt = ''; if (a.picture) imgCover(im, a.picture);
     const n = document.createElement('span'); n.textContent = a.name;
     const sm = document.createElement('small'); sm.textContent = a.albums ? `${a.albums} releases` : '';
     b.append(im, n, sm); b.onclick = () => pickArtist(a); box.appendChild(b);
@@ -4424,7 +4466,7 @@ function peekList(title, items, start, numbered = true) {
   const box = $('apvBody'); box.innerHTML = ''; $('apv').classList.add('on');
   const top = document.createElement('div'); top.className = 'apvTop';
   const im = document.createElement('div'); im.className = 'apvCv';
-  if (items[0]) artFor(items[0]).then(u => { if (u) im.style.backgroundImage = `url("${proxied(sized(u, 200))}")`; });
+  if (items[0]) artFor(items[0]).then(u => { if (u) bgCover(im, u, 200); });
   const tt = document.createElement('div'); tt.innerHTML = '<b></b><small></small>'; tt.firstChild.textContent = title;
   tt.lastChild.textContent = `${items.length} songs · ${now ? 'still playing ' + now.title : 'still playing'}`;
   top.append(im, tt); box.appendChild(top);
@@ -4437,7 +4479,7 @@ function peekList(title, items, start, numbered = true) {
     const row = document.createElement('button');
     const n = document.createElement('i'); n.textContent = t.isSource ? '◎' : numbered ? ++k : '';
     const art = document.createElement('b'); art.className = 'pa';
-    artFor(t).then(u => { if (u) art.style.backgroundImage = `url("${proxied(sized(u, 100))}")`; });
+    artFor(t).then(u => { if (u) bgCover(art, u, 100); });
     const nm = document.createElement('span'); nm.textContent = (t.artist ? t.artist + ' — ' : '') + t.title;
     const f = document.createElement('small'); f.textContent = t.feel === 'love' ? '♥' : t.feel === 'up' ? '👍' : '';
     if (t.feel === 'love') f.style.color = '#ff6b7f';
@@ -4469,7 +4511,7 @@ async function previewAlbum(al, dlBtn) {
   let r; try { r = await api('/api/albums?preview=' + al.id); } catch (e) { closeAlbumPreview(); oops(e, () => previewAlbum(al, dlBtn)); return; }
   box.innerHTML = '';
   const top = document.createElement('div'); top.className = 'apvTop';
-  const im = document.createElement('div'); im.className = 'apvCv'; if (r.cover) im.style.backgroundImage = `url("${proxied(r.cover)}")`;
+  const im = document.createElement('div'); im.className = 'apvCv'; if (r.cover) bgCover(im, r.cover);
   const tt = document.createElement('div'); tt.innerHTML = '<b></b><small></small>'; tt.firstChild.textContent = r.title; tt.lastChild.textContent = [r.artist, r.year, r.tracks.length + ' songs'].filter(Boolean).join(' · ');
   top.append(im, tt); box.appendChild(top);
   const ol = document.createElement('div'); ol.className = 'apvList'; box.appendChild(ol);
@@ -4552,13 +4594,13 @@ function branchNode(n, small) {
   const c = el('span', 'bc', initials(sourceTrack(s))), x = el('span', 'bx');
   x.append(el('b', null, bare(s.title)), el('small', null, pad3(s.signal) + (n.likes ? ` · ${n.likes} liked` : '')));
   b.append(c, x); b.setAttribute('aria-label', `${s.title}, ${n.up ? 'generated from ' + n.up.s.title : 'a starting point'}, ${n.likes} songs liked`);
-  artFor(sourceTrack(s)).then(u => { if (!u) return; const src = proxied(sized(u, 250)), im = new Image();
+  artFor(sourceTrack(s)).then(u => { if (!u) return; const src = proxied(sized(u, 250)) + '&soon=1', im = new Image();
     im.onload = () => { c.textContent = ''; c.style.backgroundImage = `url("${src}")`;
       if (!n.path) return; try { const k = document.createElement('canvas'); k.width = k.height = 12; const g = k.getContext('2d'); g.drawImage(im, 0, 0, 12, 12);
         const d = g.getImageData(0, 0, 12, 12).data; let R = 0, G = 0, B = 0, w = 0;      // the branch takes the colour of the cover it leads to
         for (let i = 0; i < d.length; i += 4) { const m = Math.max(d[i], d[i + 1], d[i + 2]), q = .05 + (m ? (m - Math.min(d[i], d[i + 1], d[i + 2])) / m : 0) * m / 255; R += d[i] * q; G += d[i + 1] * q; B += d[i + 2] * q; w += q; }
         const m = Math.max(R, G, B) / w || 1, f = Math.max(1, 190 / m); n.path.style.stroke = `rgb(${[R, G, B].map(v => Math.min(255, Math.round(v / w * f))).join(',')})`; } catch {} };
-    im.src = src; });
+    loadCover(proxied(sized(u, 250)), c, x => { im.src = x; }); });
   onMenu(b, () => playlistMenu(s));
   return b;
 }
@@ -4782,7 +4824,7 @@ async function openSharePage(s) {
 function soundRows(box, r) {
   const ol = el('div', 'apvList peek');
   r.songs.forEach((t, i) => { const row = el('button'), art = el('span', 'pa'), f = el('small', null, t.feel === 'love' ? '♥' : t.feel === 'up' ? '👍' : '');
-    artFor(t).then(u => { if (u) art.style.backgroundImage = `url("${proxied(sized(u, 100))}")`; }); if (t.feel === 'love') f.style.color = '#ff6b7f';
+    artFor(t).then(u => { if (u) bgCover(art, u, 100); }); if (t.feel === 'love') f.style.color = '#ff6b7f';
     row.append(el('i', null, String(i + 1)), art, el('span', null, (t.artist ? t.artist + ' — ' : '') + t.title), f);
     row.title = `${t.where}${t.feat ? ` · ${Math.round(t.feat.tempo)} BPM, ${t.feat.key}` : ''}`;
     row.onclick = () => { const s = signals.find(x => x.file === t.file); if (!s) { toast('That song is in a radio session.'); return; }
@@ -5297,7 +5339,7 @@ async function openDeleted() {
   const ol = el('div', 'apvList peek delrows'); box.appendChild(ol);
   if (!d.length) { const w = el('p', 'aempty'); leoInto(w, 'dust', true); ol.appendChild(w); }
   d.forEach(x => { const row = el('div'), art = el('b', 'pa'), s = el('span'); const [a, ...b] = (x.mix?.[0] || x.source).split(' — ');
-    artFor({ id: x.sourceId, artist: b.length ? a : '', title: b.join(' — ') || x.source }).then(u => { if (u) art.style.backgroundImage = `url("${proxied(sized(u, 100))}")`; });
+    artFor({ id: x.sourceId, artist: b.length ? a : '', title: b.join(' — ') || x.source }).then(u => { if (u) bgCover(art, u, 100); });
     s.append(el('div', 'lt', x.title), el('div', 'ls', `${x.songs} songs${x.deleted ? ' · deleted ' + new Date(x.deleted + 'T12:00').toLocaleDateString([], { day: 'numeric', month: 'short' }) : ''}`));
     const go = el('button', 'ab', 'Restore'); go.onclick = async () => { go.disabled = true; if (await restoreList(x.file, x.title)) openDeleted(); else go.disabled = false; };
     row.append(art, s, go); ol.appendChild(row); });
@@ -5361,12 +5403,12 @@ async function openArtist(who) {
   if (artistPage !== page) return;                   // closed, or on to another artist, meanwhile
   page.top = r.top; page.albums = r.albums; page.name = r.id ? r.name : '';
   if (r.id && !r.others.length) h.textContent = r.name;
-  if (r.picture) pic.style.backgroundImage = `url("${proxied(r.picture)}")`; else pic.hidden = true;
+  if (r.picture) bgCover(pic, r.picture); else pic.hidden = true;
   mine();
   if (r.others.length) { const p = el('div', 'arAct'); [r.id && r.name, ...r.others].filter(Boolean).forEach(o => { const b = el('button', null, o + ' ↗'); b.onclick = () => openArtist(o); p.appendChild(b); }); d.appendChild(p); }
   if (r.top.length) { topBox.appendChild(el('p', 'shsub', 'Best known')); const ol = el('div', 'apvList peek'); topBox.appendChild(ol);
     const stop = () => { pvStop(); ol.querySelectorAll('.on').forEach(x => { x.classList.remove('on'); x.firstChild.textContent = x.dataset.n; }); };
-    r.top.forEach((t, i) => { const row = el('button'), n = el('i', null, String(i + 1)), art = el('b', 'pa'); row.dataset.n = i + 1; if (t.cover) art.style.backgroundImage = `url("${proxied(t.cover)}")`;
+    r.top.forEach((t, i) => { const row = el('button'), n = el('i', null, String(i + 1)), art = el('b', 'pa'); row.dataset.n = i + 1; if (t.cover) bgCover(art, t.cover);
       row.append(n, art, el('span', null, t.title), el('small', null, Math.floor(t.duration / 60) + ':' + String(t.duration % 60).padStart(2, '0'))); row.title = t.preview ? 'Hear 30 seconds (right-click for more)' : '';
       row.onclick = () => previewRow(row, n, t.preview, stop);
       onMenu(row, () => ({ head: t.title, items: [{ label: 'Generate a new signal from it', icon: '✦', act: () => { closeAlbumPreview(); openGrow(`${r.name} — ${t.title}`); } }] }));
@@ -5463,7 +5505,7 @@ async function linerNotes(t) {
   const box = $('apvBody'); box.innerHTML = '<p class="aempty">Reading up on it…</p>'; $('apv').classList.add('on');
   let r; try { r = await api('/api/liner?' + new URLSearchParams({ artist: t.artist || '', title: t.title, id: t.id || '' })); } catch (e) { closeAlbumPreview(); oops(e, () => linerNotes(t)); return; }
   box.innerHTML = ''; box.classList.add('liner');
-  const top = el('div', 'apvTop'); const im = el('div', 'apvCv'); artFor(t).then(u => { if (u) im.style.backgroundImage = `url("${proxied(sized(u, 200))}")`; });
+  const top = el('div', 'apvTop'); const im = el('div', 'apvCv'); artFor(t).then(u => { if (u) bgCover(im, u, 200); });
   const tt = el('div'); tt.append(el('b', null, t.title), el('small', null, [t.artist, r.year].filter(Boolean).join(' · '))); top.append(im, tt); box.appendChild(top);
   if (r.tags.length) { const g = el('div', 'tags'); r.tags.forEach(x => g.appendChild(el('span', null, x))); box.appendChild(g); }
   if (r.sound) { const s = r.sound; box.appendChild(el('p', 'shsub', 'The sound'));

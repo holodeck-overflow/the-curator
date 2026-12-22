@@ -386,6 +386,9 @@ def phrase(tags):
     return s[0].upper() + s[1:]
 
 
+READING = 50                                # seconds for looking up what candidates are like, best-placed first
+
+
 def apply(hood, threads, mb, progress=None):
     """Tag every candidate in an engine neighbourhood, give it its best thread, adjust its closeness by how
     alike it is to the seed, and mark which can stand at the far end. Changes hood in place."""
@@ -393,14 +396,17 @@ def apply(hood, threads, mb, progress=None):
     seed_f = hood.get("seed_f") or mb.song(A["name"], hood["seed"].get("title", "")) or mb.artist(A["name"]) or {"tags": {}, "era": None}
     seed_tags = seed_f["tags"]
     names = []
-    for c in hood["cands"]:
+    for c in sorted(hood["cands"], key=lambda c: (min(c["ring"], 2), c.get("pos", 0))):
         if c["artist"] not in names:
             names.append(c["artist"])
-    done = [0]
+    done, read_, until = [0], {}, time.time() + READING
 
     def read(n):
         try:
-            mb.artist(n)
+            if time.time() < until:
+                read_[n] = mb.artist(n)
+            elif getattr(mb, "kb", None):             # out of time: what's known already, and the rest is learned later
+                read_[n] = mb.kb.get("mix-artist:" + norm(n), fresh=False)
         except Exception:
             pass
         done[0] += 1
@@ -408,9 +414,10 @@ def apply(hood, threads, mb, progress=None):
             progress("Reading the candidates", done[0], len(names))
     with ThreadPoolExecutor(4) as ex:
         list(ex.map(read, names))
+    hood["unread"] = [n for n in names if not read_.get(n)]
     era0, genre0 = hood["era0"], hood["genre0"]
     for c in hood["cands"]:
-        f = mb.artist(c["artist"]) or {"tags": {}}
+        f = read_.get(c["artist"]) or {"tags": {}}
         tags = f["tags"]
         best, best_s, best_shared = None, 0.0, []
         c["lean"] = 0.0
