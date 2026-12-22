@@ -2166,7 +2166,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-21.8';
+const PAGE_VERSION = '2026-12-22.1';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2650,7 +2650,9 @@ async function leoSpot(pose) {
   try {
     const k = leoStyleKey();
     if (!leoSpots || leoSpotsFor !== k) { await leoAssetsReady(); leoSpots = await api('/api/leo-poses?style=' + encodeURIComponent(k)); leoSpotsFor = k; }
-    const v = leoSpots.poses[pose]; return v ? { svg: v, bg: leoSpots.bg } : null;
+    let v = leoSpots.poses[pose];
+    if (!v) { const bg = leoSpots; leoSpots = null; v = bg.poses[pose === 'inlove' ? 'kiss' : 'humming']; return v ? { svg: v, bg: bg.bg } : null; }     // not drawn yet: ask again next time, and use his nearest pose now
+    return { svg: v, bg: leoSpots.bg };
   } catch { return null; }
 }
 function leoInto(el, pose, prepend) {

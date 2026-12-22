@@ -66,7 +66,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.21.8"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.22.1"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -4471,6 +4471,13 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"error": str(e)}, 500)
         elif self.path.startswith("/api/backups"):
             self.send_json(backups_view())
+        elif self.path.split("?")[0] == "/curator.html" and PAGE:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(PAGE)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(PAGE)
         elif self.path.split("?")[0] in ("/curator.html", "/app/curator.ico"):
             super().do_GET()                           # nothing else in this folder is for the page: settings, keys, logs
         else:
@@ -4532,13 +4539,16 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({"error": str(e)}, 500)
 
 
+try:                                                    # the page this code came with. An update puts new files in place while music may
+    PAGE = (HERE / "curator.html").read_bytes()         # still be playing: until the restart, the old page goes with the old code
+except OSError:
+    PAGE = b""
+
+
 def page_version():
-    """The version of the page file that's actually being served, so the page only reloads for a real change."""
-    try:
-        m = re.search(r"const PAGE_VERSION = '([^']+)'", (HERE / "curator.html").read_text(encoding="utf-8"))
-        return m.group(1) if m else VERSION
-    except OSError:
-        return VERSION
+    """The version of the page that's actually being served, so the page only reloads for a real change."""
+    m = re.search(rb"const PAGE_VERSION = '([^']+)'", PAGE)
+    return m.group(1).decode() if m else VERSION
 
 
 class QuietServer(ThreadingHTTPServer):
@@ -4571,7 +4581,8 @@ def restart_on_change(server):
     """When server.py is updated, stop cleanly with exit code 3; Start curator.bat runs it again."""
     files = [Path(__file__), HERE / "engine.py", HERE / "ai.py", HERE / "research.py", HERE / "threads.py",
              HERE / "sources.py", HERE / "kb.py", HERE / "updater.py", HERE / "net.py", HERE / "extras.py",
-             HERE / "sync.py", HERE / "sound.py", HERE / "sound_worker.py", HERE / "tuning.py", HERE / "sharepage.py", HERE / "store.py", HERE / "matching.py", HERE / "story.py"]
+             HERE / "sync.py", HERE / "sound.py", HERE / "sound_worker.py", HERE / "tuning.py", HERE / "sharepage.py", HERE / "store.py", HERE / "matching.py", HERE / "story.py",
+             HERE / "leo.py", HERE / "feeling.py", HERE / "curator.html"]
     stamp = lambda: tuple(f.stat().st_mtime if f.is_file() else 0 for f in files)
     seen = stamp()
     while True:
@@ -4582,7 +4593,7 @@ def restart_on_change(server):
                 continue
             time.sleep(1)
             for f in files:                                               # only restart into code that parses
-                if f.is_file():
+                if f.is_file() and f.suffix == ".py":
                     compile(f.read_text(encoding="utf-8"), str(f), "exec")
             seen = m
         except Exception:
