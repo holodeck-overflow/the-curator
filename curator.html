@@ -66,7 +66,7 @@
   body.fresh .newsig{display:none}
   .growbox .byn{font-size:12px;color:var(--mute);margin:12px 0 0}
   .growbox .favq{width:100%;box-sizing:border-box;margin:0 0 6px;padding:8px 10px;font-size:13px}
-  .growbox .favs{max-height:min(260px,34vh);overflow-y:auto;margin:0 -4px;padding:0 4px;scrollbar-width:thin;scrollbar-color:rgba(244,241,236,.15) transparent}
+  .growbox .favs{max-height:min(340px,40vh);overflow-y:auto;margin:0 -4px;padding:0 4px;scrollbar-width:thin;scrollbar-color:rgba(244,241,236,.15) transparent}
   .growbox .favs .grp{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);padding:12px 10px 4px}
   .growbox .favs .grp:first-child{padding-top:4px}
   .growbox .favs .none{color:var(--mute);font-size:13px;padding:8px 10px;margin:0}
@@ -130,7 +130,10 @@
   .pickbar[hidden]{display:none}
   .pickbar span{font-size:12px;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.08)}
   .pickbar button{all:unset;cursor:pointer;font-size:12px;padding:5px 12px;border-radius:999px;background:var(--ink);color:#111}
-  .sug .pk{all:unset;cursor:pointer;float:right;font-size:14px;padding:0 8px;color:var(--mute)}
+  .sug .pk{all:unset;cursor:pointer;font-size:16px;width:32px;height:32px;display:grid;place-items:center;border-radius:50%;color:var(--mute)}
+  .sug .pk:hover{background:rgba(255,255,255,.09);color:var(--ink)}
+  .sug .sa{width:42px;height:42px;border-radius:4px;background:#1d1a17 center/cover}
+  .sug .sx{min-width:0}.sug .sx b{display:block;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .sug .pk.on{color:var(--ink)}
   .liner p{font-size:13px;line-height:1.55;margin:6px 0}
   .liner .tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.liner .tags span{font-size:11px;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,.08)}
@@ -203,8 +206,8 @@
   .cbrow .msg{margin-left:auto;font-size:12px;color:var(--mute)}
   .growbox .in{width:min(520px,92vw);background:rgba(22,20,18,.98);border:1px solid var(--faint);border-radius:12px;padding:20px}
   .growbox h3{margin:0 0 4px;font-weight:400;font-size:18px} .growbox .sub{color:var(--mute);font-size:13px;margin:0 0 14px}
-  .growbox .sug{all:unset;display:block;width:100%;box-sizing:border-box;padding:9px 10px;border-radius:6px;cursor:pointer}
-  .growbox .sug:hover,.growbox .sug:focus-visible{background:rgba(255,255,255,.07)} .growbox .sug small{color:var(--mute);margin-left:8px}
+  .growbox .sug{all:unset;display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;box-sizing:border-box;padding:6px 6px 6px 10px;border-radius:6px;cursor:pointer}
+  .growbox .sug:hover,.growbox .sug:focus-visible{background:rgba(255,255,255,.07)} .growbox .sug small{display:block;color:var(--mute);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .growbox form{display:flex;gap:10px;margin-top:12px}
   .growbox input{flex:1;background:rgba(255,255,255,.06);border:1px solid var(--faint);border-radius:8px;padding:11px 12px;color:var(--ink);font:inherit;outline:none}
   .growbox .x{all:unset;cursor:pointer;color:var(--mute);float:right;font-size:13px}
@@ -2166,7 +2169,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-22.1';
+const PAGE_VERSION = '2026-12-22.2';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2784,17 +2787,24 @@ function showPicks() {
   if (gPicks.length > 1) { const go = el('button', null, `Generate from these ${gPicks.length} songs`);
     go.onclick = () => { const s = gPicks.map(p => ({ id: p.id, label: p.label })); gPicks = []; showPicks(); grow({ seeds: s }); }; bar.appendChild(go); }
 }
+let sugArt = null;
 function showFavs() {
   const q = $('favQ').value.trim().toLowerCase(), el = $('growSug'); el.innerHTML = '';
   const hit = favs.filter(x => !q || x.label.toLowerCase().includes(q));
   if (!favs.length) { const d = document.createElement('p'); d.className = 'none'; d.textContent = 'No favourites yet: heart a few songs and they’ll show up here. Or type any song below.'; el.appendChild(d); return; }
   if (!hit.length) { const d = document.createElement('p'); d.className = 'none'; d.textContent = 'Nothing here matches. Type it below to find it in the catalogue.'; el.appendChild(d); return; }
-  const row = x => { const b = document.createElement('button'); b.className = 'sug'; b.textContent = x.label;
-    const sm = document.createElement('small'); sm.textContent = x.reason; b.appendChild(sm);
+  sugArt?.disconnect();                               // covers are fetched as their rows come into view
+  sugArt = new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return; sugArt.unobserve(e.target); const a = e.target, x = a.song;
+    artFor(x).then(u => { if (u) a.style.backgroundImage = `url("${proxied(sized(u, 100))}")`; }); }), { root: el, rootMargin: '120px' });
+  const row = x => { const b = document.createElement('button'); b.className = 'sug';
+    const [ar, ...rest] = x.label.split(' — '), title = rest.join(' — ') || ar, artist = rest.length ? ar : '';
+    const art = document.createElement('span'); art.className = 'sa'; art.song = { id: x.id, artist, title }; sugArt.observe(art);
+    const tx = document.createElement('span'); tx.className = 'sx'; const tt = document.createElement('b'); tt.textContent = title;
+    const sm = document.createElement('small'); sm.textContent = [artist, x.reason].filter(Boolean).join(' · '); tx.append(tt, sm); b.append(art, tx); b.title = x.label;
     const pk = document.createElement('span'); pk.className = 'pk' + (gPicks.some(p => p.id === x.id) ? ' on' : ''); pk.textContent = gPicks.some(p => p.id === x.id) ? '✓' : '+';
-    pk.title = 'Mix it with other songs'; b.prepend(pk);
+    pk.title = 'Mix it with other songs'; b.append(pk);
     pk.onclick = e => { e.stopPropagation(); const i = gPicks.findIndex(p => p.id === x.id);
-      if (i >= 0) gPicks.splice(i, 1); else if (gPicks.length < 4) gPicks.push(x); else toast('Up to four songs at once'); showFavs(); showPicks(); };
+      if (i >= 0) gPicks.splice(i, 1); else if (gPicks.length < 4) gPicks.push(x); else toast('Up to four songs at once'); const at = el.scrollTop; showFavs(); el.scrollTop = at; showPicks(); };
     b.onclick = () => grow({ id: x.id, label: x.label, from: x.from }); el.appendChild(b); };
   const fav = hit.filter(x => x.group !== 'played'), played = hit.filter(x => x.group === 'played');
   if (fav.length && played.length) { const h = document.createElement('div'); h.className = 'grp'; h.textContent = 'Favourites'; el.appendChild(h); }
