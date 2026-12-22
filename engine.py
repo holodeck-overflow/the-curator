@@ -345,12 +345,13 @@ class Engine:
         targets = [.9 - (.9 - .1) * i / max(1, n_close - 1) for i in range(n_close)] + \
                   [-.15 - (.85 - .15) * i / max(1, n_far - 1) for i in range(n_far)]
         chosen, per_artist, used = [], {}, set()
+        mixed, turns = hood.get("mixed"), {}
         for tgt in targets:
             best, best_cost = None, 9
             for c in pool:
                 if c["key"] in used:
                     continue
-                limit = 2 if c["aid"] == A["id"] else 1
+                limit = 2 if c["aid"] == A["id"] and not mixed else 1
                 if per_artist.get(c["aid"], 0) >= limit:
                     continue
                 cost = abs(c["close"] - tgt) - c["bonus"] - W["thread"] * c.get("tscore", 0) - W["lean"] * c.get("lean", 0) \
@@ -361,9 +362,12 @@ class Engine:
                     cost += W["hit"]                   # past the most famous song
                 elif c["ring"] in (1, 2) and c.get("nth", 0) == 0:
                     cost += W["hit"] / 2                        # a neighbour's second or third best-known, over their biggest hit
+                if mixed:
+                    cost += .15 * turns.get(c.get("hood"), 0)      # every song in the mix gets its turn
                 if cost < best_cost:
                     best, best_cost = c, cost
             if best:
+                turns[best.get("hood")] = turns.get(best.get("hood"), 0) + 1
                 used.add(best["key"]); per_artist[best["aid"]] = per_artist.get(best["aid"], 0) + 1
                 chosen.append(best)
         chosen.sort(key=lambda c: -c["close"])
@@ -373,7 +377,10 @@ class Engine:
         if threaded:
             import threads as _threads
         for c in chosen:
-            c["why"] = (threaded and _threads.why(c, A["name"], era0, decade)) or self.why(c, A["name"], era0, genre0, decade, gname)
+            own = like = c.get("src") or A["name"]              # of several songs, the one it came in beside
+            if mixed and c["ring"] and hood.get("tags_by"):
+                like = max(hood["tags_by"], key=lambda a: sum(hood["tags_by"][a].get(t, 0) for t in c.get("seed_shared") or []))
+            c["why"] = (threaded and _threads.why(c, like, era0, decade)) or self.why(c, own, era0, genre0, decade, gname)
             c["score"] = round(c["close"] * 20) / 20
         carrier_bits = [b for b in (decade(era0), gname(genre0)) if b]
         carrier = (f"{A['name']}'s world" + (f": {' '.join(carrier_bits)}" if carrier_bits else "")
@@ -452,9 +459,13 @@ class Engine:
                 notes.append("Bridges through artists you love who share its sound: " + ", ".join(b for b, _ in bridges[:2]) + ".")
         return notes
 
-    def merge_hoods(self, hoods):
-        """Several seeds: one neighbourhood, where songs near more than one seed come closer."""
+    def merge_hoods(self, hoods, mixed=False):
+        """Several seeds: one neighbourhood, where songs near more than one seed come closer.
+        mixed: no seed leads, so the era is the middle one and the picks take turns between the seeds."""
         first = hoods[0]
+        for i, h in enumerate(hoods):
+            for c in h["cands"]:
+                c["hood"], c["src"] = i, h["A"]["name"]
         seen = {}
         for h in hoods:
             for c in h["cands"]:
@@ -465,31 +476,55 @@ class Engine:
                 else:
                     seen[k] = c
         merged = dict(first, cands=list(seen.values()), ring1=[a for h in hoods for a in h["ring1"]][:30])
+        if mixed:
+            eras = sorted(h["era0"] for h in hoods if h["era0"])
+            genres = [h["genre0"] for h in hoods if h["genre0"]]
+            merged.update(mixed=True, era0=eras[len(eras) // 2] if eras else None,
+                          genre0=max(genres, key=genres.count) if len(genres) > len(set(genres)) else None,
+                          ring1=[a for rank in zip(*(h["ring1"][:10] for h in hoods if h["ring1"])) for a in rank])
         merged["extra_seeds"] = [norm(f"{h['A']['name']} {h['seed']['title']}") for h in hoods[1:]]
         return merged
 
-    def grow_threads(self, artist, title, threads, mb, taste=None, exclude=(), size=12, more=()):
+    def grow_threads(self, artist, title, threads, mb, taste=None, exclude=(), size=12, more=(), mixed=""):
         """The engine with threads: the same neighbourhood, then every candidate read against your threads.
-        more: other seed songs ("Artist — Title"), for a signal grown from several songs."""
+        more: other seed songs ("Artist — Title"), for a signal grown from several songs.
+        mixed: what the songs stand for together, when none of them leads (a quiz's answers, say)."""
         import threads as _threads
         self.related = getattr(mb, "similar", None)
         try:
-            hood = self.neighbourhood(artist, title)
-            hoods = [hood]
+            hoods = []
+            try:
+                hoods.append(self.neighbourhood(artist, title))
+            except ValueError:
+                if not (mixed and more):          # in a mix, one song the catalogue doesn't have can be done without
+                    raise
             for lab in list(more)[:3]:
                 a2, _, t2 = lab.partition(" — ")
                 try:
                     hoods.append(self.neighbourhood(a2, t2 or a2))
                 except Exception:
                     pass
+            if not hoods:
+                raise ValueError("Couldn't find those songs in the music catalogue. Try others.")
+            hood = hoods[0]
             if len(hoods) > 1:
-                hood = self.merge_hoods(hoods)
+                hood = self.merge_hoods(hoods, bool(mixed))
                 exclude = list(exclude) + [f"{h['A']['name']} — {h['seed']['title']}" for h in hoods]
         finally:
             self.related = None
         seed_rec = mb.song(hood["A"]["name"], hood["seed"].get("title", "")) or mb.artist(hood["A"]["name"]) or {}
+        if hood.get("mixed"):                         # what the seeds are like together: a tag two of them share counts for more
+            tags, by = {}, {}
+            for h in hoods:
+                rec = mb.song(h["A"]["name"], h["seed"].get("title", "")) or mb.artist(h["A"]["name"]) or {}
+                by[h["A"]["name"]] = rec.get("tags") or {}
+                for t, v in by[h["A"]["name"]].items():
+                    tags[t] = tags.get(t, 0) + v
+            top = max(tags.values(), default=1)
+            seed_rec = {"tags": {t: round(v / top, 3) for t, v in sorted(tags.items(), key=lambda x: -x[1])[:14]}, "era": hood["era0"]}
+            hood["seed_f"], hood["tags_by"] = seed_rec, by
         hood["seed_tags"] = sorted(seed_rec.get("tags") or {}, key=lambda t: -(seed_rec.get("tags") or {})[t])[:6]
-        lin_notes = self.lineage_and_bridges(hood, mb, taste or {}, threads)
+        lin_notes = [] if hood.get("mixed") else self.lineage_and_bridges(hood, mb, taste or {}, threads)       # a lineage belongs to one song
         _threads.apply(hood, threads, mb, progress=lambda st, d, t: self.progress(st, d, t))
         hood["threads"] = threads
         heard = 0
@@ -559,12 +594,14 @@ class Engine:
         return f"Two steps out, {tail}" + (f": still the {decade(era)}." if same_era else ".")
 
 
-def note_text(title, number, seed_label, seed_id, carrier, parent, took, tracks, created, search_url):
-    """A signal note in the same format as the hand-written ones."""
+def note_text(title, number, seed_label, seed_id, carrier, parent, took, tracks, created, search_url, mix=()):
+    """A signal note in the same format as the hand-written ones. mix: the songs it came from together, when none leads."""
     rows = []
     for i, t in enumerate(tracks, 1):
         label = f"{t['artist']} — {t['title']}"
         rows.append(f"| {i} | [{label}]({search_url(label)}) | {t['score']:.2f} |  |  | {t['why']} |")
+    clean = lambda x: str(x).replace('"', "'").replace("|", "/")
+    mix_line = f'mix: "{" | ".join(clean(m) for m in mix)}"\n' if mix else ""
     src_link = f"https://www.youtube.com/watch?v={seed_id}" if seed_id else search_url(seed_label)
     took_md = "\n".join(f"- {x}" for x in took) or "- This is the first signal: everything is generated from this one song."
     parent_line = f'from: "[[{parent}]]"\n' if parent else ""
@@ -576,7 +613,7 @@ signal: {number}
 created: {created}
 source: "{seed_label}"
 source_id: {seed_id or ""}
-carrier: {carrier}
+{mix_line}carrier: {carrier}
 validated: ""
 {parent_line}grown_by: curator engine
 tags:
@@ -586,9 +623,9 @@ tags:
 
 # {title}
 
-Signal {number:03d}, generated by the Curator from {seed_label}.
+Signal {number:03d}, generated by the Curator from {"a mix: " if mix else ""}{seed_label}.
 
-**Source:** [{seed_label}]({src_link})
+**Source:** {", ".join(f"[{m}]({search_url(m)})" for m in mix) if mix else f"[{seed_label}]({src_link})"}
 
 **Your notes on the source:**
 

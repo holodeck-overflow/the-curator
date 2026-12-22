@@ -109,7 +109,8 @@ def build(sig, picture, code="", hearts=True, comments=True, why=True):
                      + "".join(f'<p class="said">{e(c)}</p>' for c in said.get(t["label"], []))
                      + (f'<p class="why">{e(reason)}</p>' if why and reason else "") + "</div><span class=\"f\">"
                      + ((LOVE if t.get("feel") == "love" else UP if t.get("feel") == "up" else "") if hearts else "") + "</span></li>")
-    cover = picture(src, sig.get("sourceId"), True) if src else ""
+    lead = (sig.get("mix") or [src])[0]
+    cover = picture(lead, sig.get("sourceId"), True) if lead else ""
     ids = [t["id"] for t in rows if re.fullmatch(r"[\w-]{11}", str(t["id"]))]
     play = "https://www.youtube.com/watch_videos?video_ids=" + ",".join(ids[:50]) if ids else ""
     return f"""<!doctype html>
@@ -117,7 +118,7 @@ def build(sig, picture, code="", hearts=True, comments=True, why=True):
 <meta name="referrer" content="no-referrer"><title>{e(title)}</title><style>{CSS}</style></head>
 <body><div class="wash"></div><main><div class="side">
 {f'<img class="cover" src="{e(cover)}" alt="Cover of {e(src)}">' if cover else ''}
-<h1>{e(title)}</h1><p class="from">Generated from {e(src)}</p><p class="meta">{len(rows)} songs</p>
+<h1>{e(title)}</h1><p class="from">Generated from {e(src[:1].lower() + src[1:] if sig.get("mix") else src)}</p><p class="meta">{len(rows)} songs</p>
 {f'<a class="play" href="{e(play)}" target="_blank" rel="noopener">Play all on YouTube</a>' if play else ''}
 </div><ol>{''.join(items)}</ol></main>
 <footer>{f'''<details><summary>Add this playlist to your own Curator</summary>

@@ -390,7 +390,7 @@ def apply(hood, threads, mb, progress=None):
     """Tag every candidate in an engine neighbourhood, give it its best thread, adjust its closeness by how
     alike it is to the seed, and mark which can stand at the far end. Changes hood in place."""
     A = hood["A"]
-    seed_f = mb.song(A["name"], hood["seed"].get("title", "")) or mb.artist(A["name"]) or {"tags": {}, "era": None}
+    seed_f = hood.get("seed_f") or mb.song(A["name"], hood["seed"].get("title", "")) or mb.artist(A["name"]) or {"tags": {}, "era": None}
     seed_tags = seed_f["tags"]
     names = []
     for c in hood["cands"]:
