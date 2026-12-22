@@ -5,6 +5,7 @@ reshaped wave back into the note. Listens on this computer only (127.0.0.1).
 Run "Start curator.bat" or:  python server.py
 """
 import base64
+import hashlib
 import secrets
 import json
 from collections import Counter
@@ -68,7 +69,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.22.9"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.22.10"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -2634,12 +2635,80 @@ def rename(data):
 IMG_HOSTS = (".mzstatic.com", ".dzcdn.net", "coverartarchive.org", "i.ytimg.com")
 
 
-def fetch_image(url):
+IMG_CACHE, IMG_KEEP = DATA / "cache" / "covers", 2500        # covers already fetched: instant next time, and there offline
+_img = {"said": set(), "n": 0}
+
+
+def cover_kind(data):
+    return ("image/jpeg" if data[:3] == b"\xff\xd8\xff" else "image/png" if data[:4] == b"\x89PNG" else "image/gif" if data[:3] == b"GIF"
+            else "image/webp" if data[8:12] == b"WEBP" else "")
+
+
+def cover_address(url):
     u = urllib.parse.urlparse(url)
-    if u.scheme != "https" or not (u.hostname or "").endswith(IMG_HOSTS):
+    if u.scheme != "https" or not (u.hostname or "").endswith(IMG_HOSTS) or re.search(r"[\s\\]", url):
         raise ValueError("Not an album-art address")
-    with net_open(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=8) as r:
-        return r.read(4_000_000), r.headers.get("Content-Type", "image/jpeg")
+    return u
+
+
+def fetch_image(url):
+    """A cover from one of the picture sites, kept on disk once fetched."""
+    cover_address(url)
+    p = IMG_CACHE / hashlib.sha1(url.encode()).hexdigest()
+    try:
+        data = p.read_bytes()
+        if cover_kind(data):
+            return data, cover_kind(data)
+    except OSError:
+        pass
+    with net_open(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=6) as r:
+        data = r.read(4_000_000)
+        kind = cover_kind(data)
+        if not kind:
+            raise ValueError(f"not a picture: {r.headers.get('Content-Type')}, {len(data)} bytes")
+    try:
+        IMG_CACHE.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(f"{p.name}.{threading.get_ident()}.part")
+        tmp.write_bytes(data)
+        os.replace(tmp, p)
+        _img["n"] += 1
+        if _img["n"] % 200 == 1:                         # now and then, let the oldest go
+            old = sorted((f for f in IMG_CACHE.iterdir()), key=lambda f: f.stat().st_mtime, reverse=True)[IMG_KEEP:]
+            for f in old:
+                f.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return data, kind
+
+
+def cover_failed(url, e):
+    """Say once why a site's pictures can't be fetched."""
+    host = urllib.parse.urlparse(url).hostname
+    why = f"{type(e).__name__}: {str(e)[:160]}"
+    if (host, why) not in _img["said"] and len(_img["said"]) < 50:
+        _img["said"].add((host, why))
+        print(f"Covers: {host}: {why}. The window loads them itself.", flush=True)
+
+
+def song_preview(artist, title):
+    """Thirty seconds of a song, from Deezer. Asked for fresh each time, because the links expire."""
+    artist, title = clean(artist, 120), curator_engine.tidy(clean(title, 200))
+    if not title:
+        raise ValueError("Which song?")
+    d = dz()
+    try:
+        for q in (f'artist:"{artist}" track:"{title}"', f"{artist} {title}"):
+            rows = (d._fetch(curator_engine.API + "/search?" + urllib.parse.urlencode({"q": q, "limit": 8})) or {}).get("data") or []
+            rows = [t for t in rows if t.get("preview") and _same_artist(artist, (t.get("artist") or {}).get("name", ""))]
+            want = curator_engine.norm(title)
+            hit = next((t for t in rows if str(t.get("title")).lower() == title.lower()), None) or \
+                next((t for t in rows if curator_engine.norm(t.get("title")) == want and not curator_engine.LIVE.search(str(t.get("title")))), None) or \
+                next((t for t in rows if want in curator_engine.norm(t.get("title"))), None)
+            if hit:
+                return {"url": hit["preview"]}
+    except OSError:
+        raise ValueError("Couldn't reach the music catalogue. Check the internet and try again.")
+    raise ValueError("There's no preview of that one.")
 
 
 FEEL_RANK = {"love": 3, "up": 2, "down": 1, "": 0}
@@ -4512,6 +4581,12 @@ class Handler(SimpleHTTPRequestHandler):
         elif self.path.startswith("/api/art"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             self.send_json({"url": album_art(q.get("artist", [""])[0], q.get("title", [""])[0], q.get("id", [""])[0])})
+        elif self.path.startswith("/api/preview?"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                self.send_json(song_preview(q.get("artist", [""])[0], q.get("title", [""])[0]))
+            except Exception as e:
+                self.send_json({"error": str(e) or "There's no preview of that one."}, 400)
         elif self.path.startswith("/api/insights"):
             self.send_json(insights())
         elif self.path.startswith("/api/recent"):
@@ -4543,10 +4618,21 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json(lyrics(g("artist"), g("title"), g("id"), dur))
         elif self.path.startswith("/api/img"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            url = q.get("u", [""])[0]
             try:
-                data, ctype = fetch_image(q.get("u", [""])[0])
-            except Exception:
+                cover_address(url)
+            except ValueError:
                 return self.send_json({"error": "Not found"}, 404)
+            try:
+                data, ctype = fetch_image(url)
+            except Exception as e:                       # this app couldn't, but its window may: send it to the picture itself
+                cover_failed(url, e)
+                self.send_response(302)
+                self.send_header("Location", url)
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
