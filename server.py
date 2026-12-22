@@ -70,7 +70,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.22.13"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.22.14"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -4384,6 +4384,18 @@ def cancel_generate(data=None):
     return {"cancelled": True}
 
 
+def covers_for(tracks):
+    """A new signal's covers, on their way before it's opened."""
+    for t in tracks:
+        try:
+            u = album_art(t["artist"], t["title"])
+            if u:
+                name_cover(u, t["artist"], t["title"])
+                cover_ahead(u)
+        except Exception:
+            pass
+
+
 def learn_later(mb, names):
     """The artists there wasn't time to look up, read quietly once the signal is done, so the next one knows them."""
     for n in names:
@@ -4580,6 +4592,7 @@ def _generate(data, token):
         except Exception as e:
             print("Self-tuning:", e)
         gen_set(token, running=False, stage="Done", file=path.name)
+        threading.Thread(target=covers_for, args=(res["tracks"],), daemon=True).start()
         if res.get("unread") and not ANDROID:
             threading.Thread(target=learn_later, args=(mb, res["unread"][:40]), daemon=True).start()
     except Cancelled:

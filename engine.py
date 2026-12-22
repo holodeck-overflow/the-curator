@@ -38,7 +38,8 @@ COMPILATION = re.compile(r"\b(best of|greatest|hits|collection|essential|ultimat
 VERSION_NOISE = re.compile(r"\s*[\(\[][^)\]]*(remaster|mono|stereo|version|edit|mix|live|demo|take|single|from|feat\.?)"
                            r"[^)\]]*[\)\]]|\s+-\s+(\d{4}\s+)?(remaster(ed)?|mono|stereo|live|single version|radio edit).*$", re.I)
 LIVE = re.compile(r"\blive\b|\bin concert\b|\bunplugged\b", re.I)
-SEASONAL = re.compile(r"christmas|xmas|jingle bell|santa|silent night|we three kings|rudolph|noel|winter wonderland|holiday", re.I)
+SEASONAL = re.compile(r"christmas|xmas|jingle bell|santa|silent night|we three kings|rudolph|noel|winter wonderland|holiday|mistletoe|sleigh|yuletide|let it snow|frosty the|little drummer boy|"
+                      r"o holy night|hark the herald|away in a manger|deck the halls|auld lang syne|chestnuts roasting|stille nacht", re.I)
 
 
 # "artists" that are content farms or AI-made filler: generic mood names, and dozens of releases in a few years
@@ -550,6 +551,10 @@ class Engine:
         hood["threads"] = threads
         heard = 0
         if self.sound:                                # step 3: listen to the candidates' previews
+            # the likeliest first, taken from all along the ladder: there may not be time for every one
+            likely = self.choose(hood, taste, exclude, 24)["tracks"]
+            for i, c in enumerate(likely[::3] + likely[1::3] + likely[2::3]):
+                c["likely"] = i
             try:
                 heard = self.sound(hood)
             except Exception as ex:

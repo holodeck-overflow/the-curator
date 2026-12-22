@@ -382,10 +382,10 @@ class Ears:
                 rings.setdefault(c.get("ring"), []).append(c)
         for turn in itertools.zip_longest(*rings.values()):
             todo += [c for c in turn if c]
-        todo = todo[:limit]
+        todo = sorted(todo, key=lambda c: c.get("likely", 999))[:limit]
         began = time.time()
         for i, c in enumerate(todo):
-            if time.time() - began > seconds and len(heard) >= 16:      # enough to compare; the slowest PCs shouldn't wait on the rest
+            if time.time() - began > seconds and len(heard) >= 6:      # enough to compare; the slowest PCs shouldn't wait on the rest
                 break
             if progress:
                 progress("Listening to the candidates", i + 1, len(todo))

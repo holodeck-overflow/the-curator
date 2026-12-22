@@ -234,7 +234,7 @@
   .gp .min:hover,.gp .min:focus-visible{background:rgba(255,255,255,.08);color:var(--ink)}
   .gp .seed{font-size:14px;line-height:1.35;overflow-wrap:anywhere;text-wrap:pretty}
   .gp .step{font-size:12px;line-height:1.45;color:var(--mute);margin-top:2px}
-  .gp .step b{display:block;font-weight:400;color:var(--ink)}.gp .step span{display:inline-block}.gp .step span+span::before{content:'·';margin:0 .4em}
+  .gp .step b{display:block;font-weight:400;color:var(--ink)}.gp .step span{display:inline-block}.gp .step span+span:not(.own)::before{content:'·';margin:0 .4em}.gp .step .own{display:block}
   .gp .segs{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:7px}
   .gp .segs i{height:3px;border-radius:2px;background:rgba(244,241,236,.14);position:relative;overflow:hidden}
   .gp .segs i b{position:absolute;left:0;top:0;bottom:0;background:var(--ink);border-radius:2px;transition:width .6s ease}
@@ -544,6 +544,7 @@
   .tile .feel{position:absolute;left:4px;bottom:4px;color:#fff;filter:drop-shadow(0 1px 3px rgba(0,0,0,.8));pointer-events:none}
   .tile.dragging{opacity:.3}
   .tile.over-l .art{box-shadow:-3px 0 0 var(--ink)} .tile.over-r .art{box-shadow:3px 0 0 var(--ink)}
+  .tile .art:not(.has)::after{content:attr(data-i);position:absolute;inset:0;display:grid;place-items:center;font-size:13px;color:rgba(244,241,236,.35)}
   .shelfhint{position:fixed;bottom:4px;left:0;right:0;text-align:center;font-size:10px;letter-spacing:.12em;color:var(--mute);opacity:.6}
 
   /* comments that drift around the cover while the song plays */
@@ -1125,9 +1126,10 @@ const initials = t => (t.title || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(' '
 const proxied = u => !u ? '' : u.startsWith('/') ? u : '/api/img?u=' + encodeURIComponent(u);   // your own covers are served here already
 /* covers come a few at a time, the ones you can see first. One that isn't here yet is asked for again in a moment; one
    that can't be had is tried now and then. The app always gets answers through: two of its lines are never used for this */
-const coverQ = []; let coverBusy = 0;
+const coverQ = [], coversSeen = new Set(); let coverBusy = 0;
 function loadCover(src, el, done) {
   if (!src.startsWith('/api/img')) return done(src);
+  if (coversSeen.has(src)) return done(src + '&soon=1');            // had it before: no wait, no flicker
   coverQ.push({ src: src + '&soon=1', el, done, at: Date.now(), waits: 0, fails: 0 }); setTimeout(pumpCovers);
 }
 function pumpCovers() {
@@ -1147,13 +1149,13 @@ async function fetchCover(c) {
   coverBusy++; let again = 0;
   try {
     const r = await fetch(c.src);
-    if (r.ok) { await r.blob(); c.done(c.src); }
+    if (r.ok) { await r.blob(); coversSeen.add(c.src.slice(0, -7)); c.done(c.src); }
     else again = r.status === 503 ? (c.waits++ < 80 ? 500 : 20000) : [15000, 60000, 180000][c.fails++];
   } catch { again = c.fails++ < 5 ? 4000 : 0; }
   coverBusy--; if (again) setTimeout(() => { c.at = Math.max(c.at, Date.now() - 3900); coverQ.push(c); pumpCovers(); }, again);
   pumpCovers();
 }
-function bgCover(el, u, px) { const src = proxied(px ? sized(u, px) : u); el._cover = src; loadCover(src, el, x => { if (el._cover === src) el.style.backgroundImage = `url("${x}")`; }); }
+function bgCover(el, u, px) { const src = proxied(px ? sized(u, px) : u); el._cover = src; loadCover(src, el, x => { if (el._cover === src) { el.style.backgroundImage = `url("${x}")`; el.classList.add('has'); } }); }
 function imgCover(im, u, px) { const src = proxied(px ? sized(u, px) : u); im._cover = src; loadCover(src, im, x => { if (im._cover === src) im.src = x; }); }
 async function api(path, body) {
   const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
@@ -1701,7 +1703,8 @@ function renderShelf() {
     b.title = name(t) + (t.isSource ? ' (source)' : '') + (t.local ? '' : failures[t.id] ? ' — couldn’t download: click for options' : ' — downloading…');
     b.setAttribute('aria-label', name(t));
     b.onclick = e => t.local ? play(t) : t.album ? toast(t.pending ? 'Still finding this song on YouTube' : 'Still downloading this song') : openPop(t, b);
-    artFor(t).then(u => { if (u) b.style.backgroundImage = `url("${u.replace('1000x1000bb', '300x300bb')}")`; });
+    b.dataset.i = initials(t);
+    artFor(t).then(u => { if (u) bgCover(b, u, 200); });
     tile.appendChild(b);
     if (!t.local && failures[t.id]) { const w = document.createElement('span'); w.className = 'warn'; tile.appendChild(w); }
     if (t.feel) {
@@ -1997,7 +2000,13 @@ async function poll() {
       if ((st.failures || {})[t.id] !== failures[t.id]) changed = true;
     });
     failures = st.failures || {};
+    let more = false;                           // every playlist these songs are in, not only the open one
+    signals.forEach(s => {
+      s.tracks.forEach(t => { if (!t.local && st.local[t.id]) { t.local = st.local[t.id]; more = true; } });
+      if (!s.sourceLocal && s.sourceId && st.local[s.sourceId]) { s.sourceLocal = st.local[s.sourceId]; more = true; }
+    });
     if (changed) renderShelf();
+    if (more) markCards();
     downloadStatus(st);
     if (st.running || list.some(t => !t.local && !failures[t.id] && !t.pending)) return setTimeout(poll, st.running ? 1500 : 3000);
   } catch {}
@@ -2302,7 +2311,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-22.13';
+const PAGE_VERSION = '2026-12-22.14';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2768,7 +2777,8 @@ function growPanel(g) {
   leoFor(p);
   const st = p.querySelector('.step'); st.innerHTML = '';
   const nb = document.createElement('b'); nb.textContent = GROW_STEPS[i][0]; st.appendChild(nb);
-  [`Step ${i + 1} of ${GROW_STEPS.length}`, i === cur && g.total > 1 && `${Math.min(g.done, g.total)} of ${g.total}`, g.lean?.length && 'leaning ' + g.lean.slice(0, 2).join(', ')].filter(Boolean).forEach(x => st.append(el_('span', x)));
+  [`Step ${i + 1} of ${GROW_STEPS.length}`, i === cur && g.total > 1 && `${Math.min(g.done, g.total)} of ${g.total}`].filter(Boolean).forEach(x => st.append(el_('span', x)));
+  if (g.lean?.length) { const l = el_('span', 'Leaning ' + g.lean.slice(0, 2).join(', ')); l.className = 'own'; st.append(l); }
   const segs = p.querySelector('.segs'); segs.setAttribute('aria-valuenow', pct); segs.setAttribute('aria-valuetext', `${pct}%, ${GROW_STEPS[i][0]}`);
   [...segs.children].forEach((x, k) => { x.className = k === i ? 'now' : ''; x.firstChild.style.width = (k < i ? 100 : k === i ? Math.max(6, frac * 100) : 0) + '%'; });
 }
@@ -3103,7 +3113,7 @@ $('seekX').onclick = stopSeeking; $('wayQuiz').onclick = () => lookFrom('quiz');
 let firstMix = null;                           // several songs being generated from together
 function pickFirst(x, art) {                    // the song in the box, with its cover beside it
   $('firstFinds').classList.remove('on');
-  const a = $('firstArt'); a.hidden = !x; a.style.backgroundImage = art ? `url("${art}")` : '';
+  const a = $('firstArt'); a.hidden = !x; a.style.backgroundImage = ''; if (art) bgCover(a, art); else a._cover = '';
   if (x && !art) artFor(x).then(u => { if (u && !a.hidden && $('firstIn').value === labelOf(x)) bgCover(a, u, 100); });
   $('firstGo').disabled = !$('firstIn').value.trim();
 }
@@ -3456,6 +3466,19 @@ function renderHome() {
   renderLiked();
   syncMini();
 }
+/* what a playlist still needs, on its card */
+function cardTag(s) {
+  const tr = s.tracks.filter(t => !t.removed), total = tr.length + (isMix(s) ? 0 : 1), have = tr.filter(t => t.local).length + (s.sourceLocal ? 1 : 0), pending = tr.filter(t => t.pending).length;
+  return pending ? `${pending} song${pending > 1 ? 's' : ''} to find` : have < total ? `${have} of ${total} downloaded` : !(s.stats?.plays) ? 'New' : '';
+}
+function markCards() {                          // the cards on the page, without drawing them again
+  document.querySelectorAll('#grid .card[data-file]').forEach(c => {
+    const s = signals.find(x => x.file === c.dataset.file), text = s ? cardTag(s) : ''; let t = c.querySelector('.tag');
+    if (!text) { t?.remove(); return; }
+    if (!t) { t = el('span', 'tag'); c.querySelector('.cv').append(t); }
+    if (t.textContent !== text) t.textContent = text;
+  });
+}
 function card(s) {
   const c = document.createElement('button'); c.className = 'card'; c.dataset.file = s.file;
   const tr = s.tracks.filter(t => !t.removed);
@@ -3465,7 +3488,7 @@ function card(s) {
   c.innerHTML = `<span class="sleeve"><span class="cv"><span class="ini"></span><img alt=""><span class="playing" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="#fff"><path d="M4 9h3v6H4zM10.5 5h3v14h-3zM17 8h3v8h-3z"/></svg></span></span></span>
     <span class="strip"></span><span class="ctr"><span class="ct"></span><span class="cn" aria-hidden="true"></span></span><span class="cs"></span><span class="cl"></span><span class="cm"></span>`;
   c.querySelector('.ini').textContent = initials(src);
-  const tag = pending ? `${pending} song${pending > 1 ? 's' : ''} to find` : have < total ? `${have} of ${total} downloaded` : !plays ? 'New' : '';
+  const tag = cardTag(s);
   if (tag) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = tag; c.querySelector('.cv').appendChild(t); }
   c.querySelector('.ct').textContent = s.signal ? s.title.replace(/\s+\d{3}$/, '') : s.title;   // the number sits to the right
   if (s.signal) c.querySelector('.cn').textContent = pad3(s.signal);
@@ -4775,7 +4798,7 @@ function withLike(w, x) {
   return w;
 }
 async function keepLikes() {
-  try { const r = await api('/api/wall-keep', {}); await refresh(); await loadLikes(); if (bw) drawWall(bw); undo = () => openPlaylist(signals.find(s => s.file === r.file)); toast(`Saved ${r.songs} song${r.songs > 1 ? 's' : ''} as ${r.title}. ${r.songs > 1 ? 'They’re' : 'It’s'} downloading`, 'Open', false, 'dlstack'); }
+  try { const r = await api('/api/wall-keep', {}), busy = aud.dataset.id && !aud.paused; await refresh(busy ? undefined : r.file); await loadLikes(); if (bw) drawWall(bw); undo = () => openPlaylist(signals.find(s => s.file === r.file)); toast(`Saved ${r.songs} song${r.songs > 1 ? 's' : ''} as ${r.title}. ${busy ? 'Open it to download ' + (r.songs > 1 ? 'them' : 'it') : (r.songs > 1 ? 'They’re' : 'It’s') + ' downloading'}`, 'Open', false, 'dlstack'); }
   catch (e) { oops(e); }
 }
 $('vWall').onclick = () => setView('wall');
