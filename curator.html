@@ -541,9 +541,13 @@
   .aempty .tl{display:block;width:120px;height:120px;border-radius:14px;overflow:hidden;margin:0 auto 12px}
   .aempty .tl svg{width:100%;height:100%;display:block}
   .aempty{text-align:center}
-  .toast .tl[hidden]{display:none}
+  .toast{box-sizing:border-box}.toast button{flex:none;white-space:nowrap}.fixopts .aempty{padding-bottom:12px}
+  .toast .tl[hidden],.toast .tc[hidden]{display:none}
+  .toast .tc{display:flex;flex:none}.toast .tc span{width:48px;height:48px;border-radius:7px;background:rgba(244,241,236,.08) center/cover;box-shadow:0 0 0 2px rgb(20,18,16)}.toast .tc span+span{margin-left:-34px}
+  .growbox .favs .none .tl{display:block;width:96px;height:96px;border-radius:14px;overflow:hidden;margin:6px auto 12px}.growbox .favs .none .tl[hidden]{display:none}.growbox .favs .none:has(.tl){text-align:center}
+  .none .tl svg{width:100%;height:100%;display:block}
   .toast .tl.ticon{width:32px;height:32px;display:grid;place-items:center;color:var(--mute)}
-  .toast .tl{width:48px;height:48px;flex:none;border-radius:9px;overflow:hidden;display:block}
+  .toast .tl{width:64px;height:64px;flex:none;border-radius:11px;overflow:hidden;display:block}
   .toast .tl svg,.lempty .tl svg,.rhead .tl svg{width:100%;height:100%;display:block}
   .lempty .tl{display:block;width:130px;height:130px;margin:0 0 12px;border-radius:14px;overflow:hidden}
   .rhead{display:flex;align-items:center;gap:10px}
@@ -1009,7 +1013,7 @@
   <button id="pRetry">Try again</button>
   <button id="pCopy">Copy YouTube link</button>
 </div>
-<div class="toast" id="toast" role="status"><span class="tl" id="toastLeo" hidden></span><span id="toastMsg"></span><button id="toastBtn">Undo</button></div>
+<div class="toast" id="toast" role="status"><span class="tl" id="toastLeo" hidden></span><span class="tc" id="toastArt" hidden></span><span id="toastMsg"></span><button id="toastBtn">Undo</button></div>
 
 <div class="ask" id="ask">
   <form id="askForm">
@@ -1651,7 +1655,8 @@ const queued = t => { const f = fileOf(t); return { ...t, file: f || t.file || '
 const inQueue = t => upNext.some(q => q.id === t.id);
 function queueSong(t, first) {
   upNext = upNext.filter(x => x.id !== t.id); upNext[first ? 'unshift' : 'push'](queued(t)); renderQueue();
-  toast(first ? 'Plays next: ' + t.title : `Added to the queue: ${t.title}`);
+  toast(first ? 'Plays next: ' + t.title : `Added to the queue: ${t.title}`, null, false, 'queue',
+    { song: t, id: t.id, key: first ? 'next' : 'queue', many: n => first ? `${n} songs play next` : `Added ${n} songs to the queue` });
 }
 function play(t, fromQueue) {
   if (!t || !t.local) { howNext = 'picked'; return; }
@@ -1676,8 +1681,8 @@ function step(d, how = 'stepped') {
   if (d < 0 && queuedFrom) return play(list[placeIn(list)] || queuedFrom);       // back from a queued song: to where you were
   const t = nextFrom(d, how === 'auto');
   if (t) { if (wrapped) { shuffled = nextRound; nextRound = null; saveShuf(); } return play(t); }
-  if (how === 'auto' && endless && repeat !== 'one') { radioWait = true; aud.pause(); if (!radioBusy) fetchRadio(); else toast('Finding the next songs…', null, false, 'thinking'); return; }
-  if (how === 'auto' && repeat === 'off') { stopWhy = 'That was the last song, and repeat is off.'; aud.pause(); toast('That was the last song in this playlist'); }
+  if (how === 'auto' && endless && repeat !== 'one') { radioWait = true; aud.pause(); if (!radioBusy) fetchRadio(); else toast('Finding the next songs…', null, false, 'search'); return; }
+  if (how === 'auto' && repeat === 'off') { stopWhy = 'That was the last song, and repeat is off.'; aud.pause(); toast('That was the last song in this playlist', null, false, 'asleep'); }
 }
 /* the song d steps away in play order (the shuffled order when shuffle is on); null at the end when repeat is off */
 var nextRound = null;                    // the order for the next time round, dealt once and only used when it's reached
@@ -1723,22 +1728,34 @@ function removeTrack(t) {
   }
   renderShelf(); persist();
   undo = () => { t.removed = false; list.splice(at, 0, t); renderShelf(); persist(); };
-  toast('Removed ' + t.title, 'Undo');
+  toast('Removed ' + t.title, 'Undo', false, 'breaking', { song: t, id: t.id, key: 'removed ' + (sig?.file || ''), many: n => `Removed ${n} songs` });
 }
-let toastTimer;
-function toast(msg, btn, sticky, pose) {
-  const tl = $('toastLeo'); tl.hidden = true; tl.innerHTML = '';
-  const HP = 'M12 20s-7-4.4-9.2-8.6C1.2 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 5.4 3.2 1.8-2 3.3-3.2 5.4-3.2 3.6 0 5.4 3.7 3.8 6.9C19 15.6 12 20 12 20z';
-  if (pose === 'heart' || pose === 'heartline') {     // songs keep the plain heart, as in the player
-    tl.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" ${pose === 'heart' ? 'fill="#ff6b7f"' : 'fill="none" stroke="currentColor" stroke-width="1.6"'}><path d="${HP}"/></svg>`;
-    tl.style.background = 'transparent'; tl.classList.add('ticon'); tl.hidden = false; pose = null;
-  } else tl.classList.remove('ticon');
-  if (pose) leoSpot(pose).then(h => { if (h && $('toastMsg').textContent === msg) { tl.innerHTML = h.svg; tl.style.background = h.bg; tl.hidden = false; } });
+let toastTimer, toastRun = { key: '', ids: new Set(), songs: [], undo: null };
+/* o.song: its cover sits beside the words. o.key, o.id and o.many: the same thing again while the popup is up counts up in place, and Undo takes back all of it */
+function toast(msg, btn, sticky, pose, o = {}) {
+  const T = $('toast'), more = !!o.key && o.key === toastRun.key && T.classList.contains('on');
+  if (more) { toastRun.ids.add(o.id); toastRun.songs.push(o.song); if (toastRun.ids.size > 1) msg = o.many(toastRun.ids.size); }
+  else toastRun = { key: o.key || '', ids: new Set([o.id]), songs: [o.song], undo: null };
+  if (btn) { const last = undo, before = toastRun.undo; if (more && before) undo = async () => { await last?.(); await before(); }; toastRun.undo = undo; }
   $('toastMsg').textContent = msg; $('toastBtn').hidden = !btn; $('toastBtn').textContent = btn || '';
-  $('toast').classList.add('on'); clearTimeout(toastTimer);
-  if (!sticky) toastTimer = setTimeout(() => $('toast').classList.remove('on'), 5000);
+  const tl = $('toastLeo');
+  if (!(more && tl.dataset.pose === pose)) { tl.hidden = true; tl.innerHTML = ''; }
+  tl.dataset.pose = pose || '';
+  if (pose && tl.hidden) leoSpot(pose).then(h => { if (h && $('toastMsg').textContent === msg) { tl.innerHTML = h.svg; tl.style.background = h.bg; tl.hidden = false; } });
+  const tc = $('toastArt'), seen = new Set(), songs = toastRun.songs.filter(x => x && x.title && !seen.has(name(x)) && seen.add(name(x))).slice(-3);
+  tc.innerHTML = ''; tc.hidden = !songs.length;
+  songs.forEach(x => { const c = document.createElement('span'); tc.append(c); artFor(x).then(u => { if (u) c.style.backgroundImage = `url("${proxied(sized(u, 200))}")`; else { c.remove(); tc.hidden = !tc.children.length; } }).catch(() => c.remove()); });
+  T.classList.add('on'); clearTimeout(toastTimer);
+  if (!sticky) toastTimer = setTimeout(() => T.classList.remove('on'), 5000);
 }
-$('toastBtn').onclick = () => { undo && undo(); undo = null; $('toast').classList.remove('on'); };
+$('toastBtn').onclick = () => { const f = undo; undo = null; $('toast').classList.remove('on'); f && f(); };
+/* anything that didn't work. again: what Try again does, where trying again could help */
+function oops(e, again, lead) {
+  const m = String(e?.message || e || 'Something went wrong'), cap = x => x[0].toUpperCase() + x.slice(1);
+  undo = again || null;
+  toast((lead || '') + (/fetch|NetworkError|Load failed/i.test(m) ? 'The Curator didn’t answer' : lead ? m : cap(m)), again ? 'Try again' : null, false, 'sadalert');
+}
+const songIn = label => { const [a, ...b] = String(label || '').split(' — '); return b.length ? { artist: a, title: b.join(' — ') } : { artist: '', title: a }; };
 
 let askDone = null;
 function ask(label, value, ok, done, opt) {
@@ -1766,7 +1783,7 @@ $('mReplace').onclick = () => {
     $('askMsg').textContent = 'Finding it on YouTube…';
     const r = await api('/api/add', { file: sig.file, query: q, replace: old.id });
     enqueued.add(r.id); await refresh(sig.file, old === now ? r.id : now.id);
-    if (handleDl(r)) toast('Added ' + r.label + '. Downloading', null, false, 'dlstack');
+    if (handleDl(r)) toast('Added ' + r.label + '. Downloading', null, false, 'dlstack', { song: songIn(r.label), id: r.id, key: 'added', many: n => `Added ${n} songs. Downloading` });
   });
 };
 $('mRemove').onclick = () => { closeMenus(); removeTrack(now); };
@@ -1774,7 +1791,7 @@ $('aAdd').onclick = () => ask('Add a track — ' + findHint, '', 'Add', async q 
   $('askMsg').textContent = 'Finding it on YouTube…';
   const r = await api('/api/add', { file: sig.file, query: q });
   enqueued.add(r.id); await refresh(sig.file);
-  if (handleDl(r)) toast('Added ' + r.label + '. Downloading', null, false, 'dlstack');
+  if (handleDl(r)) toast('Added ' + r.label + '. Downloading', null, false, 'dlstack', { song: songIn(r.label), id: r.id, key: 'added', many: n => `Added ${n} songs. Downloading` });
 });
 const bare = t => t.replace(/\s+\d{3}$/, '');
 $('aDelete').onclick = () => ask(`Delete “${sig.title}”? You can undo it, or restore it later from Deleted.`, null, 'Delete', async () => {
@@ -1790,7 +1807,7 @@ $('aRename').onclick = () => ask(`Rename this playlist (it keeps its number, ${p
 });
 $('aSaveAs').onclick = () => ask(`Save as a new playlist: a copy with your changes, numbered ${pad3(Math.max(0, ...signals.map(x => x.signal || 0)) + 1)}`, bare(sig.title), 'Save', async v => {
   const s = await api('/api/saveas', { file: sig.file, title: v });
-  aud.pause(); aud.removeAttribute('src'); await refresh(s.file); toast('Saved as ' + s.title);
+  aud.pause(); aud.removeAttribute('src'); await refresh(s.file); toast('Saved as ' + s.title, null, false, 'saved');
 });
 
 /* ---------------- downloads of anything missing, with a fix for dead YouTube links */
@@ -1802,11 +1819,11 @@ function handleDl(res) {
     if (d.need === 'tools' && /Windows/.test(navigator.userAgent)) {
       toast('The downloader isn’t set up yet. Setting it up now (about 100 MB)…', null, true, 'download');
       api('/api/tools/setup', {}).catch(() => {});
-      const wait = setInterval(async () => { try { const t = await api('/api/tools'); if (t.setup.done || t.ytdlp) { clearInterval(wait); need = null; enqueued.clear(); toast('The downloader is ready', null, false, 'kiss'); fetchMissing(); } else if (t.setup.error) { clearInterval(wait); toast(t.setup.error); } } catch {} }, 3000);
+      const wait = setInterval(async () => { try { const t = await api('/api/tools'); if (t.setup.done || t.ytdlp) { clearInterval(wait); need = null; enqueued.clear(); toast('The downloader is ready', null, false, 'kiss'); fetchMissing(); } else if (t.setup.error) { clearInterval(wait); oops(t.setup.error, () => { need = null; handleDl(d); }); } } catch {} }, 3000);
       return false;
     }
-    toast(d.message, 'Retry', true);
     undo = async () => { need = null; enqueued.clear(); await fetchMissing(); };
+    toast(d.message, 'Try again', true, 'sadalert');
     return false;
   }
   need = null; return true;
@@ -1826,8 +1843,8 @@ async function resolvePending() {                                   // songs lis
       if (!r.remaining || (!r.done.length && !r.failed.length)) break;
     }
     const miss = total - found;
-    toast(miss ? `Found ${found} of ${total} on YouTube. ${miss} couldn’t be found: click its faded cover to paste a link` : `Found all ${total} on YouTube. Downloading`);
-  } catch (e) { toast('Couldn’t search YouTube: ' + e.message); }
+    toast(miss ? `Found ${found} of ${total} on YouTube. ${miss} couldn’t be found: click its faded cover to paste a link` : `Found all ${total} on YouTube. Downloading`, null, false, miss ? 'search' : 'tick');
+  } catch (e) { oops(e, () => resolvePending(), 'Couldn’t search YouTube: '); }
   resolving = false;
   if (sig && sig.file === file) await refresh(file);
 }
@@ -1845,9 +1862,9 @@ async function fetchMissing() {
     try {
       const r = await api('/api/relink', { file: sig.file, id: t.id });
       healed.add(r.id); enqueued.add(r.id);
-      if (handleDl(r)) toast(`${t.title}: that YouTube video was removed, so I found another upload. Downloading now`);
+      if (handleDl(r)) toast(`${t.title}: that YouTube video was removed, so I found another upload. Downloading now`, null, false, 'download', { song: t });
       return refresh(sig.file);
-    } catch (e) { toast(`${t.title}: ${e.message}`); }
+    } catch (e) { oops(e, null, t.title + ': '); }
   }
   const todo = missing.filter(t => !t.local && !failures[t.id] && !enqueued.has(t.id));
   todo.forEach(t => enqueued.add(t.id));
@@ -1887,24 +1904,25 @@ function openPop(t, anchor) {
   pop.style.top = (r.top - pop.offsetHeight - 12) + 'px';
 }
 const closePop = () => { $('pop').classList.remove('on'); };
-$('pAnother').onclick = async () => {
-  const t = popFor; closePop(); toast('Looking for another upload of ' + t.title + '…');
-  try { const r = await api('/api/relink', { file: sig.file, id: t.id }); healed.add(r.id); enqueued.add(r.id); if (handleDl(r)) toast('Found one. Downloading ' + t.title); await refresh(sig.file); }
-  catch (e) { toast(t.title + ': ' + e.message); }
-};
+$('pAnother').onclick = () => { closePop(); anotherUpload(popFor); };
+async function anotherUpload(t) {
+  toast('Looking for another upload of ' + t.title + '…', null, false, 'swap', { song: t });
+  try { const r = await api('/api/relink', { file: sig.file, id: t.id }); healed.add(r.id); enqueued.add(r.id); if (handleDl(r)) toast('Found one. Downloading ' + t.title, null, false, 'download', { song: t }); await refresh(sig.file); }
+  catch (e) { oops(e, () => anotherUpload(t), t.title + ': '); }
+}
 $('pLink').onclick = () => {
   const t = popFor;
   ask(`A YouTube link for “${t.title}”`, '', 'Use this', async q => {
     const r = await api('/api/relink', { file: sig.file, id: t.id, query: q }); healed.add(r.id); enqueued.add(r.id); await refresh(sig.file);
-    if (handleDl(r)) toast('Downloading ' + t.title, null, false, 'download');
+    if (handleDl(r)) toast('Downloading ' + t.title, null, false, 'download', { song: t });
   });
 };
-$('pRetry').onclick = async () => {
-  const t = popFor; closePop();
-  try { const r = await api('/api/retry', { file: sig.file, id: t.id }); if (!handleDl(r)) return; delete failures[t.id]; renderShelf(); toast('Trying ' + t.title + ' again');
+$('pRetry').onclick = () => { closePop(); retrySong(popFor); };
+async function retrySong(t) {
+  try { const r = await api('/api/retry', { file: sig.file, id: t.id }); if (!handleDl(r)) return; delete failures[t.id]; renderShelf(); toast('Trying ' + t.title + ' again', null, false, 'download', { song: t });
         if (!polling) { polling = true; setTimeout(poll, 4000); } }
-  catch (e) { toast(e.message); }
-};
+  catch (e) { oops(e, () => retrySong(t)); }
+}
 
 /* ---------------- lyrics: timed lines float around the cover; click one to keep it as a comment */
 const lyrCache = {};
@@ -1985,8 +2003,8 @@ async function keepLyric(line, el) {
   try {
     const s2 = await api('/api/comment', { file: now.file || sig.file, label: labelOf(now), text: '♪ ' + line.text, at: Math.floor(line.t) });
     sig.notes = s2.notes; notes = notesFor(now);
-    toast('Kept as a comment at ' + fmt(line.t));
-  } catch (e) { el.classList.remove('saved'); toast('Couldn’t save: ' + e.message); }
+    toast('Kept as a comment at ' + fmt(line.t), null, false, 'quote');
+  } catch (e) { el.classList.remove('saved'); oops(e, () => keepLyric(line, el), 'Couldn’t save: '); }
 }
 // fetch lyrics for the whole playlist quietly in the background, so each track has its .lrc
 async function prefetchLyrics(file) {
@@ -2169,7 +2187,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-22.2';
+const PAGE_VERSION = '2026-12-22.3';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2320,7 +2338,7 @@ async function diagnoseFile(id) {
     : r.need === 'tools' ? `The file for “${t.title}” is missing, and the downloader isn't set up: see Settings → Downloader.`
     : code === 404 ? `The file for “${t.title}” is missing from your library (moved or deleted). It's being downloaded again.`
     : `The file for “${t.title}” is damaged and couldn't be played. A new copy is downloading.`;
-  toast(stopWhy, null, false, 'puzzled');
+  toast(stopWhy, null, false, 'alert', { song: t });
   if (code !== -1 && list.some(x => x.local && x.id !== id)) step(1);
 }
 function whyStopped() {
@@ -2380,7 +2398,7 @@ async function showAi() {
   let a; try { a = await api('/api/ai'); } catch { box.textContent = ''; return; }
   box.innerHTML = '';
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
-  const btn = (text, fn) => { const b = el('button', text); b.onclick = async () => { b.textContent = '…'; try { await fn(); } catch (e) { toast(e.message); } showAi(); }; return b; };
+  const btn = (text, fn) => { const b = el('button', text); b.onclick = async () => { b.textContent = '…'; try { await fn(); } catch (e) { oops(e); } showAi(); }; return b; };
   box.append(el('h3', 'AI curator'));
   box.append(el('div', 'A language model on this PC generates your signals the way they were first made by hand: it reads your taste, names the thread, picks and explains every song. The engine checks each pick is a real song. Nothing leaves your PC.'));
   if (a.busy || a.error) {
@@ -2417,7 +2435,7 @@ async function showAi() {
     const i = document.createElement('input'); i.type = 'password'; i.placeholder = has ? 'Replace the key' : 'Paste the key'; i.autocomplete = 'off';
     Object.assign(i.style, { flex: 1, background: 'rgba(255,255,255,.06)', border: '1px solid var(--faint)', borderRadius: '6px', padding: '6px 8px', color: 'var(--ink)', font: 'inherit', fontSize: '12px' });
     const go = el('button', 'Save'); go.type = 'submit';
-    f.append(i, go); f.onsubmit = async e => { e.preventDefault(); try { await api('/api/ai', { action: 'keys', [field]: i.value.trim() }); toast(label + (i.value.trim() ? ' key saved' : ' key removed')); } catch (x) { toast(x.message); } showAi(); };
+    f.append(i, go); f.onsubmit = async e => { e.preventDefault(); try { await api('/api/ai', { action: 'keys', [field]: i.value.trim() }); toast(label + (i.value.trim() ? ' key saved' : ' key removed')); } catch (x) { oops(x); } showAi(); };
     const l = el('a', 'Get a key'); l.href = link; l.target = '_blank'; l.style.color = 'var(--mute)';
     d.append(f, l); return d;
   };
@@ -2450,9 +2468,9 @@ async function showUpdate(force) {
     b.onclick = async () => { b.disabled = true; b.textContent = 'Updating…';
       try { const r = await api('/api/update', { action: 'apply' });
         if (r.restart && window.CuratorNative?.restart) { toast(`Starting version ${r.updated}…`, null, false, 'thinking'); setTimeout(() => CuratorNative.restart(), 1200); return; }
-        if (r.apk) { toast(`Downloading version ${r.updated}. Open it to install.`); location.href = r.apk; return; }   // the phone app
-        toast(`Updated to ${r.updated}. The Curator restarts between songs.`); }
-      catch (e) { toast(e.message); b.disabled = false; b.textContent = 'Update'; } };
+        if (r.apk) { toast(`Downloading version ${r.updated}. Open it to install.`, null, false, 'download'); location.href = r.apk; return; }   // the phone app
+        toast(`Updated to ${r.updated}. The Curator restarts between songs.`, null, false, 'content'); }
+      catch (e) { oops(e, () => b.onclick()); b.disabled = false; b.textContent = 'Update'; } };
     box.appendChild(b);
   } else {
     const c = el('button', 'Check for updates'); c.onclick = () => showUpdate(true); box.appendChild(c);
@@ -2486,7 +2504,7 @@ async function showBackups() {
   box.appendChild(el('div', 'shnote', 'Your playlists, comments, listening history and settings are copied every day, and before a delete or a sync.'));
   box.appendChild(el('div', null, b.backups.length ? `Last one: ${when(b.backups[0])}` : 'None yet'));
   const now_ = el('button', null, 'Back up now');
-  now_.onclick = async () => { now_.disabled = true; try { await api('/api/backup', { action: 'now' }); toast('Backed up', null, false, 'kiss'); } catch (e) { toast(e.message); } showBackups(); };
+  now_.onclick = async () => { now_.disabled = true; try { await api('/api/backup', { action: 'now' }); toast('Backed up', null, false, 'kiss'); } catch (e) { oops(e, () => now_.onclick()); } showBackups(); };
   box.appendChild(now_);
   if (!b.backups.length) return;
   const sel = el('select'); sel.setAttribute('aria-label', 'Which backup');
@@ -2516,7 +2534,7 @@ async function showTools() {
     else {
       if (s.error) line(s.error);
       const sb = document.createElement('button'); sb.textContent = 'Set up the downloader (about 100 MB)'; box.appendChild(sb);
-      sb.onclick = async () => { sb.disabled = true; try { await api('/api/tools/setup', {}); } catch (e) { toast(e.message); } showTools(); };
+      sb.onclick = async () => { sb.disabled = true; try { await api('/api/tools/setup', {}); } catch (e) { oops(e); } showTools(); };
     }
   }
   line('Saves new music to:'); line(t.library, 'path');
@@ -2524,7 +2542,7 @@ async function showTools() {
   const b = document.createElement('button'); b.textContent = 'Update yt-dlp now'; box.appendChild(b);
   b.onclick = async () => {
     b.textContent = 'Updating…';
-    try { const r = await api('/api/tools/update', {}); toast(r.message || 'Done'); } catch (e) { toast('Couldn’t update: ' + e.message); }
+    try { const r = await api('/api/tools/update', {}); toast(r.message || 'Done'); } catch (e) { oops(e, null, 'Couldn’t update: '); }
     showTools();
   };
 }
@@ -2548,13 +2566,13 @@ async function switchProfile(id, action = { action: 'switch', id }) {
   $('profMenu').classList.remove('on');
   leaveTrack(); aud.pause(); aud.removeAttribute('src'); delete aud.dataset.id;
   sig = null; list = []; now = null; upNext = []; queuedFrom = null; renderShelf();
-  try { await api('/api/profiles', action); } catch (e) { toast(e.message); return; }
+  try { await api('/api/profiles', action); } catch (e) { oops(e); return; }
   await loadProfiles(); await refresh(); goHome();
 }
 $('profBtn').onclick = e => { e.stopPropagation(); const o = !$('profMenu').classList.contains('on'); $('profMenu').classList.toggle('on', o); $('profBtn').setAttribute('aria-expanded', o); };
 document.addEventListener('click', e => { if (!e.target.closest('.profmenu')) $('profMenu').classList.remove('on'); });
 $('profNew').onclick = () => ask('A new profile: its own playlists and taste, starting from one song. Whose is it?', '', 'Create', async v => {
-  await switchProfile(null, { action: 'new', name: v }); toast('New profile: ' + v);
+  await switchProfile(null, { action: 'new', name: v }); toast('New profile: ' + v, null, false, 'friend');
 });
 $('profRename').onclick = () => { const me = profile.profiles.find(p => p.id === profile.active);
   ask('Rename this profile', me ? me.name : '', 'Rename', async v => { await api('/api/profiles', { action: 'rename', id: profile.active, name: v }); await loadProfiles(); }); };
@@ -2565,10 +2583,12 @@ $('profFolder').onclick = () => { const me = profile.profiles.find(p => p.id ===
 /* ---------------- growing a signal with the engine */
 let growPoll = null, growSeen = false;      // only react to a grow this page started or watched
 let lean = { tags: [], text: '', by: '' };   // a feeling to lean into, read into tags the Curator knows
+let lastGen = null;
 async function grow(body) {
   $('growbox').classList.remove('on');
   if (lean.tags.length) body = { ...body, feeling: lean.tags, feeling_text: lean.text };
-  try { await api('/api/generate', body); } catch (e) { toast(e.message); return; }
+  try { await api('/api/generate', body); } catch (e) { oops(e, () => grow(body)); return; }
+  lastGen = body;
   if (!document.body.classList.contains('athome')) goHome();
   growSeen = true; clearTimeout(growPoll); watchGrow();
 }
@@ -2617,7 +2637,7 @@ function growPanel(g) {
       + '<div class="segs" role="progressbar" aria-label="Generating a new signal" aria-valuemin="0" aria-valuemax="100"></div></div></div>';
     p = el.querySelector('.gp'); p.dataset.seed = '\u0000';
     p.querySelector('.min').onclick = () => setGrowSmall(true);
-    p.querySelector('.stop').onclick = async e => { e.target.disabled = true; try { await api('/api/generate-cancel', {}); } catch (x) { toast(x.message); } clearTimeout(growPoll); growSeen = true; watchGrow(); };
+    p.querySelector('.stop').onclick = async e => { e.target.disabled = true; try { await api('/api/generate-cancel', {}); } catch (x) { oops(x); } clearTimeout(growPoll); growSeen = true; watchGrow(); };
     const segs = p.querySelector('.segs'); GROW_STEPS.forEach(() => { const x = document.createElement('i'); x.appendChild(document.createElement('b')); segs.appendChild(x); });
   }
   p.querySelector('.pct').textContent = when;
@@ -2653,7 +2673,7 @@ async function leoSpot(pose) {
   try {
     const k = leoStyleKey();
     if (!leoSpots || leoSpotsFor !== k) { await leoAssetsReady(); leoSpots = await api('/api/leo-poses?style=' + encodeURIComponent(k)); leoSpotsFor = k; }
-    let v = leoSpots.poses[pose];
+    let v = leoSpots.poses[pose]; if (v?.[0] === '=') v = leoSpots.poses[v.slice(1)];      // drawn the same as another
     if (!v) { const bg = leoSpots; leoSpots = null; v = bg.poses[pose === 'inlove' ? 'kiss' : 'humming']; return v ? { svg: v, bg: bg.bg } : null; }     // not drawn yet: ask again next time, and use his nearest pose now
     return { svg: v, bg: leoSpots.bg };
   } catch { return null; }
@@ -2695,9 +2715,9 @@ async function watchGrow() {
   el.innerHTML = ''; growMax = 0; lastGrow = null; leoKey = '';
   if (!growSeen) return;
   growSeen = false;
-  if (g.cancelled) { toast('Stopped. Nothing was made.'); return; }
-  if (g.error) { toast(g.error, null, false, 'puzzled'); return; }
-  if (g.file) { await refresh(g.file); toast('Your new signal is ready: ' + sig.title, null, false, 'discovery'); openPlaylist(sig); }
+  if (g.cancelled) { toast('Stopped. Nothing was made.', null, false, 'sad'); return; }
+  if (g.error) { oops(g.error, lastGen && (() => grow(lastGen))); return; }
+  if (g.file) { await refresh(g.file); toast('Your new signal is ready: ' + sig.title, null, false, 'gift'); openPlaylist(sig); }
 }
 $('firstForm').onsubmit = e => { e.preventDefault(); const v = $('firstIn').value.trim(); if (v) grow({ query: v }); };
 $('growForm').onsubmit = e => {
@@ -2791,7 +2811,7 @@ let sugArt = null;
 function showFavs() {
   const q = $('favQ').value.trim().toLowerCase(), el = $('growSug'); el.innerHTML = '';
   const hit = favs.filter(x => !q || x.label.toLowerCase().includes(q));
-  if (!favs.length) { const d = document.createElement('p'); d.className = 'none'; d.textContent = 'No favourites yet: heart a few songs and they’ll show up here. Or type any song below.'; el.appendChild(d); return; }
+  if (!favs.length) { const d = document.createElement('p'); d.className = 'none'; d.textContent = 'No favourites yet: heart a few songs and they’ll show up here. Or type any song below.'; leoInto(d, 'inlove', true); el.appendChild(d); return; }
   if (!hit.length) { const d = document.createElement('p'); d.className = 'none'; d.textContent = 'Nothing here matches. Type it below to find it in the catalogue.'; el.appendChild(d); return; }
   sugArt?.disconnect();                               // covers are fetched as their rows come into view
   sugArt = new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return; sugArt.unobserve(e.target); const a = e.target, x = a.song;
@@ -2849,7 +2869,7 @@ function blockArtist(artist) {
 function setPrivate(on) {
   privateOn = on; try { localStorage.setItem('curator-private', on ? '1' : '0'); } catch {}
   $('privChip').hidden = !on;
-  toast(on ? 'Private listening: nothing you play now shapes your taste' : 'Private listening off', null, false, on ? 'sleepy' : 'discovery');
+  toast(on ? 'Private listening: nothing you play now shapes your taste' : 'Private listening off', null, false, on ? 'disguise' : 'discovery');
 }
 
 /* ---------------- listening: plays, finishes, skips and rewinds, for the taste model */
@@ -3148,7 +3168,7 @@ async function applySourceFeel(t, f) {
   if (f === 'down') return;
   const file = fileOf(t), v = t.feel === f ? '' : f;
   if (!file) return;
-  try { await api('/api/feel', { file, id: t.id, feel: v }); } catch (e) { toast('Not saved: ' + e.message); return; }
+  try { await api('/api/feel', { file, id: t.id, feel: v }); } catch (e) { oops(e, () => applySourceFeel(t, f), 'Not saved: '); return; }
   const s = signals.find(x => x.file === file); if (s) s.sourceFeel = v;
   if (sig && sig.file === file) sig.sourceFeel = v;
   [t, ...list, ...tracks].forEach(x => { if (x && x.isSource && x.id === t.id) x.feel = v; });
@@ -3172,7 +3192,7 @@ function feelEverywhere(t, v) {
 }
 /* the popup: Leo with a heart when you love a song, blowing a kiss for a thumbs up */
 function feelToast(t, v) {
-  toast(v === 'love' ? 'Loved ' + t.title : v === 'up' ? 'Liked ' + t.title : v === 'down' ? 'Noted: less like this' : 'Heart removed from ' + t.title, null, false, v === 'love' ? 'inlove' : v === 'up' ? 'kiss' : 'heartoff');
+  toast(v === 'love' ? 'Loved ' + t.title : v === 'up' ? 'Liked ' + t.title : v === 'down' ? 'Noted: less like this' : 'Heart removed from ' + t.title, null, false, v === 'love' ? 'inlove' : v === 'up' ? 'kiss' : v === 'down' ? 'heartoff' : 'breaking', { song: t });
 }
 /* hearts and thumbs on any song, wherever it's shown, saved in the playlist it lives in */
 const fileOf = t => t.file || (sig && !sig.virtual ? sig.file : '');
@@ -3181,8 +3201,8 @@ async function albumFeel(t, f) {
   [t, ...list.filter(x => x.id === t.id && x.album === t.album)].forEach(x => x.feel = v);
   feelEverywhere(t, v);
   const a = myAlbums.find(x => x.key === t.album); const at = a && a.tracks.find(x => x.id === t.id); if (at) at.feel = v;
-  try { await api('/api/album-feel', { key: t.album, id: t.id, feel: v }); } catch (e) { toast('Not saved: ' + e.message); return; }
-  syncFeel(); feelToast(t, v);
+  const save = async () => { try { await api('/api/album-feel', { key: t.album, id: t.id, feel: v }); } catch (e) { oops(e, save, 'Not saved: '); return; } feelToast(t, v); };
+  await save(); syncFeel();
 }
 async function applyFeel(t, f) {
   if (!t) return;
@@ -3194,10 +3214,11 @@ async function applyFeel(t, f) {
   signals.find(x => x.file === file)?.tracks.forEach(x => { if (x.id === t.id) x.feel = v; });
   feelEverywhere(t, v);
   if (sig && !sig.virtual && file === sig.file) persist();
-  else if (file) { try { await api('/api/feel', { file, id: t.id, feel: v }); } catch (e) { toast('Not saved: ' + e.message); } }
+  let saved = true;
+  if (!(sig && !sig.virtual && file === sig.file) && file) { const save = async () => { try { await api('/api/feel', { file, id: t.id, feel: v }); return true; } catch (e) { oops(e, async () => { if (await save()) feelToast(t, v); }, 'Not saved: '); return false; } }; saved = await save(); }
   syncFeel();
   if (document.body.classList.contains('athome')) renderHome(); else renderShelf();
-  feelToast(t, v);
+  if (saved) feelToast(t, v);
   if (v === 'down' && t === now) step(1);
 }
 
@@ -3243,7 +3264,7 @@ function playlistMenu(s) {
     { label: 'Make a page to send…', icon: '', act: () => openSharePage(s) },
     { label: 'Export as M3U', icon: '', act: () => exportM3u({ what: 'playlist', file: s.file }) },
     { label: s.private ? 'Let it shape my taste again' : 'Keep private (doesn’t shape my taste)', icon: '◌', on: !!s.private,
-      act: async () => { try { await api('/api/private', { file: s.file, on: !s.private }); await refresh(sig?.file); toast(s.private ? s.title + ' shapes your taste again' : s.title + ' is private: playing it won’t change your taste', null, false, s.private ? 'discovery' : 'sleepy'); } catch (e) { toast(e.message); } } },
+      act: async () => { try { await api('/api/private', { file: s.file, on: !s.private }); await refresh(sig?.file); toast(s.private ? s.title + ' shapes your taste again' : s.title + ' is private: playing it won’t change your taste', null, false, s.private ? 'discovery' : 'disguise'); } catch (e) { oops(e); } } },
     s.playlistUrl && { label: 'Open as a YouTube playlist', icon: '', act: () => window.open(s.playlistUrl, '_blank', 'noopener') },
     s.playlistUrl && { label: 'Copy YouTube playlist link', icon: '', act: () => copy(s.playlistUrl, 'YouTube playlist link') },
     '-',
@@ -3352,7 +3373,7 @@ async function updateCheck() {
     let told = ''; try { told = localStorage.getItem('curator-upd-told') || ''; } catch {}
     if (told === u.latest) return;                 // say it once per version; the dot on Settings stays
     try { localStorage.setItem('curator-upd-told', u.latest); } catch {}
-    toast(`Version ${u.latest} of The Curator is ready`, 'Update', true); undo = () => $('gear').click();
+    toast(`Version ${u.latest} of The Curator is ready`, 'Update', true, 'discovery'); undo = () => $('gear').click();
   } catch {}
 }
 setTimeout(updateCheck, 15000); setInterval(updateCheck, 30 * 60 * 1000);
@@ -3405,7 +3426,7 @@ function setRepeat(r, quiet) {
   b.setAttribute('aria-pressed', r !== 'off'); b.title = label + ' (click to change)'; b.setAttribute('aria-label', label);
   b.querySelector('text').textContent = r === 'one' ? '1' : '';
   b.style.opacity = r === 'off' ? .45 : 1;
-  if (!quiet) toast(label);
+  if (!quiet) toast(label, null, false, r === 'off' ? 'loopoff' : 'loop');
   renderQueue();
 }
 $('bShuf').onclick = () => { setShuffle(!shuffle); toast(shuffle ? 'Shuffle on' : 'Shuffle off', null, false, shuffle ? 'shuffle' : 'shufoff'); };
@@ -3562,7 +3583,7 @@ function renderQueue() {
   const close = document.createElement('button'); close.textContent = 'Close'; close.onclick = () => toggleQueue(false); h.appendChild(close);
   box.appendChild(h);
   if (upNext.length) {
-    const cl = document.createElement('button'); cl.textContent = 'Clear queue'; cl.style.marginLeft = 'auto'; cl.style.marginRight = '14px'; cl.onclick = () => { const was = upNext; upNext = []; renderQueue(); undo = () => { upNext = was; renderQueue(); }; toast('Queue cleared', 'Undo'); }; close.before(cl);
+    const cl = document.createElement('button'); cl.textContent = 'Clear queue'; cl.style.marginLeft = 'auto'; cl.style.marginRight = '14px'; cl.onclick = () => { const was = upNext; upNext = []; renderQueue(); undo = () => { upNext = was; renderQueue(); }; toast('Queue cleared', 'Undo', false, 'empty'); }; close.before(cl);
     upNext.forEach((t, i) => box.appendChild(qrow(t, i, true)));
     const c = document.createElement('h4'); c.append('Then, from ' + (sig?.title || 'this playlist')); box.appendChild(c);
   } else {
@@ -3710,7 +3731,7 @@ function songById() {
   return m;
 }
 const songOf = (by, x) => { const [a, ...b] = (x.label || '').split(' — '); return by.get(x.id) || { id: x.id, artist: b.length ? a : '', title: b.join(' — ') || a, label: x.label, local: '' }; };
-const playAny = t => { const a = t.album && myAlbums.find(x => x.key === t.album); if (a) openAlbum(a, t.id); else if (t.file) playSong(t); else toast('That song isn’t in your library any more.'); };
+const playAny = t => { const a = t.album && myAlbums.find(x => x.key === t.album); if (a) openAlbum(a, t.id); else if (t.file) playSong(t); else oops('That song isn’t in your library any more.'); };
 function storyRow(t, line, right) {
   const r = songRow({ ...t, from: '' }, () => playAny(t)); r.querySelector('.ls').textContent = [t.artist, line].filter(Boolean).join(' · ');
   if (right != null) { const f = r.querySelector('.lf'); f.before(el('span', 'lx', right)); r.classList.add('four'); }
@@ -3822,7 +3843,7 @@ async function setCover(body, msg) {
   try {
     const r = await api('/api/art-set', { artist: t.artist || '', title: t.title, id: t.id || '', ...body });
     coverDone(t, r.url); $('coverbox').classList.remove('on');
-    toast(body.reset ? 'Cover set back to automatic' : 'Cover changed');
+    toast(body.reset ? 'Cover set back to automatic' : 'Cover changed', null, false, 'frame');
   } catch (e) { $('cbMsg').textContent = e.message; }
 }
 async function openCover(t) {
@@ -3895,7 +3916,7 @@ function renderMine() {
     let btn = null;
     const stuck = !a.busy && a.have < n;
     if (stuck) { btn = document.createElement('button'); btn.className = 'ab'; btn.textContent = 'Try the missing ones again';
-      btn.onclick = async () => { btn.disabled = true; btn.textContent = 'Trying again…'; try { await api('/api/album-retry', { key: a.key }); } catch (e) { toast(e.message); } loadAlbums(); }; }
+      btn.onclick = async () => { btn.disabled = true; btn.textContent = 'Trying again…'; try { await api('/api/album-retry', { key: a.key }); } catch (e) { oops(e, () => btn.onclick()); } loadAlbums(); }; }
     const { c, cv } = albumCard(a.cover, a.title, sub, a.have ? () => openAlbumOrPeek(a) : null, btn);
     if (a.have < n) { const bar = document.createElement('span'); bar.className = 'bar'; const b = document.createElement('b'); b.style.width = Math.round(a.have / n * 100) + '%'; bar.appendChild(b); cv.appendChild(bar); if (a.busy) leoInto(cv, 'dlstack'); }
     onMenu(cv, () => ({ head: a.title, items: [a.have && { label: 'Play album', icon: '▶', act: () => openAlbum(a) },
@@ -3904,7 +3925,7 @@ function renderMine() {
       '-', { label: 'Export as M3U', icon: '', act: () => exportM3u({ what: 'album', key: a.key }) },
       { label: 'Delete album…', icon: '✕', act: () => ask(`Delete “${a.title}” and its songs from your library? Songs that are also in a playlist are kept.`, null, 'Delete', async () => {
           if (sig?.album === a.key) { aud.pause(); aud.removeAttribute('src'); delete aud.dataset.id; }
-          await api('/api/album-delete', { key: a.key }); toast('Deleted ' + a.title); loadAlbums(); }) }] }));
+          await api('/api/album-delete', { key: a.key }); toast('Deleted ' + a.title, null, false, 'smoke'); loadAlbums(); }) }] }));
     box.appendChild(c);
   });
 }
@@ -3916,9 +3937,9 @@ $('afind').onsubmit = e => { e.preventDefault(); const q = $('afindIn').value.tr
 async function findArtist(q) {
   $('afindIn').value = q; setView('albums');
   const box = $('aartists'); box.innerHTML = ''; $('adisco').innerHTML = '';
-  let r; try { r = await api('/api/albums?q=' + encodeURIComponent(q)); } catch (e) { toast(e.message); return; }
-  if (r.error) { toast(r.error); return; }
-  if (!r.length) { const p = document.createElement('p'); p.className = 'aempty'; p.textContent = 'No artist by that name in the music catalogue.'; box.appendChild(p); return; }
+  let r; try { r = await api('/api/albums?q=' + encodeURIComponent(q)); } catch (e) { oops(e, () => findArtist(q)); return; }
+  if (r.error) { oops(r.error, () => findArtist(q)); return; }
+  if (!r.length) { const p = document.createElement('p'); p.className = 'aempty'; p.textContent = 'No artist by that name in the music catalogue.'; leoInto(p, 'puzzled', true); box.appendChild(p); return; }
   r.slice(0, 6).forEach((a, i) => {
     const b = document.createElement('button'); b.dataset.id = a.id;
     const im = document.createElement('img'); im.alt = ''; if (a.picture) im.src = a.picture;
@@ -3932,7 +3953,7 @@ async function pickArtist(a) {
   albumArtist = { ...a, list: null };
   document.querySelectorAll('#aartists button').forEach(b => b.classList.toggle('on', b.dataset.id == a.id));
   $('adisco').innerHTML = '<div class="ahead">Albums by ' + esc(a.name) + '</div><p class="aempty">Looking them up…</p>';
-  let r; try { r = await api('/api/albums?artist=' + a.id); } catch (e) { toast(e.message); return; }
+  let r; try { r = await api('/api/albums?artist=' + a.id); } catch (e) { oops(e, () => pickArtist(a)); return; }
   if (albumArtist?.id !== a.id) return;
   albumArtist.list = Array.isArray(r) ? r : []; renderDisco();
 }
@@ -3952,7 +3973,7 @@ function discoGrid(rows) {
     else if (mine && mine.busy) { b.textContent = mine.job?.stage && !mine.job.finished ? 'Finding songs…' : `Downloading ${mine.have}/${mine.tracks.length}`; b.disabled = true; }
     else { b.textContent = mine ? `Get the rest (${mine.tracks.length - mine.have})` : 'Download album';
       b.onclick = async () => { b.disabled = true; b.textContent = 'Starting…';
-        try { await api('/api/album', { id: al.id }); toast(`Getting ${al.title}. It will appear in Your albums as it downloads.`, null, false, 'dlstack'); } catch (e) { toast(e.message); b.disabled = false; b.textContent = 'Download album'; return; }
+        try { await api('/api/album', { id: al.id }); toast(`Getting ${al.title}. It will appear in Your albums as it downloads.`, null, false, 'dlstack'); } catch (e) { oops(e, () => b.onclick()); b.disabled = false; b.textContent = 'Download album'; return; }
         setTimeout(loadAlbums, 800); }; }
     const sub = [al.year, al.type === 'ep' ? 'EP' : ''].filter(Boolean).join(' · ');
     const { c } = albumCard(al.coverSmall || al.cover, al.title, sub, mine?.have ? () => openAlbumOrPeek(mine) : () => previewAlbum(al, b), b);
@@ -4028,7 +4049,7 @@ function openLikedOrPeek() {
 }
 async function previewAlbum(al, dlBtn) {
   const box = $('apvBody'); box.innerHTML = '<p class="aempty">Opening…</p>'; $('apv').classList.add('on');
-  let r; try { r = await api('/api/albums?preview=' + al.id); } catch (e) { closeAlbumPreview(); toast(e.message); return; }
+  let r; try { r = await api('/api/albums?preview=' + al.id); } catch (e) { closeAlbumPreview(); oops(e, () => previewAlbum(al, dlBtn)); return; }
   box.innerHTML = '';
   const top = document.createElement('div'); top.className = 'apvTop';
   const im = document.createElement('div'); im.className = 'apvCv'; if (r.cover) im.style.backgroundImage = `url("${r.cover}")`;
@@ -4046,7 +4067,7 @@ async function previewAlbum(al, dlBtn) {
     row.onclick = () => {
       const was = row.classList.contains('on'); stop(); if (was) return;
       const a = new Audio(t.preview); pvAud = a; row.classList.add('on'); n.textContent = '▮▮';
-      a.onended = stop; a.onerror = () => { stop(); toast('That preview isn’t available.'); };
+      a.onended = stop; a.onerror = () => { stop(); oops('That preview isn’t available.'); };
       try { if (typeof aud !== 'undefined' && !aud.paused) aud.pause(); } catch {}
       a.play().catch(() => stop());
     };
@@ -4224,7 +4245,7 @@ async function openSharePage(s) {
       if (window.CuratorNative?.shareFile) { try { CuratorNative.shareFile(r.path); } catch {} go.textContent = 'Share it again'; }
       else { msg.textContent = `Saved ${r.name} in ${r.folder}. Attach it to a message or an email.`; go.textContent = 'Save again';
         if (/^[A-Z]:/.test(r.path) && row.children.length < 2) { const f = el('button', 'apvGo', 'Show the file'); f.onclick = () => api('/api/share-page', { show: r.path }).catch(() => {}); row.appendChild(f); } } }
-    catch (e) { go.textContent = 'Try again'; toast(e.message); } finally { go.disabled = false; } };
+    catch (e) { go.textContent = 'Try again'; oops(e); } finally { go.disabled = false; } };
   show();
 }
 
@@ -4240,8 +4261,8 @@ function soundRows(box, r) {
   box.appendChild(ol);
 }
 async function soundsLike(t) {
-  closeMenus(); const box = $('apvBody'); box.innerHTML = '<p class="aempty">Comparing your songs…</p>'; $('apv').classList.add('on');
-  let r; try { r = await api('/api/sound-find?' + new URLSearchParams({ id: t.id })); } catch (e) { closeAlbumPreview(); toast(e.message); return; }
+  closeMenus(); const box = $('apvBody'); box.innerHTML = '<p class="aempty">Comparing your songs…</p>'; leoInto(box.firstChild, 'twin', true); $('apv').classList.add('on');
+  let r; try { r = await api('/api/sound-find?' + new URLSearchParams({ id: t.id })); } catch (e) { closeAlbumPreview(); oops(e, () => soundsLike(t)); return; }
   box.innerHTML = ''; const top = el('div', 'apvTop'), d = el('div');
   d.append(el('b', null, 'Sounds like ' + t.title), el('small', null, r.deep ? 'From your library, closest first, by deep listening' : 'From your library, closest first, by tempo, key, energy and timbre'));
   top.appendChild(d); box.appendChild(top); soundRows(box, r);
@@ -4252,7 +4273,7 @@ async function shareList(s) { openShare(s); }
 function importShared() {
   ask('Paste the share code a friend sent you (it starts with curator2:)', '', 'Import', async v => {
     const r = await api('/api/import', { code: v });
-    await refresh(r.file); openPlaylist(signals.find(x => x.file === r.file)); toast('Added ' + r.title + '. Its songs are downloading.');
+    await refresh(r.file); openPlaylist(signals.find(x => x.file === r.file)); toast('Added ' + r.title + '. Its songs are downloading.', null, false, 'dlstack');
   });
 }
 $('aShare').onclick = () => { closeMenus(); if (sig && !sig.virtual) shareList(sig); };
@@ -4314,14 +4335,14 @@ async function showPlayback() {
     const bh = document.createElement('div'); bh.className = 'eqrow'; bh.textContent = 'Never played: '; box.appendChild(bh);
     (await api('/api/blocked').catch(() => ({ blocked: [] }))).blocked.forEach(a => {
       const b = document.createElement('button'); b.textContent = a + ' ✕'; b.title = 'Let ' + a + ' be played again'; b.style.margin = '2px 6px 2px 0';
-      b.onclick = async () => { const r = await api('/api/block', { artist: a, action: 'remove' }); setBlocked(r.blocked); toast(a + ' can be played again'); showPlayback(); };
+      b.onclick = async () => { const r = await api('/api/block', { artist: a, action: 'remove' }); setBlocked(r.blocked); toast(a + ' can be played again', null, false, 'content'); showPlayback(); };
       bh.appendChild(b);
     });
   }
   const h2 = document.createElement('h3'); h2.textContent = 'Last.fm scrobbling'; box.appendChild(h2);
   try { lf = await api('/api/lastfm'); } catch { return; }
   const p = document.createElement('div');
-  const btn = (t, f) => { const b = document.createElement('button'); b.textContent = t; b.onclick = async () => { try { await f(); } catch (e) { toast(e.message); } showPlayback(); }; return b; };
+  const btn = (t, f) => { const b = document.createElement('button'); b.textContent = t; b.onclick = async () => { try { await f(); } catch (e) { oops(e); } showPlayback(); }; return b; };
   if (lf.connected) {
     p.textContent = `Scrobbling to ${lf.user || 'your Last.fm'}: songs count once you've heard half of them, or four minutes.` + (lf.queued ? ` ${lf.queued} waiting to send.` : '');
     box.append(p, btn('Disconnect', () => api('/api/lastfm', { action: 'disconnect' })));
@@ -4389,7 +4410,7 @@ function setEndless(on, quiet) {
   endless = on; try { localStorage.setItem('curator-endless', on ? '1' : '0'); } catch {}
   $('bEndless').setAttribute('aria-pressed', on);
   $('bEndless').title = on ? 'Endless play on: when the playlist ends, it carries on with songs like the ones you loved' : 'Endless play off';
-  if (!quiet) toast(on ? 'Endless play on' : 'Endless play off', null, false, on ? 'cool' : 'endoff');
+  if (!quiet) toast(on ? 'Endless play on' : 'Endless play off', null, false, on ? 'coolinf' : 'endoff');
   if (on) maybeRadio();
 }
 $('bEndless').onclick = () => setEndless(!endless);
@@ -4404,7 +4425,7 @@ function maybeRadio() {
 }
 async function fetchRadio() {
   radioBusy = true;
-  if (!radioSession) toast('Endless play: finding songs like the ones you loved');
+  if (!radioSession) toast('Endless play: finding songs like the ones you loved', null, false, 'endless');
   try {
     const r = await api('/api/radio', { from: radioFrom, session: radioSession, wander,
       finished: [...sess.finished], skipped: [...sess.skipped], loved: [...sess.loved] });
@@ -4416,7 +4437,7 @@ async function fetchRadio() {
     if (r.how === 'offline') toast('Offline: carrying on with songs already on this device', null, false, 'offline');
     pollRadio(fresh);
     if (radioWait) resumeRadio();
-  } catch (e) { toast('Endless play: ' + e.message); setTimeout(() => { radioBusy = false; }, 60000); return; }
+  } catch (e) { oops(e, () => { radioBusy = false; fetchRadio(); }, 'Endless play: '); setTimeout(() => { radioBusy = false; }, 60000); return; }
   radioBusy = false;
 }
 function resumeRadio() {
@@ -4445,8 +4466,8 @@ $('aKeepRadio').onclick = async () => {
     list.forEach(t => { if (t.file === radioSession) t.file = r.file; });
     radioSession = null; $('aKeepRadio').hidden = true;
     signals = await api('/api/signals'); renderPlaylists();
-    toast('Kept as ' + r.title);
-  } catch (e) { toast(e.message); }
+    toast('Kept as ' + r.title, null, false, 'saved');
+  } catch (e) { oops(e, () => $('aKeepRadio').onclick()); }
 };
 /* what the radio learns from, this session */
 const _sendListen = sendListen;
@@ -4483,7 +4504,7 @@ function sendList(box, send) {
     const b = el('button'); b.append(el('i', null, '↗'), el('span', null, n.name), el('small', null, n.paired ? 'paired' : ''));
     b.onclick = async () => { b.disabled = true; b.lastChild.textContent = 'sending…';
       try { await send(n.id); b.lastChild.textContent = 'sent'; toast('Sent to ' + n.name + '. It shows up there once they accept it.', null, false, 'kiss'); }
-      catch (e) { b.disabled = false; b.lastChild.textContent = ''; toast(e.message); } };
+      catch (e) { b.disabled = false; b.lastChild.textContent = ''; oops(e); } };
     list.appendChild(b);
   });
   box.appendChild(list);
@@ -4491,7 +4512,7 @@ function sendList(box, send) {
 async function openShare(s) {
   closeMenus();
   const box = $('apvBody'); box.innerHTML = '<p class="aempty">Making the code…</p>'; $('apv').classList.add('on');
-  let code; try { ({ code } = await api('/api/share', { file: s.file })); } catch (e) { closeAlbumPreview(); toast(e.message); return; }
+  let code; try { ({ code } = await api('/api/share', { file: s.file })); } catch (e) { closeAlbumPreview(); oops(e, () => openShare(s)); return; }
   syncPoll();
   box.innerHTML = '';
   const top = el('div', 'apvTop'); const t = el('div'); t.append(el('b', null, 'Share ' + s.title),
@@ -4517,7 +4538,7 @@ function openProfileShare() {
       if (window.CuratorNative && CuratorNative.shareFile) { try { CuratorNative.shareFile(r.path); } catch {} }
       else toast('Saved ' + r.name + ' in ' + r.folder, null, false, 'kiss');
       go.textContent = 'Saved ' + r.name + ' (' + Math.max(1, Math.round(r.size / 1024)) + ' KB)'; }
-    catch (e) { go.textContent = 'Save as a file'; toast(e.message); } finally { go.disabled = false; } };
+    catch (e) { go.textContent = 'Save as a file'; oops(e); } finally { go.disabled = false; } };
   box.appendChild(go);
   box.appendChild(el('p', 'shnote', 'Send the file any way you like. They open it from the Profile menu, Import a profile file, and it arrives as a new profile beside their own.'));
   syncPoll().then(() => sendList(box, id => api('/api/sync', { action: 'send', kind: 'profile', id, history: cb.checked })));
@@ -4531,7 +4552,7 @@ $('profFile').onchange = () => {
     toast('Opening ' + f.name + '…');
     try { const r = await api('/api/profile-import', { data: rd.result }); await loadProfiles(); await switchProfile(profile.active);
       toast(`Added the profile ${r.name}, with ${r.playlists} playlists. Its songs download as you play them.`, null, false, 'kiss'); }
-    catch (e) { toast(e.message); }
+    catch (e) { oops(e); }
   };
   rd.readAsDataURL(f);
 };
@@ -4548,7 +4569,7 @@ function showOffer(o) {
     try { const r = await api('/api/sync', { action: 'answer', offer: o.id, yes: true }); closeAlbumPreview();
       if (r.kind === 'profile') { await loadProfiles(); await switchProfile(profile.active); toast(`Added the profile ${r.name}.`, null, false, 'kiss'); }
       else { await refresh(r.file); const s = signals.find(x => x.file === r.file); if (s) openPlaylist(s); toast('Added ' + r.title + '. Its songs are downloading.', null, false, 'dlstack'); } }
-    catch (e) { yes.disabled = no.disabled = false; yes.textContent = 'Try again'; toast(e.message); } };
+    catch (e) { yes.disabled = no.disabled = false; yes.textContent = 'Try again'; oops(e); } };
   no.onclick = async () => { closeAlbumPreview(); try { await api('/api/sync', { action: 'answer', offer: o.id, yes: false }); } catch {} };
   box.append(yes, no);
 }
@@ -4629,13 +4650,13 @@ function renderSync() {
     c.onchange = () => change(c.checked, c); l.append(c, el('span', null, text)); box.appendChild(l); return c; };
   chk('Sync with my other devices on the same Wi-Fi', SY.enabled, async (v, c) => {
     try { SY = await api('/api/sync', { action: v ? 'on' : 'off' }); syKey = ''; renderSync(); if (v) setTimeout(syncPoll, 2500); }
-    catch (e) { c.checked = !v; toast(e.message); } });
+    catch (e) { c.checked = !v; oops(e); } });
   const line = (t, cls) => { const d = el('div', cls, t); box.appendChild(d); return d; };
   if (!SY.enabled) { line('Playlists, hearts, listening and settings stay the same on your PC and phone, with no account. Both need this on.'); return; }
   const meRow = line(`This device: ${SY.name}${SY.ip ? ' · ' + SY.ip : ''} `);
   const rn = el('button', null, 'Rename'); rn.onclick = () => ask('Name this device (others see it by this name)', SY.name, 'Rename', async v => { SY = await api('/api/sync', { action: 'name', name: v }); syKey = ''; renderSync(); }); meRow.appendChild(rn);
   if (SY.pin) { const d = line('', 'sypin'); d.append(el('span', null, 'On your other device, tap Pair next to ' + SY.name + ' and type:'), el('b', null, SY.pin.slice(0, 3) + ' ' + SY.pin.slice(3)), el('small', null, `Works for ${SY.pinLeft} more seconds.`)); }
-  else { const pb = el('button', null, 'Pair a device'); pb.onclick = async () => { try { SY = await api('/api/sync', { action: 'pairing' }); renderSync(); } catch (e) { toast(e.message); } }; box.appendChild(pb); }
+  else { const pb = el('button', null, 'Pair a device'); pb.onclick = async () => { try { SY = await api('/api/sync', { action: 'pairing' }); renderSync(); } catch (e) { oops(e); } }; box.appendChild(pb); }
   if (SY.peers.length) box.appendChild(el('p', 'shsub', 'Paired'));
   SY.peers.forEach(p => {
     const d = el('div', 'sydev'); const dot = el('span', 'dot' + (p.here ? ' on' : ''));
@@ -4644,7 +4665,7 @@ function renderSync() {
       el('small', null, p.here ? 'On this Wi-Fi' + (p.addr ? ' · ' + p.addr.split(':')[0] : '') : 'Not in sight'));
     const s = el('button', null, SY.stage ? 'Syncing…' : 'Sync now'); s.onclick = async () => { s.textContent = 'Syncing…';
       try { SY = await api('/api/sync', { action: 'sync', id: p.id }); syKey = ''; renderSync(); toast('Synced with ' + p.name, null, false, 'kiss'); refresh(sig && !sig.virtual ? sig.file : undefined, now ? now.id : undefined).catch(() => {}); }
-      catch (e) { s.textContent = 'Sync now'; toast(e.message); } };
+      catch (e) { s.textContent = 'Sync now'; oops(e, () => s.onclick()); } };
     const u = el('button', null, 'Unpair'); u.onclick = () => ask(`Stop syncing with ${p.name}? Nothing is deleted on either device.`, null, 'Unpair', async () => { SY = await api('/api/sync', { action: 'unpair', id: p.id }); syKey = ''; renderSync(); });
     const row = el('div'); row.append(s, u); d.appendChild(row); box.appendChild(d);
   });
@@ -4657,7 +4678,7 @@ function renderSync() {
     d.appendChild(el('div')).appendChild(b); box.appendChild(d); });
   const add = el('button', null, 'Not seeing it? Add by address'); add.onclick = () => ask('The other device’s address (shown under This device in its settings)', '', 'Find it', async v => {
     const r = await api('/api/sync', { action: 'address', address: v }); SY = r; syKey = ''; renderSync(); toast('Found ' + r.added.name); }); box.appendChild(add);
-  chk('Copy downloaded songs too (fast, but uses storage)', SY.songs, async v => { try { SY = await api('/api/sync', { action: 'songs', on: v }); } catch (e) { toast(e.message); } });
+  chk('Copy downloaded songs too (fast, but uses storage)', SY.songs, async v => { try { SY = await api('/api/sync', { action: 'songs', on: v }); } catch (e) { oops(e); } });
   if (SY.progress && SY.progress.total) line(`Copying songs: ${SY.progress.done} of ${SY.progress.total}`);
   line('Each device keeps its own downloads and learns its own taste; playlists, hearts, plays and player settings follow you. Windows may ask once to let The Curator through its firewall.', 'shnote');
 }
@@ -4715,16 +4736,16 @@ setInterval(tickLyricsFull, 200);
 function addToPlaylist(t) {
   const r = (ctxEl && ctxEl.getBoundingClientRect()) || { left: innerWidth / 2 - 120, top: 120 };
   closeMenus();
-  ctxMenu(r.left, r.top, signals.filter(s => !s.tracks.some(x => x.id === t.id)).slice(-24).reverse().map(s => ({ label: s.title, icon: '', act: async () => {
+  ctxMenu(r.left, r.top, signals.filter(s => !s.tracks.some(x => x.id === t.id)).slice(-24).reverse().map(s => ({ label: s.title, icon: '', act: async function add() {
     try { const res = await api('/api/add', { file: s.file, query: 'https://www.youtube.com/watch?v=' + t.id }); await refresh(sig?.file);
-      toast(`Added ${t.title} to ${s.title}`, null, false, 'kiss'); handleDl(res); } catch (e) { toast(e.message); } } })));
+      toast(`Added ${t.title} to ${s.title}`, null, false, 'kiss', { song: t, id: t.id, key: 'to ' + s.file, many: n => `Added ${n} songs to ${s.title}` }); handleDl(res); } catch (e) { oops(e, add); } } })));
 }
 async function exportM3u(what) {
   closeMenus(); $('profMenu').classList.remove('on');
   try { const r = await api('/api/export-m3u', what);
     toast(r.count === 1 ? `Saved ${r.files[0].split(/[\\/]/).pop()} in ${r.folder}` : `Saved ${r.count} playlists in ${r.folder}`, null, false, 'kiss');
     if (window.CuratorNative && CuratorNative.shareFile && r.count === 1) { try { CuratorNative.shareFile(r.files[0]); } catch {} } }
-  catch (e) { toast(e.message); }
+  catch (e) { oops(e, () => exportM3u(what)); }
 }
 $('profExport').onclick = () => exportM3u({ what: 'all' });
 setTimeout(() => { try { loadAlbums(); } catch {} }, 1500);       // album hearts belong in Liked from the start
@@ -4732,9 +4753,9 @@ setTimeout(() => { try { loadAlbums(); } catch {} }, 1500);       // album heart
 /* ================= deleted playlists: undo, or restore later ================= */
 async function restoreList(file, title) {
   try { const r = await api('/api/restore', { file }); await refresh(sig?.file); if (document.body.classList.contains('athome')) renderHome(); toast(`${r.title} is back`, null, false, 'kiss'); return true; }
-  catch (e) { toast(`Couldn’t restore ${title}: ${e.message}`); return false; }
+  catch (e) { oops(e, () => restoreList(file, title), `Couldn’t restore ${title}: `); return false; }
 }
-function deletedToast(title, r) { undo = () => restoreList(r.to, title); toast('Deleted ' + title, 'Undo'); }
+function deletedToast(title, r) { undo = () => restoreList(r.to, title); toast('Deleted ' + title, 'Undo', false, 'smoke', { id: r.to, key: 'deleted', many: n => `Deleted ${n} playlists` }); }
 async function showDeletedLink() {
   let d; try { d = (await api('/api/deleted')).deleted; } catch { return; }
   let b = $('delLink'); if (!b) { b = el('button', 'arMore'); b.id = 'delLink'; b.onclick = openDeleted; $('grid').after(b); }
@@ -4742,9 +4763,10 @@ async function showDeletedLink() {
 }
 async function openDeleted() {
   const box = $('apvBody'); $('apv').classList.remove('wide'); artistPage = null; $('apv').classList.add('on'); box.innerHTML = '';
-  let d; try { d = (await api('/api/deleted')).deleted; } catch (e) { closeAlbumPreview(); toast(e.message); return; }
+  let d; try { d = (await api('/api/deleted')).deleted; } catch (e) { closeAlbumPreview(); oops(e, () => openDeleted()); return; }
   const top = el('div', 'apvTop'), t = el('div'); t.append(el('b', null, 'Deleted'), el('small', null, d.length ? 'Restored playlists come back with their hearts, comments and plays' : 'Nothing here')); top.appendChild(t); box.appendChild(top);
   const ol = el('div', 'apvList peek delrows'); box.appendChild(ol);
+  if (!d.length) { const w = el('p', 'aempty'); leoInto(w, 'dust', true); ol.appendChild(w); }
   d.forEach(x => { const row = el('div'), art = el('b', 'pa'), s = el('span'); const [a, ...b] = x.source.split(' — ');
     artFor({ id: x.sourceId, artist: b.length ? a : '', title: b.join(' — ') || x.source }).then(u => { if (u) art.style.backgroundImage = `url("${proxied(sized(u, 100))}")`; });
     s.append(el('div', 'lt', x.title), el('div', 'ls', `${x.songs} songs${x.deleted ? ' · deleted ' + new Date(x.deleted + 'T12:00').toLocaleDateString([], { day: 'numeric', month: 'short' }) : ''}`));
@@ -4758,12 +4780,12 @@ async function openSongFix(t, why) {
   $('apv').classList.remove('wide'); artistPage = null; $('apv').classList.add('on'); box.innerHTML = '';
   const top = el('div', 'apvTop'), d = el('div'); d.append(el('b', null, 'Not the right song?'), el('small', null, label)); top.appendChild(d); box.appendChild(top);
   if (why?.why) box.appendChild(el('p', 'shnote', why.why.replace(/[.!?]?$/, m => m || '.')));
-  const ol = el('div', 'apvList fixopts'); ol.appendChild(el('p', 'aempty', 'Looking on YouTube…'));
+  const ol = el('div', 'apvList fixopts'); { const w = el('p', 'aempty', 'Looking on YouTube…'); leoInto(w, 'detective', true); ol.appendChild(w); }
   const use = async (id, extra) => {
     try { const r = await api('/api/right-song', { id: t.id, label, new: id, ...extra }); closeAlbumPreview(); healed.add(r.id);
       if (extra?.ok) toast('Kept as it is', null, false, 'kiss'); else if (handleDl(r)) toast('Getting the right one', null, false, 'download');
       await refresh(sig?.file); loadAlbums(); loadHealth(); if (!polling) { polling = true; setTimeout(poll, 3000); } }
-    catch (e) { toast(e.message); }
+    catch (e) { oops(e, () => use(id, extra)); }
   };
   const f = el('form', 'afind'), inp = el('input'), b = el('button', null, 'Use link'); inp.placeholder = 'Or paste a YouTube link'; inp.setAttribute('aria-label', 'YouTube link'); b.type = 'submit';
   f.append(inp, b); f.onsubmit = e => { e.preventDefault(); if (inp.value.trim()) use(inp.value.trim()); };
@@ -4800,13 +4822,13 @@ async function openArtist(who) {
     const best = L.find(t => t.feel === 'love') || L.find(t => t.feel === 'up') || L[0];
     if (best || page.top?.length) btn('Generate a signal', () => { closeAlbumPreview(); best ? grow({ id: best.id, label: labelOf(best), from: best.file }) : openGrow(`${page.name || who} — ${page.top[0].title}`); });
     const out = BLOCKED.has(bkey(who));
-    btn(out ? 'Let them play again' : 'Never play', () => out ? api('/api/block', { action: 'remove', artist: who }).then(r => { setBlocked(r.blocked); mine(); toast(who + ' can play again', null, false, 'kiss'); }).catch(e => toast(e.message)) : blockArtist(who));
+    btn(out ? 'Let them play again' : 'Never play', () => out ? api('/api/block', { action: 'remove', artist: who }).then(r => { setBlocked(r.blocked); mine(); toast(who + ' can play again', null, false, 'content'); }).catch(e => oops(e)) : blockArtist(who));
     if (!L.length) return;
     mineBox.appendChild(el('p', 'shsub', 'Your songs'));
     const put = n => L.slice(0, n).forEach((t, i) => { if (mineBox.children.length > i + 1) return; const r = songRow({ ...t, artist: artistsOf(t.artist).length > 2 ? t.artist : '' }, () => t.local ? start(t.id) : openSongFix(t)); onMenu(r, () => songMenu(t)); mineBox.appendChild(r); });
     put(8); if (L.length > 8) { const m = el('button', 'arMore', `Show all ${L.length}`); m.onclick = () => { m.remove(); put(999); }; mineBox.appendChild(m); } };
   mine(); alBox.appendChild(el('p', 'aempty', 'Looking up their music…'));
-  let r; try { r = await api('/api/by-artist?' + new URLSearchParams({ name: who })); } catch (e) { if (artistPage === page) { alBox.innerHTML = ''; alBox.appendChild(el('p', 'aempty', 'The music catalogue can’t be reached right now.')); } return; }
+  let r; try { r = await api('/api/by-artist?' + new URLSearchParams({ name: who })); } catch (e) { if (artistPage === page) { alBox.innerHTML = ''; const w = el('p', 'aempty', 'The music catalogue can’t be reached right now.'); leoInto(w, 'unplugged', true); alBox.appendChild(w); } return; }
   if (artistPage !== page) return;                   // closed, or on to another artist, meanwhile
   page.top = r.top; page.albums = r.albums; page.name = r.id ? r.name : '';
   if (r.id && !r.others.length) h.textContent = r.name;
@@ -4817,10 +4839,10 @@ async function openArtist(who) {
     const stop = () => { if (pvAud) { pvAud.pause(); pvAud = null; } ol.querySelectorAll('.on').forEach(x => { x.classList.remove('on'); x.firstChild.textContent = x.dataset.n; }); };
     r.top.forEach((t, i) => { const row = el('button'), n = el('i', null, String(i + 1)), art = el('b', 'pa'); row.dataset.n = i + 1; if (t.cover) art.style.backgroundImage = `url("${proxied(t.cover)}")`;
       row.append(n, art, el('span', null, t.title), el('small', null, Math.floor(t.duration / 60) + ':' + String(t.duration % 60).padStart(2, '0'))); row.title = t.preview ? 'Hear 30 seconds (right-click for more)' : '';
-      row.onclick = () => { const was = row.classList.contains('on'); stop(); if (was || !t.preview) return; const a = new Audio(t.preview); pvAud = a; row.classList.add('on'); n.textContent = '▮▮'; a.onended = stop; a.onerror = () => { stop(); toast('That preview isn’t available.'); }; if (!aud.paused) aud.pause(); a.play().catch(stop); };
+      row.onclick = () => { const was = row.classList.contains('on'); stop(); if (was || !t.preview) return; const a = new Audio(t.preview); pvAud = a; row.classList.add('on'); n.textContent = '▮▮'; a.onended = stop; a.onerror = () => { stop(); oops('That preview isn’t available.'); }; if (!aud.paused) aud.pause(); a.play().catch(stop); };
       onMenu(row, () => ({ head: t.title, items: [{ label: 'Generate a new signal from it', icon: '✦', act: () => { closeAlbumPreview(); openGrow(`${r.name} — ${t.title}`); } }] }));
       ol.appendChild(row); }); }
-  alBox.innerHTML = ''; if (r.albums.length) page.cards(); else if (!r.id) alBox.appendChild(el('p', 'aempty', 'The music catalogue doesn’t list them.'));
+  alBox.innerHTML = ''; if (r.albums.length) page.cards(); else if (!r.id) { const w = el('p', 'aempty', 'The music catalogue doesn’t list them.'); leoInto(w, 'puzzled', true); alBox.appendChild(w); }
 }
 $('miniA').addEventListener('click', e => { if (now?.artist) { e.stopPropagation(); openArtist(now.artist); } });
 $('lyfA').addEventListener('click', () => now?.artist && openArtist(now.artist));
@@ -4859,15 +4881,16 @@ function renderHealth() {
   t.append(el('b', null, 'Library health'), el('small', null, HEALTH.total ? `${HEALTH.total} songs to look at` : 'Everything is in order'));
   top.appendChild(t); box.appendChild(top);
   if (HEALTH.job.running || HEALTH.job.message) box.appendChild(el('p', 'shnote', HEALTH.job.running ? `Fixing… ${HEALTH.job.done} of ${HEALTH.job.total}` : HEALTH.job.message));
+  if (!HEALTH.total && !HEALTH.job.running) { const w = el('p', 'aempty'); leoInto(w, 'pulse', true); box.appendChild(w); }
   const go = el('button', 'apvGo', HEALTH.job.running ? 'Fixing…' : 'Fix all'); go.disabled = HEALTH.job.running || !HEALTH.total; go.style.margin = '0 0 10px';
-  go.onclick = async () => { go.disabled = true; go.textContent = 'Fixing…'; try { HEALTH = await api('/api/health-fix', {}); renderHealth(); } catch (e) { toast(e.message); }
+  go.onclick = async () => { go.disabled = true; go.textContent = 'Fixing…'; try { HEALTH = await api('/api/health-fix', {}); renderHealth(); } catch (e) { oops(e, () => go.onclick()); }
     const tick = setInterval(async () => { await loadHealth(); if (!HEALTH.job.running) { clearInterval(tick); refresh(sig?.file).catch(() => {}); } }, 3000); };
   box.appendChild(go);
   HKINDS.forEach(([k, title, fix]) => {
     const items = HEALTH.items.filter(i => i.kind === k); if (!items.length) return;
     const g = el('div', 'hgroup'); g.append(el('p', 'shsub', `${title} · ${items.length}`), el('p', 'shnote', fix));
     if (k === 'version') { const f = el('button', 'arMore', 'Find the records instead'); f.style.padding = '2px 0 8px'; f.style.textDecoration = 'underline'; f.style.textUnderlineOffset = '3px'; f.disabled = HEALTH.job.running;
-      f.onclick = async () => { f.disabled = true; try { HEALTH = await api('/api/find-records', {}); renderHealth(); } catch (e) { toast(e.message); return; }
+      f.onclick = async () => { f.disabled = true; try { HEALTH = await api('/api/find-records', {}); renderHealth(); } catch (e) { oops(e); return; }
         const tick = setInterval(async () => { await loadHealth(); if (!HEALTH.job.running) { clearInterval(tick); refresh(sig?.file).catch(() => {}); } }, 3000); }; g.appendChild(f); }
     const ol = el('div', 'apvList');
     items.slice(0, 40).forEach(i => { const r = el('button'); r.append(el('i', null, '·'), el('span', null, i.label), el('small', null, i.playlist || ''));
@@ -4882,7 +4905,7 @@ setTimeout(loadHealth, 2500); setTimeout(loadHealth, 32000); setInterval(loadHea
 /* ================= the year in review: honest numbers from your own listening log ================= */
 async function openReview(year = new Date().getFullYear()) {
   const box = $('apvBody'); box.innerHTML = '<p class="aempty">Counting…</p>'; $('apv').classList.add('on');
-  let r; try { r = await api('/api/review?year=' + year); } catch (e) { closeAlbumPreview(); toast(e.message); return; }
+  let r; try { r = await api('/api/review?year=' + year); } catch (e) { closeAlbumPreview(); oops(e, () => openReview(year)); return; }
   box.innerHTML = '';
   const top = el('div', 'apvTop'); const t = el('div'); t.append(el('b', null, `Your ${r.year}, honestly`), el('small', null, r.first ? `From your first play on ${r.first}` : 'Nothing played this year yet'));
   top.appendChild(t); box.appendChild(top);
@@ -4909,7 +4932,7 @@ async function openReview(year = new Date().getFullYear()) {
 async function linerNotes(t) {
   closeMenus(); if (!t) return;
   const box = $('apvBody'); box.innerHTML = '<p class="aempty">Reading up on it…</p>'; $('apv').classList.add('on');
-  let r; try { r = await api('/api/liner?' + new URLSearchParams({ artist: t.artist || '', title: t.title, id: t.id || '' })); } catch (e) { closeAlbumPreview(); toast(e.message); return; }
+  let r; try { r = await api('/api/liner?' + new URLSearchParams({ artist: t.artist || '', title: t.title, id: t.id || '' })); } catch (e) { closeAlbumPreview(); oops(e, () => linerNotes(t)); return; }
   box.innerHTML = ''; box.classList.add('liner');
   const top = el('div', 'apvTop'); const im = el('div', 'apvCv'); artFor(t).then(u => { if (u) im.style.backgroundImage = `url("${proxied(sized(u, 200))}")`; });
   const tt = el('div'); tt.append(el('b', null, t.title), el('small', null, [t.artist, r.year].filter(Boolean).join(' · '))); top.append(im, tt); box.appendChild(top);
@@ -4941,7 +4964,7 @@ async function showThreads(box) {
   r.threads.forEach(th => {
     const l = document.createElement('label'); l.append(th.name); l.title = th.about;
     const c = document.createElement('input'); c.type = 'checkbox'; c.checked = th.on;
-    c.onchange = async () => { try { await api('/api/thread-toggle', { name: th.name, on: c.checked }); toast(c.checked ? 'Following ' + th.name + ' again' : 'New signals won’t follow ' + th.name); } catch (e) { toast(e.message); } };
+    c.onchange = async () => { try { await api('/api/thread-toggle', { name: th.name, on: c.checked }); toast(c.checked ? 'Following ' + th.name + ' again' : 'New signals won’t follow ' + th.name); } catch (e) { oops(e); } };
     l.appendChild(c); box.appendChild(l);
   });
 }
@@ -4959,7 +4982,7 @@ async function handOff() {
       await api('/api/sync', { action: 'handoff', id: p.id, now: { id: now.id, label: labelOf(now), file: sig?.virtual ? '' : sig?.file || '', album: sig?.album || '',
         liked: !!(sig?.virtual && !sig?.album), pos: aud.currentTime || 0, playing: !aud.paused } });
       stopWhy = `You carried on listening on ${p.name}.`; aud.pause(); toast('Carrying on on ' + p.name, null, false, 'kiss');
-    } catch (e) { toast(e.message); }
+    } catch (e) { oops(e); }
   };
   if (here.length === 1) return go(here[0]);
   const r = $('bMore').getBoundingClientRect();
@@ -4981,7 +5004,7 @@ function showHandoff(ho) {
     else { const any = signals.find(x => x.tracks.some(y => y.id === ho.id) || x.sourceId === ho.id); if (any) openPlaylist(any, true); }
     showPlayer();
     const m = list.find(x => x.id === ho.id);
-    if (!m || !m.local) { toast('That song isn’t downloaded on this device yet', null, false, 'puzzled'); return; }
+    if (!m || !m.local) { toast('That song isn’t downloaded on this device yet', null, false, 'alert'); return; }
     play(m);
     const seekTo = () => { try { aud.currentTime = ho.pos; } catch {} aud.removeEventListener('loadedmetadata', seekTo); };
     if (aud.readyState >= 1) seekTo(); else aud.addEventListener('loadedmetadata', seekTo);
@@ -5003,14 +5026,14 @@ async function showSound() {
   if (s.job.error) line(s.job.error);
   if (!s.librosa) {
     box.appendChild(how);
-    const b = el('button', null, 'Set up listening (librosa, about 250 MB)'); b.onclick = async () => { b.disabled = true; try { await api('/api/sound', { action: 'setup' }); } catch (e) { toast(e.message); } showSound(); }; box.appendChild(b);
+    const b = el('button', null, 'Set up listening (librosa, about 250 MB)'); b.onclick = async () => { b.disabled = true; try { await api('/api/sound', { action: 'setup' }); } catch (e) { oops(e); } showSound(); }; box.appendChild(b);
     return;
   }
   line(`Listened to ${s.songs} songs${s.clap ? `, ${s.withClap} of them deeply (CLAP)` : ''}.` + (s.now && !s.paused ? ` ${s.todo ? s.todo + ' to go. ' : ''}Now: ${s.now}` : ''));
   if (s.clap && s.clapError) { line('Deep listening isn’t working: ' + s.clapError + ' Basic listening carries on without it.');
-    const f = el('button', null, 'Try deep listening again'); f.onclick = async () => { f.disabled = true; try { await api('/api/sound', { action: 'deep' }); } catch (e) { toast(e.message); } showSound(); }; box.appendChild(f); }
+    const f = el('button', null, 'Try deep listening again'); f.onclick = async () => { f.disabled = true; try { await api('/api/sound', { action: 'deep' }); } catch (e) { oops(e); } showSound(); }; box.appendChild(f); }
   if (!s.clap) { const d = el('button', null, 'Add deep listening (CLAP, about 2 GB)'); d.title = 'Compares songs by how they actually sound, and matches your own words (“really dreamy”) to the music';
-    d.onclick = async () => { d.disabled = true; try { await api('/api/sound', { action: 'deep' }); } catch (e) { toast(e.message); } showSound(); }; box.appendChild(d); }
+    d.onclick = async () => { d.disabled = true; try { await api('/api/sound', { action: 'deep' }); } catch (e) { oops(e); } showSound(); }; box.appendChild(d); }
   const p = el('button', null, s.paused ? 'Resume listening to the library' : 'Pause listening to the library');
   p.onclick = async () => { await api('/api/sound', { action: s.paused ? 'resume' : 'pause' }); showSound(); }; box.appendChild(p);
   box.appendChild(how);
@@ -5021,7 +5044,7 @@ $('gear').addEventListener('click', () => { if ($('fx').classList.contains('on')
 async function openLearning() {
   closeMenus();
   const box = $('apvBody'); box.innerHTML = '<p class="aempty">Gathering what it has learned…</p>'; $('apv').classList.add('on');
-  let r; try { r = await api('/api/learning'); } catch (e) { closeAlbumPreview(); toast(e.message); return; }
+  let r; try { r = await api('/api/learning'); } catch (e) { closeAlbumPreview(); oops(e, () => openLearning()); return; }
   box.innerHTML = '';
   const top = el('div', 'apvTop'); const t = el('div');
   t.append(el('b', null, 'How the Curator learns'), el('small', null, 'What it hears in your songs, and how it tunes itself from what you keep and skip'));
@@ -5096,7 +5119,7 @@ async function openLearning() {
   // 4. self-tuning
   box.appendChild(el('p', 'shsub', 'Self-tuning'));
   const tg = el('label', 'shchk'); const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = tu.on;
-  cb.onchange = async () => { try { await api('/api/tuning', { on: cb.checked }); openLearning(); } catch (e) { toast(e.message); } };
+  cb.onchange = async () => { try { await api('/api/tuning', { on: cb.checked }); openLearning(); } catch (e) { oops(e); } };
   tg.append(cb, ' Let the engine tune itself from what you keep and skip'); box.appendChild(tg);
   box.appendChild(el('p', 'shnote', `Every song the engine picks is written down with its reasons. A heart, a thumbs up, or playing it through and coming back counts as liked; a thumbs down, removing it, or skipping it early counts as not. ${tu.judged ? `${tu.judged} picks have a verdict so far.` : 'No verdicts yet.'} Changes stay small until there’s enough evidence, and each reason stays between 0.4× and 2.5× its starting weight.`));
   const grid = el('div', 'ltune'); const most = 2.5;
