@@ -63,7 +63,7 @@
   .newsig{all:unset;cursor:pointer;margin:0 0 8px;padding:10px 16px;border-radius:999px;background:var(--ink);color:#111;font-size:13px;white-space:nowrap}
   .newsig:hover{filter:brightness(.92)} .newsig:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
   .newsig[disabled]{opacity:.45;cursor:default;filter:none}
-  body.fresh .newsig{display:none}
+  
   .growbox .byn{font-size:12px;color:var(--mute);margin:12px 0 0}
   .growbox .favq{width:100%;box-sizing:border-box;margin:0 0 6px;padding:8px 10px;font-size:13px}
   .growbox .favs{max-height:min(340px,40vh);overflow-y:auto;margin:0 -4px;padding:0 4px;scrollbar-width:thin;scrollbar-color:rgba(244,241,236,.15) transparent}
@@ -123,8 +123,8 @@
   .profmenu button.cur{color:var(--ink)} .profmenu button small{color:rgba(244,241,236,.4);margin-left:6px}
   .profmenu hr{border:0;border-top:1px solid var(--faint);margin:6px 4px}
   /* a fresh profile: start from one song */
-  .first{display:none;max-width:560px;margin:40px 0 0}
-  .leohi{width:120px;height:120px;margin:0 0 14px;border-radius:16px;overflow:hidden}
+  .first{display:none;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:72px;align-items:center;margin:7vh 0 0}
+  .leohi{width:104px;height:104px;margin:0 0 20px;border-radius:16px;overflow:hidden}
   .leohi svg{width:100%;height:100%;display:block}
   .pickbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 4px}
   .pickbar[hidden]{display:none}
@@ -138,13 +138,35 @@
   .liner p{font-size:13px;line-height:1.55;margin:6px 0}
   .liner .tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.liner .tags span{font-size:11px;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,.08)}
   .liner a{color:var(--ink)}
-  .first.on{display:block}
-  .first h2{font-size:26px;font-weight:400;margin:0 0 8px}
-  .first p{color:var(--mute);margin:0 0 22px;line-height:1.55}
-  .first form{display:flex;gap:10px}
-  .first input{flex:1;background:rgba(255,255,255,.06);border:1px solid var(--faint);border-radius:8px;padding:12px 14px;color:var(--ink);font:inherit;outline:none}
-  .first input:focus{border-color:rgba(244,241,236,.45)}
-  .first button,.growbox .go{all:unset;cursor:pointer;padding:12px 18px;border-radius:8px;background:var(--ink);color:#111}
+  .first.on{display:grid}
+  .first h1{font-size:clamp(32px,4.2vw,46px);font-weight:300;letter-spacing:-.02em;line-height:1.08;margin:0 0 14px}
+  .first p{color:var(--mute);margin:0 0 28px;line-height:1.55;font-size:15px;max-width:46ch}
+  .first form{position:relative;display:flex;align-items:center;gap:8px;padding:6px;border:1px solid var(--faint);border-radius:14px;background:rgba(255,255,255,.05)}
+  .first form:focus-within{border-color:rgba(244,241,236,.45)}
+  .first .fa{flex:none;width:40px;height:40px;border-radius:8px;background:#1d1a17 center/cover}.first .fa[hidden]{display:none}
+  .first input{flex:1;min-width:0;background:none;border:0;padding:12px 10px;color:var(--ink);font:inherit;font-size:16px;outline:none}
+  .first form>button{all:unset;cursor:pointer;flex:none;padding:12px 20px;border-radius:10px;background:var(--ink);color:#111}.first form>button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+  .first form>button:disabled{opacity:.4;cursor:default}
+  .first .finds{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:6;display:none;max-height:320px;overflow-y:auto;padding:6px;background:#171412;border:1px solid var(--faint);border-radius:12px}
+  .first .finds.on{display:block}.first .finds button{all:unset;display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;padding:7px 8px;border-radius:8px;cursor:pointer;font-size:14px}
+  .first .finds button:hover,.first .finds button:focus-visible{background:rgba(255,255,255,.08)}.first .finds img{width:38px;height:38px;border-radius:5px;flex:none;background:#14110f}.first .finds small{color:var(--mute)}
+  .fmore{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:24px;font-size:13px;color:var(--mute)}.fmore span{width:100%}
+  .fmore button,.frh button{all:unset;cursor:pointer;color:var(--ink);font-size:13px;padding:6px 0;text-decoration:underline;text-decoration-color:rgba(244,241,236,.3);text-underline-offset:4px}.fmore button:hover,.frh button:hover{text-decoration-color:var(--ink)}
+  .fmore button:focus-visible,.frh button:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:3px}
+  .frh{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 12px;font-size:13px;color:var(--mute)}
+  .frg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 14px}
+  .fs{all:unset;cursor:pointer;min-width:0}.fs .c{display:grid;place-items:center;aspect-ratio:1;border-radius:8px;background:#1b1815 center/cover;color:rgba(244,241,236,.35);font-size:20px;transition:box-shadow .15s}
+  .fs:hover .c,.fs:focus-visible .c{box-shadow:0 0 0 2px rgba(244,241,236,.4)}.fs.on .c{box-shadow:0 0 0 2px #0c0a09,0 0 0 4px var(--ink)}
+  .fs b,.fs small{display:block;font-weight:400;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fs b{margin-top:8px}.fs small{color:var(--mute);font-size:12px}
+  .first.busy .fr,.first.busy form,.first.busy .fmore,.fbig{display:none}
+  .first.busy .fbig[hidden]{display:none!important}.first.busy .fbig{display:block;justify-self:center;width:min(100%,420px);aspect-ratio:1;border-radius:12px;background:#1b1815 center/cover;box-shadow:0 24px 80px rgba(0,0,0,.6)}
+  @media(min-width:901px) and (max-height:940px){.fs:nth-child(n+7){display:none}}
+  body.fresh .htop,body.fresh .hsum,body.fresh .hviews,body.fresh .albums,body.fresh .recent,body.fresh .liked,body.fresh .branches{display:none!important}
+  body.albumview .first{display:none}
+  body.nolists #vLiked,body.nolists #vBranch,body.nolists #vRecent,body.nolists .hsearch{display:none}
+  @media(max-width:900px){.first{grid-template-columns:minmax(0,1fr);gap:44px;margin-top:36px}.first h1{font-size:34px}.leohi{width:88px;height:88px}.fmore button,.frh button{padding:12px 0}}
+  @media(min-width:641px) and (max-width:900px){.frg{grid-template-columns:repeat(5,minmax(0,1fr))}.first.busy .fbig{justify-self:start;width:300px}.fs:nth-child(n+6){display:none}}
+  .growbox .go{all:unset;cursor:pointer;padding:12px 18px;border-radius:8px;background:var(--ink);color:#111}
   /* generating a signal: a small card floating in the corner, over every page */
   .growing{position:fixed;left:20px;bottom:20px;z-index:12;width:340px;max-width:calc(100vw - 40px)}
   .growing:empty{display:none}
@@ -319,6 +341,7 @@
   .hviews button.on{background:rgba(255,255,255,.09);color:var(--ink)}
   .liked{display:none}
   body.likedview .liked{display:block}
+  #delLink[hidden],#healthLink[hidden]{display:none!important}
   body.likedview .grid,body.likedview #delLink{display:none}
   .lhead{display:flex;gap:10px;align-items:center;margin-bottom:14px}
   .lhead button{all:unset;cursor:pointer;padding:8px 14px;border-radius:999px;background:var(--ink);color:#111;font-size:13px}
@@ -872,10 +895,16 @@
       <button role="tab" id="vRecent" aria-selected="false">Recent</button>
       <button role="tab" id="vAlbums" aria-selected="false">Albums</button></div>
     <div class="first" id="first">
-      <div class="leohi" id="leoHi"></div>
-      <h2>Hi, I’m Leo. Start with one song</h2>
-      <p>Pick a song you love. The Curator generates your first signal playlist from it: songs close to it first, then further out. How you listen shapes every signal after that.</p>
-      <form id="firstForm"><input id="firstIn" placeholder="Artist — Title, or a YouTube link" autocomplete="off"><button type="submit">Generate my first signal</button></form>
+      <div class="fl">
+        <div class="leohi" id="leoHi"></div>
+        <h1 id="firstT">What’s a song you love?</h1>
+        <p id="firstP">I’m Leo. Give me one song and I’ll generate a playlist around it: close to it at first, then further out.</p>
+        <form id="firstForm"><span class="fa" id="firstArt" hidden></span><input id="firstIn" placeholder="Song and artist, or a link" aria-label="A song you love" autocomplete="off"><button type="submit" id="firstGo">Generate</button>
+          <div class="finds" id="firstFinds" aria-live="polite"></div></form>
+        <div class="fmore"><span>Already have something?</span><button type="button" id="fCode">Add a share code</button><button type="button" id="fProf">Import a profile</button><button type="button" id="fSync">Sync another device</button><button type="button" id="fAlb">Download an album</button></div>
+      </div>
+      <div class="fr"><div class="frh"><span>Or start from one of these</span><button type="button" id="firstMore">Show others</button></div><div class="frg" id="firstSongs"></div></div>
+      <span class="fbig" id="firstBig" aria-hidden="true"></span>
     </div>
     <div class="growing" id="growing" role="status" aria-live="polite"></div>
     <div class="grid" id="grid"></div>
@@ -1730,7 +1759,7 @@ function removeTrack(t) {
   undo = () => { t.removed = false; list.splice(at, 0, t); renderShelf(); persist(); };
   toast('Removed ' + t.title, 'Undo', false, 'breaking', { song: t, id: t.id, key: 'removed ' + (sig?.file || ''), many: n => `Removed ${n} songs` });
 }
-const ONCE = ["breaking", "dusted"];      // these play once, so a repeat plays them again
+const ONCE = ["dusted"];      // this one plays once, so a repeat plays it again
 let toastTimer, toastRun = { key: '', ids: new Set(), songs: [], undo: null };
 /* o.song: its cover sits beside the words. o.key, o.id and o.many: the same thing again while the popup is up counts up in place, and Undo takes back all of it */
 function toast(msg, btn, sticky, pose, o = {}) {
@@ -2188,7 +2217,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-22.4';
+const PAGE_VERSION = '2026-12-22.5';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2567,8 +2596,10 @@ async function switchProfile(id, action = { action: 'switch', id }) {
   $('profMenu').classList.remove('on');
   leaveTrack(); aud.pause(); aud.removeAttribute('src'); delete aud.dataset.id;
   sig = null; list = []; now = null; upNext = []; queuedFrom = null; renderShelf();
+  myAlbums = []; albumArtist = null; browsing = false; homeView = 'signals'; clearTimeout(albumPoll); $('aartists').innerHTML = ''; $('adisco').innerHTML = ''; $('afindIn').value = ''; $('firstIn').value = ''; pickFirst(null);
   try { await api('/api/profiles', action); } catch (e) { oops(e); return; }
-  await loadProfiles(); await refresh(); goHome();
+  if ($('healthLink')) $('healthLink').hidden = true;
+  await loadProfiles(); await refresh(); goHome(); loadAlbums(); loadHealth();
 }
 $('profBtn').onclick = e => { e.stopPropagation(); const o = !$('profMenu').classList.contains('on'); $('profMenu').classList.toggle('on', o); $('profBtn').setAttribute('aria-expanded', o); };
 document.addEventListener('click', e => { if (!e.target.closest('.profmenu')) $('profMenu').classList.remove('on'); });
@@ -2720,7 +2751,63 @@ async function watchGrow() {
   if (g.error) { oops(g.error, lastGen && (() => grow(lastGen))); return; }
   if (g.file) { await refresh(g.file); toast('Your new signal is ready: ' + sig.title, null, false, 'gift'); openPlaylist(sig); }
 }
-$('firstForm').onsubmit = e => { e.preventDefault(); const v = $('firstIn').value.trim(); if (v) grow({ query: v }); };
+/* the welcome: one song you love, typed, or picked from a few covers */
+const STARTERS = `Nina Simone — Feeling Good|Fleetwood Mac — Dreams|Massive Attack — Teardrop|Marvin Gaye — What's Going On|Björk — Hyperballad|Radiohead — Weird Fishes/Arpeggi|Frank Ocean — Pink + White|Cocteau Twins — Heaven or Las Vegas|Miles Davis — Blue in Green|Kendrick Lamar — Money Trees|Joni Mitchell — A Case of You|Portishead — Glory Box|Stevie Wonder — As|Talking Heads — This Must Be the Place|Kate Bush — Cloudbusting|Al Green — Let's Stay Together|Sade — Cherish the Day|Nick Drake — Pink Moon|Erykah Badu — Didn't Cha Know|The Cure — Pictures of You|Burial — Archangel|Dolly Parton — Jolene|Fela Kuti — Water No Get Enemy|Arvo Pärt — Spiegel im Spiegel|Daft Punk — Digital Love|Bill Withers — Ain't No Sunshine|Mazzy Star — Fade Into You`.split('|').map(l => { const [artist, title] = l.split(' — '); return { id: '', artist, title }; });
+let starters = [];
+function showStarters() {
+  if (starters.length < 9) starters = [...starters, ...STARTERS.filter(x => !starters.includes(x)).sort(() => Math.random() - .5)];
+  const box = $('firstSongs'); box.innerHTML = '';
+  starters.splice(0, 9).forEach(x => {
+    const b = el('button', 'fs'), c = el('span', 'c', initials(x)); b.type = 'button'; b.append(c, el('b', null, x.title), el('small', null, x.artist)); b.setAttribute('aria-label', name(x));
+    artFor(x).then(u => { if (u) { c.textContent = ''; c.style.backgroundImage = `url("${proxied(sized(u, 400))}")`; } });
+    b.onclick = () => { $('firstIn').value = labelOf(x); pickFirst(x); b.classList.add('on'); $('firstGo').focus({ preventScroll: innerWidth > 900 }); }; box.appendChild(b);
+  });
+}
+function pickFirst(x, art) {                    // the song in the box, with its cover beside it
+  document.querySelectorAll('.fs.on').forEach(b => b.classList.remove('on')); $('firstFinds').classList.remove('on');
+  const a = $('firstArt'); a.hidden = !x; a.style.backgroundImage = art ? `url("${art}")` : '';
+  if (x && !art) artFor(x).then(u => { if (u && !a.hidden && $('firstIn').value === labelOf(x)) a.style.backgroundImage = `url("${proxied(sized(u, 100))}")`; });
+  $('firstGo').disabled = !$('firstIn').value.trim();
+}
+let firstT = null;
+$('firstIn').addEventListener('input', () => {
+  clearTimeout(firstT); pickFirst(null); const q = $('firstIn').value.trim();
+  if (q.length < 2 || /https?:\/\/|^curator\d/i.test(q)) return;
+  firstT = setTimeout(async () => {
+    let r; try { r = await api('/api/find?q=' + encodeURIComponent(q)); } catch { return; }
+    if ($('firstIn').value.trim() !== q || !r.songs?.length) return;
+    const box = $('firstFinds'); box.innerHTML = '';
+    r.songs.slice(0, 6).forEach(x => { const b = el('button'), im = el('img'), d = el('span', null, x.label); b.type = 'button'; im.alt = ''; if (x.art) im.src = x.art;
+      if (x.album) d.appendChild(el('small', null, ' · ' + x.album)); b.append(im, d);
+      b.onclick = () => { const [artist, ...t] = x.label.split(' — '); $('firstIn').value = x.label; pickFirst({ id: '', artist, title: t.join(' — ') }, x.art); $('firstGo').focus(); }; box.appendChild(b); });
+    box.classList.add('on');
+  }, 280);
+});
+$('firstForm').addEventListener('keydown', e => {
+  const bs = [...$('firstFinds').querySelectorAll('button')], i = bs.indexOf(document.activeElement), open = $('firstFinds').classList.contains('on');
+  if (!open) return;
+  if (e.key === 'ArrowDown') { e.preventDefault(); (bs[i + 1] || bs[bs.length - 1]).focus(); }
+  if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? bs[i - 1] : $('firstIn')).focus(); }
+  if (e.key === 'Escape') { e.stopPropagation(); $('firstFinds').classList.remove('on'); $('firstIn').focus(); }
+});
+document.addEventListener('click', e => { if (!e.target.closest('#firstForm')) $('firstFinds').classList.remove('on'); });
+$('firstForm').onsubmit = async e => { e.preventDefault(); const v = $('firstIn').value.trim(); if (!v) return; $('firstFinds').classList.remove('on');
+  if (!/^curator\d/i.test(v)) return grow({ query: v });
+  try { const r = await api('/api/import', { code: v }); await refresh(r.file); openPlaylist(signals.find(x => x.file === r.file)); toast('Added ' + r.title + '. Its songs are downloading.', null, false, 'dlstack'); } catch (x) { oops(x); } };
+$('firstMore').onclick = showStarters;
+$('fCode').onclick = () => importShared();
+$('fProf').onclick = () => $('profImport').click();
+$('fSync').onclick = () => { $('gear').click(); setTimeout(() => $('fxSync').scrollIntoView({ block: 'start' }), 250); };
+$('fAlb').onclick = () => { browsing = true; renderHome(); setView('albums'); $('afindIn').focus(); };
+new MutationObserver(() => {                    // while the first signal is on its way, the page says so
+  const on = !!$('growing').childElementCount; if ($('first').classList.contains('busy') === on) return;
+  $('first').classList.toggle('busy', on);
+  if (on) { const [artist, ...t] = $('firstIn').value.trim().split(' — '), big = $('firstBig'); big.hidden = !t.length; big.style.backgroundImage = '';
+    if (t.length) artFor({ id: '', artist, title: t.join(' — ') }).then(u => { if (u) big.style.backgroundImage = `url("${proxied(sized(u, 600))}")`; else big.hidden = true; }); }
+  $('firstT').textContent = on ? 'Generating your first signal' : 'What’s a song you love?';
+  $('firstP').textContent = on ? `I’m starting from ${$('firstIn').value.trim() || 'your song'}. The playlist shows up here as soon as it’s ready.` : 'I’m Leo. Give me one song and I’ll generate a playlist around it: close to it at first, then further out.';
+}).observe($('growing'), { childList: true });
+new MutationObserver(() => { if ($('first').classList.contains('on') && !$('firstSongs').childElementCount) { showStarters(); pickFirst(null); } }).observe($('first'), { attributes: true, attributeFilter: ['class'] });
 $('growForm').onsubmit = e => {
   e.preventDefault(); const v = $('growIn').value.trim(); $('finds').classList.remove('on');
   if (!v) { if (lean.tags.length) grow({}); return; }
@@ -3001,6 +3088,7 @@ window.curatorBack = () => {
   if (search && search.value) { search.value = ''; runSearch(); return true; }
   return false;
 };
+let browsing = false;                         // looking for an album before there's anything else
 function renderHome() {
   const all = signals.flatMap(s => s.tracks.filter(t => !t.removed));
   const plays = signals.reduce((n, s) => n + (s.stats?.plays || 0), 0);
@@ -3013,15 +3101,15 @@ function renderHome() {
   $('hsum').textContent = parts.join(' · ');
   document.title = 'The Curator';
   const grid = $('grid'); grid.innerHTML = '';
-  const empty = !signals.length;
+  const empty = !signals.length, fresh = empty && !myAlbums.length && !browsing;      // nothing at all yet: only the welcome
+  if (fresh && homeView !== 'signals') { homeView = 'signals'; document.body.classList.remove('albumview', 'recentview', 'likedview', 'branchview'); }
   $('first').classList.toggle('on', empty);
-  $('htitle').textContent = empty ? 'Welcome' : 'Your signals';
-  if (empty) $('hsum').textContent = 'A fresh profile, with nothing in it yet.';
-  document.body.classList.toggle('fresh', empty);
+  $('htitle').textContent = empty ? 'Your music' : 'Your signals';
+  if (empty) $('hsum').textContent = myAlbums.length ? `${myAlbums.length} album${myAlbums.length > 1 ? 's' : ''}, and no signals yet` : '';
+  document.body.classList.toggle('fresh', fresh); document.body.classList.toggle('nolists', empty);
   signals.forEach(s => grid.appendChild(card(s)));
   if (!empty) grid.appendChild(growCard());          // the new-playlist tile comes last
   showDeletedLink();
-  $('hviews').hidden = empty;
   renderLiked();
   syncMini();
 }
@@ -3301,7 +3389,7 @@ function likedTracks() {
   return out.sort((a, b) => (a.feel === 'love' ? 0 : 1) - (b.feel === 'love' ? 0 : 1));
 }
 function applyView() {
-  if (!signals.length) return;
+  if (!signals.length) { $('vSig').classList.add('on'); $('vSig').setAttribute('aria-selected', true); $('htitle').textContent = 'Your music'; return; }
   const liked = homeView === 'liked';
   document.body.classList.toggle('likedview', liked);
   $('vSig').classList.toggle('on', !liked); $('vLiked').classList.toggle('on', liked);
@@ -3888,7 +3976,10 @@ $('cbFile').onchange = () => {
 /* ================= Albums: whole albums by an artist, downloaded into the library ================= */
 let myAlbums = [], albumPoll = null, albumArtist = null, artistPage = null;
 async function loadAlbums() {
-  try { myAlbums = await api('/api/albums'); } catch { return; }
+  const who = profile.active; let r; try { r = await api('/api/albums'); } catch { return; }
+  if (who !== profile.active) return;                    // you've moved to another profile since
+  myAlbums = r;
+  if (!signals.length && document.body.classList.contains('athome') && document.body.classList.contains('fresh') === !!myAlbums.length) renderHome();
   renderMine();
   if (albumArtist) renderDisco();
   if (artistPage) artistPage.cards();
@@ -4113,8 +4204,7 @@ $('vAlbums').onclick = () => setView('albums');
 const _applyView2 = applyView;
 applyView = function () {
   _applyView2();
-  if (!signals.length && homeView !== 'albums') return;
-  const al = homeView === 'albums';
+  const al = homeView === 'albums' && !document.body.classList.contains('fresh');
   document.body.classList.toggle('albumview', al);
   $('vAlbums').classList.toggle('on', al); $('vAlbums').setAttribute('aria-selected', al);
   if (al) { document.body.classList.remove('likedview', 'recentview'); ['vSig', 'vLiked', 'vRecent'].forEach(id => { $(id).classList.remove('on'); $(id).setAttribute('aria-selected', false); });
@@ -4781,7 +4871,7 @@ async function openSongFix(t, why) {
   $('apv').classList.remove('wide'); artistPage = null; $('apv').classList.add('on'); box.innerHTML = '';
   const top = el('div', 'apvTop'), d = el('div'); d.append(el('b', null, 'Not the right song?'), el('small', null, label)); top.appendChild(d); box.appendChild(top);
   if (why?.why) box.appendChild(el('p', 'shnote', why.why.replace(/[.!?]?$/, m => m || '.')));
-  const ol = el('div', 'apvList fixopts'); { const w = el('p', 'aempty', 'Looking on YouTube…'); leoInto(w, 'crate', true); ol.appendChild(w); }
+  const ol = el('div', 'apvList fixopts'); { const w = el('p', 'aempty', 'Looking on YouTube…'); leoInto(w, 'radar', true); ol.appendChild(w); }
   const use = async (id, extra) => {
     try { const r = await api('/api/right-song', { id: t.id, label, new: id, ...extra }); closeAlbumPreview(); healed.add(r.id);
       if (extra?.ok) toast('Kept as it is', null, false, 'kiss'); else if (handleDl(r)) toast('Getting the right one', null, false, 'download');

@@ -56,7 +56,7 @@ MOODS_POP = [      # picked one by one for the popups and empty panels
     ("loopoff",    "Repeat off",     "flat",   "small",  "loopoff"),
     ("pulse",      "Healthy",        "closed", "smile",  "pulse"),
     ("venn",       "What they share", "closed", "smile", "venn"),
-    ("crate",      "Digging the crates", "down", "small", "crate"),
+    ("radar",      "Radar",          "up",     "small",  "radar"),
     ("unplugged",  "Unplugged",      "sad",    "frown",  "plug"),
     ("dust",       "Dust ball",      "flat",   "small",  "dust"),
     ("yawn",       "Yawning",        "flat",   "big",    "zz"),
@@ -246,16 +246,11 @@ KEYFRAMES = """
 @keyframes lvfall{0%{transform:translateY(0);opacity:0}20%{opacity:1}80%{transform:translateY(20px);opacity:1}100%{transform:translateY(24px);opacity:0}}
 @keyframes lvfloat2{0%{transform:translate(0,0)}25%{transform:translate(1px,-3px)}50%{transform:translate(-1px,-5px)}75%{transform:translate(1px,-2px)}}
 @keyframes lvsnore{0%{transform:scale(.35)}20%{transform:scale(.6)}40%{transform:scale(.85)}60%{transform:scale(1.05)}75%{transform:scale(.8)}88%{transform:scale(.5)}}
-@keyframes lvhbeat{0%,22%,46%,100%{transform:scale(1);animation-timing-function:ease-out}10%{transform:scale(1.13);animation-timing-function:ease-in}34%{transform:scale(1.13);animation-timing-function:ease-in}60%{transform:translateX(-.5px)}68%{transform:translateX(.6px)}76%{transform:translateX(-.8px)}84%{transform:translateX(.9px)}92%{transform:translateX(-.6px)}}
-@keyframes lvhcrack{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
-@keyframes lvhold{from,to{opacity:1}}
-@keyframes lvhl{0%{transform:none;animation-timing-function:cubic-bezier(.1,.8,.3,1)}22%{transform:translate(-4.6px,-1.5px) rotate(-16deg);animation-timing-function:ease-in-out}42%{transform:translate(-3.4px,0) rotate(-11deg);animation-timing-function:ease-in-out}100%{transform:translate(-4.4px,3px) rotate(-16deg)}}
-@keyframes lvhr{0%{transform:none;animation-timing-function:cubic-bezier(.1,.8,.3,1)}22%{transform:translate(4.6px,-1.5px) rotate(16deg);animation-timing-function:ease-in-out}42%{transform:translate(3.4px,0) rotate(11deg);animation-timing-function:ease-in-out}100%{transform:translate(4.4px,4.5px) rotate(18deg)}}
-@keyframes lvshard{0%{transform:none;opacity:1}100%{transform:translate(var(--x),var(--y)) rotate(var(--r));opacity:0}}
+@keyframes lvturn{to{transform:rotate(360deg)}}
+@keyframes lvping{0%,7%{opacity:1}55%,100%{opacity:.1}}
 @keyframes lvsweep{from{transform:translateX(70px)}to{transform:translateX(-118px)}}
 @keyframes lvmote{0%{transform:none;opacity:0}7%{opacity:1}55%{opacity:.85}100%{transform:translate(var(--x),var(--y)) rotate(var(--r));opacity:0}}
 @keyframes lvshifty{0%,30%{transform:translateX(-2.3px)}38%,72%{transform:translateX(2.3px)}80%,100%{transform:translateX(-2.3px)}}
-@keyframes lvflip{0%,30%,100%{transform:none}12%{transform:translateY(-9px) rotate(-5deg)}18%{transform:translateY(-9px) rotate(-5deg)}}
 @keyframes lvroll{0%{transform:translateX(5px) rotate(0)}25%{transform:translate(2px,-3px) rotate(-60deg)}50%{transform:translateX(-2px) rotate(-120deg)}75%{transform:translate(2px,-2px) rotate(-60deg)}}
 .lv-bf{visibility:hidden}
 @media (prefers-reduced-motion: reduce){.lv *{animation:none!important}.lv .lv-bf0{visibility:visible}.lv .lv-shut{visibility:hidden}}
@@ -422,21 +417,11 @@ def props(st, k):
     if k == "friend": return badge(f'<circle cy="-4" r="3.8" fill="{c}"/><path d="M-7.5 8Q-7 1.5 0 1.5Q7 1.5 7.5 8Z" fill="{c}"/>') + shine
     if k == "alert": return badge(f'<path d="M-1.9 -8.5h3.8l-.8 10h-2.2z" fill="{h}"/><circle cy="6" r="2" fill="{h}"/>', h)
     if k == "queue": return badge(L("M-7 -5H7M-7 0H2M-7 5H2M7 1.5V8.5M3.5 5H10.5", 2.1)) + tail
-    if k == "breaking":          # whole, then it cracks and falls in two; it stays broken
-        h = st["heart"]
-        crack = "L-3.6 -5.6L3 -1.2L-2.6 4.2L1.6 8.6L0 14"
-        go = lambda name, dur, wait, ease="linear": f"animation:{name} {dur}s {ease} {wait}s both"
-        def half(outer, name, still, shine=""):      # each half turns about the heart's foot
-            return (f'<g transform="translate(0 14)"><g transform="{still}" style="{go(name, 1.5, 1.3)}"><g transform="translate(0 -14)">'
-                    f'<path d="M0 -11{crack}{outer}Z" fill="{h}" stroke="{bg}" stroke-width=".8" stroke-linejoin="round"/>{shine}</g></g></g>')
-        shard = lambda x, y, dx, dy, a, z: (f'<g transform="translate({x} {y})"><path d="M0 -{z}L{z} {z*.7:.1f}L-{z*.8:.1f} {z*.5:.1f}Z" fill="{h}" opacity="0" '
-                                            f'style="--x:{dx}px;--y:{dy}px;--r:{a}deg;animation:lvshard .9s cubic-bezier(.15,.7,.4,1) 1.3s"/></g>')
-        gleam = '<path d="M-15 -8Q-14.4 -12.6 -10 -13.4" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2" stroke-linecap="round"/>'
-        return ('<g transform="translate(31 -32) scale(1.04)"><g style="' + go("lvhbeat", 1.3, 0) + '">'
-                + half("C-20 0 -22 -14 -11 -17C-5 -18.6 -1 -15 0 -11", "lvhl", "translate(-4.4 3) rotate(-16)", gleam)
-                + half("C20 0 22 -14 11 -17C5 -18.6 1 -15 0 -11", "lvhr", "translate(4.4 4.5) rotate(18)")
-                + f'<g opacity="0" style="animation:lvhold 1.3s linear"><path d="M0 14C-20 0 -22 -14 -11 -17C-5 -18.6 -1 -15 0 -11C1 -15 5 -18.6 11 -17C22 -14 20 0 0 14Z" fill="{h}" stroke="{bg}" stroke-width=".8"/>{gleam}<path d="M0 -11{crack}" pathLength="1" stroke-dasharray="1 2" fill="none" stroke="{bg}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" style="{go("lvhcrack", .55, .72, "ease-in")}"/></g></g>'
-                + shard(-1, -6, -9, -13, -120, 2) + shard(1, -1, 13, -9, 150, 1.7) + shard(-1, 4, -14, 2, -90, 1.5) + shard(1, 8, 11, 8, 100, 1.3) + shard(0, -9, 3, -15, 60, 1.3) + '</g>')
+    if k == "breaking":          # already in two, and still: no movement here, by request
+        h, crack = st["heart"], "L-3.6 -5.6L3 -1.2L-2.6 4.2L1.6 8.6L0 14"
+        half = lambda outer, turn, shine="": f'<g transform="translate(0 14) {turn} translate(0 -14)"><path d="M0 -11{crack}{outer}Z" fill="{h}" stroke="{bg}" stroke-width=".8" stroke-linejoin="round"/>{shine}</g>'
+        return ('<g transform="translate(31 -33) scale(1.04)">' + half("C-20 0 -22 -14 -11 -17C-5 -18.6 -1 -15 0 -11", "translate(-3.6 0) rotate(-13)", '<path d="M-15 -8Q-14.4 -12.6 -10 -13.4" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2" stroke-linecap="round"/>')
+                + half("C20 0 22 -14 11 -17C5 -18.6 1 -15 0 -11", "translate(3.6 0) rotate(13)") + '</g>')
     if k == "emptysleeve": return at(f'<rect x="-14" y="-14" width="28" height="28" rx="3" fill="none" stroke="{c}" stroke-width="2.2" stroke-dasharray="5 4"/>', 37, -36, 1.05)
     if k == "frame":
         return at(f'<rect x="-14" y="-14" width="28" height="28" rx="2.5" fill="{c}" stroke="{ink}" stroke-width="1.4"/><rect x="-10.5" y="-10.5" width="21" height="21" fill="{h}"/><circle cx="4" cy="-4" r="3.4" fill="{lab}"/>'
@@ -446,12 +431,14 @@ def props(st, k):
     if k == "pulse": return badge(L("M-10 0H-5L-2 -7L2 7L5 0H10", 2.4, h)) + shine
     if k == "venn":              # two sounds, and what they share
         return at(f'<circle cx="-6" r="11" fill="{st["heart"]}" fill-opacity=".8"/><circle cx="6" r="11" fill="{lab}" fill-opacity=".8"/><path d="M0 -9.2A11 11 0 0 1 0 9.2A11 11 0 0 1 0 -9.2Z" fill="{c}"/>') + tail
-    if k == "crate":             # leaning over a crate of sleeves, flipping through them
-        cols = [h, "#5fa8a0", lab, c, "#8f7bc4"]
-        sleeve = lambda i, x: (f'<g transform="translate({x} 27)"><g style="animation:lvflip 3s ease-in-out {i*.6:.1f}s infinite both"><rect x="-11" y="0" width="22" height="26" rx="1.6" fill="{cols[i]}" stroke="{ink}" stroke-width="1.3"/>'
-                               f'<circle cy="8.5" r="4.6" fill="#1a1210" fill-opacity=".8"/><circle cy="8.5" r="1.5" fill="{cols[i]}"/></g></g>')
-        slat = lambda y: f'<rect x="-45" y="{y}" width="90" height="9.4" rx="1.6" fill="#b07d46" stroke="{ink}" stroke-width="1.4"/><path d="M-36 {y+3.2}H-8M4 {y+6}H34" stroke="#8a5c2e" stroke-width="1" stroke-linecap="round"/>'
-        return "".join(sleeve(i, x) for i, x in enumerate((-31, -15.5, 0, 15.5, 31))) + slat(41.5) + slat(52) + "".join(f'<rect x="{x}" y="39.5" width="6.5" height="24" rx="1" fill="#96673a" stroke="{ink}" stroke-width="1.3"/>' for x in (-46, 39.5))
+    if k == "radar":             # the record is the screen
+        G, GE = "#7fd6a0", "#c4f7d5"
+        at_ = lambda r, a: (r * math.cos(math.radians(a)), r * math.sin(math.radians(a)))
+        pt = lambda r, a: "%.1f %.1f" % at_(r, a)
+        glow = "".join(f'<path d="M21 0L45 0A45 45 0 0 0 {pt(45, -5*i)}L{pt(21, -5*i)}A21 21 0 0 1 21 0Z" fill="{G}" fill-opacity=".052"/>' for i in range(1, 17))      # laid over each other from the leading edge, so there are no seams
+        blip = lambda a, inner: f'<g transform="translate({pt(33, a)})"><g style="animation:lvping 3s linear {a/120-3:.2f}s infinite both">{inner}</g></g>'
+        return ("".join(f'<circle r="{r}" fill="none" stroke="{G}" stroke-opacity=".32"/>' for r in (29, 37)) + f'<g style="animation:lvturn 3s linear infinite">{glow}<path d="M21 0H45" stroke="{GE}" stroke-width="1.9" stroke-linecap="round"/></g>'
+                + "".join(blip(a, f'<circle r="2.4" fill="{G}"/>') for a in (40, 135, 220)) + blip(300, note(-2, 4, .5, GE)))
     if k == "plug":
         return at(L("M-16 14C-8 14 -9 2 -5 -1", 2.4) + f'<path d="M-8 -5L2 5L7 0A7 7 0 0 0 -3 -10Z" fill="{lab}" stroke="{ink}" stroke-width="1.2"/>' + L("M3 -9l4 -4M7 -5l4 -4", 2.4) + L("M13 2l3 1M4 -17l-1 -3M12 -14l2 -2", 1.6, h), 36, -34, 1.15, "lvshk", .8)
     if k == "dust":
@@ -825,7 +812,7 @@ FALLBACK = {"shufoff": "puzzled", "endoff": "sleepy", "heartoff": "puzzled", "hp
             "cool": "content", "shy": "content", "sorry": "puzzled", "excited": "discovery", "download": "thinking", "dlring": "thinking", "dlcloud": "thinking", "dlstack": "thinking", "shuffle": "wink", "offline": "puzzled"}
 FALLBACK.update({"asleep": "sleepy", "endless": "content", "quote": "singing", "saved": "content", "tick": "content", "swap": "thinking", "friend": "discovery", "sad": "puzzled", "sadalert": "puzzled",
                  "queue": "humming", "breaking": "puzzled", "dusted": "puzzled", "empty": "thinking", "frame": "discovery", "loop": "humming", "loopoff": "sleepy", "pulse": "content", "venn": "thinking",
-                 "crate": "thinking", "unplugged": "puzzled", "dust": "sleepy", "yawn": "sleepy", "gift": "discovery", "search": "thinking", "alert": "puzzled", "coolinf": "content", "trench": "wink"})
+                 "radar": "thinking", "unplugged": "puzzled", "dust": "sleepy", "yawn": "sleepy", "gift": "discovery", "search": "thinking", "alert": "puzzled", "coolinf": "content", "trench": "wink"})
 def draw(st, mood):
     m = st["mode"]
     if m in ("pixel", "glass") and mood[0] in FALLBACK:      # the sprite and the leaded glass only have the original twelve poses

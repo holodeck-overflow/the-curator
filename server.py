@@ -66,7 +66,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.22.4"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.22.5"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -1446,7 +1446,7 @@ def right_song(data):
                 set_front(path, "youtube_playlist", fresh["playlistUrl"])
             where, places = where or s["title"], places + 1
     album = None
-    for a in my_albums():
+    for a in my_albums(True):
         for t in a["tracks"]:
             if t.get("id") == old and f"{t.get('artist') or a.get('artist', '')} — {t['title']}" == label:
                 man_path = library() / a["key"] / "album.json"
@@ -1476,8 +1476,7 @@ def drop_swapped(new):
     old = _swap.pop(new, "")
     if not old or old not in local_files():
         return
-    used = {s["sourceId"] for s in all_signals()} | {t["id"] for s in all_signals() for t in s["tracks"]} | \
-           {t.get("id") for a in my_albums() for t in a["tracks"]}
+    used = used_songs()
     p = local_path(local_files()[old])
     if old not in used and p and p.is_file():
         for x in (p, p.with_suffix(".lrc")):
@@ -1539,7 +1538,7 @@ def get_album(data):
         if aid in album_jobs and not album_jobs[aid].get("finished"):
             return dict(album_jobs[aid])
         album_jobs[aid] = {"stage": "Reading the album", "done": 0, "total": 0, "error": ""}
-    threading.Thread(target=_get_album, args=(aid,), daemon=True).start()
+    threading.Thread(target=_get_album, args=(aid, profile_now()), daemon=True).start()
     return dict(album_jobs[aid])
 
 
@@ -1556,7 +1555,7 @@ def album_preview(aid):
                        for i, t in enumerate(rows, 1)]}
 
 
-def _get_album(aid):
+def _get_album(aid, pid):
     def state(**kw):
         with album_lock:
             album_jobs[aid].update(**kw)
@@ -1575,11 +1574,13 @@ def _get_album(aid):
         known = {(t["n"]): t for t in old.get("tracks", []) if t.get("id")}
         man = {"deezer": aid, "artist": artist, "title": a.get("title", ""), "year": year, "type": a.get("record_type", ""),
                "cover": a.get("cover_xl") or a.get("cover_big") or "", "label": a.get("label", ""),
-               "added": old.get("added") or datetime.now().isoformat(timespec="seconds"), "tracks": []}
+               "added": old.get("added") or datetime.now().isoformat(timespec="seconds"), "tracks": [],
+               "owners": list(dict.fromkeys((album_owners(old) if old.get("tracks") else []) + [pid]))}
         for i, t in enumerate(rows, 1):
             man["tracks"].append({"n": i, "title": t.get("title", ""), "artist": (t.get("artist") or {}).get("name", artist),
                                   "duration": t.get("duration", 0), "id": known.get(i, {}).get("id", ""),
-                                  "sure": known.get(i, {}).get("sure", True)})
+                                  "sure": known.get(i, {}).get("sure", True),
+                                  **{k: known[i][k] for k in ("feel", "feels") if known.get(i, {}).get(k)}})       # hearts outlive a second try
         store.write_json(man_path, man, keep=False)
         state(stage="Finding the songs on YouTube", total=len(rows), key=folder)
         taken = set()
@@ -1615,9 +1616,9 @@ def queue_album_track(vid, file_label, label, folder):
         dl_wake.notify_all()
 
 
-def my_albums():
-    """Every album in the library, with where each track is (or how its download is going)."""
-    root = albums_root()
+def my_albums(everyone=False):
+    """This profile's albums, with where each track is (or how its download is going)."""
+    root, pid = albums_root(), profile_now()
     if not root.is_dir():
         return []
     local, bad = local_files(), failures()
@@ -1628,12 +1629,13 @@ def my_albums():
     out, feels = [], feel_map()
     for man_path in root.glob("*/*/album.json"):
         m = read_json(man_path, {})
-        if not m.get("tracks"):
+        if not m.get("tracks") or not (everyone or pid in album_owners(m)):
             continue
         key = man_path.parent.relative_to(library()).as_posix()
         j = jobs.get(m.get("deezer"), {})
         for t in m["tracks"]:
             t["local"] = local.get(t["id"], "") if t.get("id") else ""
+            t.pop("feels", None)
             t["feel"] = feels.get(t.get("id")) or feels.get("n:" + song_key(f"{t.get('artist') or m.get('artist', '')} — {t['title']}"), "")
             t["state"] = ("here" if t["local"] else "downloading" if t.get("id") in pct else "queued" if t.get("id") in busy
                           else "failed" if t.get("id") in bad else "missing" if t.get("id")
@@ -1656,7 +1658,7 @@ def album_feel(data):
     feel = data.get("feel") if data.get("feel") in ("love", "up", "down") else ""
     for t in m.get("tracks", []):
         if t.get("id") == data.get("id"):
-            t["feel"] = feel
+            set_track_feel(t, profile_now(), feel)
     store.write_json(man, m, keep=False)
     t = next((t for t in m.get("tracks", []) if t.get("id") == data.get("id")), None)
     if t:
@@ -1670,8 +1672,13 @@ def delete_album(data):
     folder = (library() / key).resolve()
     if albums_root().resolve() not in folder.parents or not (folder / "album.json").is_file():
         raise ValueError("That album isn't in your library.")
-    keep = {t["id"] for s in all_signals() for t in s["tracks"]}
-    kept = 0
+    m, me = read_json(folder / "album.json", {}), profile_now()
+    others = [p for p in album_owners(m) if p != me and p in profiles_data()["profiles"]]
+    if others:                                      # it's in another profile too: it only leaves this one
+        store.write_json(folder / "album.json", dict(m, owners=others), keep=False)
+        return {"ok": True, "kept": len(m.get("tracks", []))}
+    store.write_json(folder / "album.json", dict(m, tracks=[]), keep=False)      # its own list no longer counts as using them
+    keep, kept = used_songs(), 0
     for p in folder.iterdir():
         m = LOCAL_RE.search(p.name)
         if m and m.group(1) in keep:                # a playlist uses it: move it to the library's top folder
@@ -2670,14 +2677,52 @@ def feel_shown(s, m=None):
     return s
 
 
-def album_manifests():
-    root = albums_root()
+def profile_now():
+    return profiles_data()["active"]
+
+
+def first_profile():
+    """Albums saved before they had owners belong to the first profile, which was the only one there was."""
+    p = profiles_data()["profiles"]
+    return "main" if "main" in p else next(iter(p))
+
+
+def album_owners(m):
+    return m["owners"] if isinstance(m.get("owners"), list) else [first_profile()]
+
+
+def track_feel(t, pid):
+    """Your heart or thumb on an album song. The files are shared between profiles; how each one feels about them isn't."""
+    return t.get("feel", "") if pid == first_profile() else (t.get("feels") or {}).get(pid, "")
+
+
+def set_track_feel(t, pid, feel):
+    if pid == first_profile():
+        t["feel"] = feel
+    else:
+        t["feels"] = {**(t.get("feels") or {}), pid: feel}
+
+
+def album_manifests(everyone=False):
+    """The albums in this profile (or in every one), with each song's feel as this profile has it. Not for writing back."""
+    root, pid = albums_root(), profile_now()
     out = []
     for p in root.glob("*/*/album.json") if root.is_dir() else []:
         m = read_json(p, {})
-        if m.get("tracks"):
+        if m.get("tracks") and (everyone or pid in album_owners(m)):
+            for t in m["tracks"]:
+                t["feel"] = track_feel(t, pid)
             out.append(dict(m, path=p))
     return out
+
+
+def used_songs():
+    """Every song any profile still uses, so deleting something in one never takes a file from another."""
+    ids = {t.get("id") for a in album_manifests(True) for t in a["tracks"]}
+    for p in profiles_data()["profiles"].values():
+        for s in parse_all(Path(p["signals"])) if Path(p["signals"]).is_dir() else []:
+            ids |= {s["sourceId"]} | {t["id"] for t in s["tracks"]}
+    return ids - {"", None}
 
 
 def spread_feel(vid, label, feel, but=""):
@@ -2695,11 +2740,13 @@ def spread_feel(vid, label, feel, but=""):
                              for t in [x for x in s["tracks"] if not x["removed"]] + [x for x in s["tracks"] if x["removed"]]]})
         elif s["file"] == but and s.get("sourceFeel") and s["sourceId"] != vid and same(s["sourceId"], s["source"]):
             set_front(path, "source_feel", feel if feel != "down" else "")
-    for a in album_manifests():
-        path, hit = a.pop("path"), False
-        for t in a["tracks"]:
-            if t.get("feel") and t["feel"] != feel and same(t.get("id"), f"{t.get('artist') or a.get('artist', '')} — {t['title']}"):
-                t["feel"], hit = feel, True
+    pid = profile_now()
+    for path in [a["path"] for a in album_manifests()]:
+        a, hit = read_json(path, {}), False
+        for t in a.get("tracks", []):
+            f = track_feel(t, pid)
+            if f and f != feel and same(t.get("id"), f"{t.get('artist') or a.get('artist', '')} — {t['title']}"):
+                set_track_feel(t, pid, feel); hit = True
         if hit:
             store.write_json(path, a, keep=False)
 
