@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 import urllib.request
+from net import urlopen as net_open
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -171,7 +172,7 @@ class Ears:
                 self.pipdir.mkdir(parents=True, exist_ok=True)
                 gp = self.pipdir / "get-pip.py"
                 req = urllib.request.Request(GET_PIP, headers={"User-Agent": self.ua})
-                with urllib.request.urlopen(req, timeout=60) as r:
+                with net_open(req, timeout=60) as r:
                     gp.write_bytes(r.read())
                 subprocess.run([py, str(gp), "--target", str(self.pipdir), "--no-warn-script-location"], check=True,
                                capture_output=True, timeout=600, creationflags=NO_WINDOW)

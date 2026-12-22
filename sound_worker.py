@@ -23,6 +23,10 @@ if LIB:
     os.environ.setdefault("HF_HOME", os.path.join(LIB, "hf"))
 os.environ.setdefault("DISABLE_SAFETENSORS_CONVERSION", "1")   # don't fetch a second 800 MB copy of the model
 
+import importlib.util                       # noqa: E402
+_net = importlib.util.spec_from_file_location("curator_net", os.path.join(os.path.dirname(os.path.abspath(__file__)), "net.py"))
+_net_mod = importlib.util.module_from_spec(_net); _net.loader.exec_module(_net_mod)      # by its file, as this runs apart from the app
+net_open = _net_mod.urlopen
 import numpy as np                          # noqa: E402
 import librosa                              # noqa: E402
 
@@ -180,7 +184,7 @@ def handle(req):
             fd, tmp = tempfile.mkstemp(suffix=".mp3")
             os.close(fd)
             rq = urllib.request.Request(req["url"], headers={"User-Agent": "TheCurator/1.0 (github.com/holodeck-overflow/the-curator)"})
-            with urllib.request.urlopen(rq, timeout=20) as r, open(tmp, "wb") as f:
+            with net_open(rq, timeout=20) as r, open(tmp, "wb") as f:
                 f.write(r.read())
             path = tmp
         try:

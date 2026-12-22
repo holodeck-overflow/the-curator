@@ -38,6 +38,7 @@ MOODS_NEW = [
     ("offline",    "Offline",       "flat",      "flat",  "off"),
 ]
 MOODS_POP = [      # picked one by one for the popups and empty panels
+    ("hello",      "Saying hi",      "wink",   "big",    "hello"),
     ("asleep",     "Fast asleep",    "asleep", "snore",  "moon"),
     ("endless",    "Endless search", "closed", "smile",  "infbadge"),
     ("quote",      "Loved line",     "closed", "big",    "quote"),
@@ -414,6 +415,8 @@ def props(st, k):
     if k == "infbadge": return badge(L(INF, 2.4)) + tail
     if k == "coolinf": return badge(L(INF, 2.4)) + tw(star(-10, -8, 4.5, "#fff"), .4) + shine
     if k == "quote": return at(f'<path d="{CLOUD_BUB}" fill="{c}" stroke="{ink}" stroke-width="1.3" stroke-linejoin="round"/>' + heart(0, 0, .82, st["heart"] if st["heart"] != c else bg), 35, -37, 1.05) + tail
+    if k == "hello":
+        return at(f'<path d="{CLOUD_BUB}" fill="{c}" stroke="{ink}" stroke-width="1.3" stroke-linejoin="round"/><text y="3" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="14" fill="{bg}">Hi</text>', 35, -37, 1.05) + tw(star(-34, -26, 4, c))
     if k == "saved": return badge(f'<path d="M-5.5 -8H5.5V8L0 3.6L-5.5 8Z" fill="{lab}"/>') + shine
     if k == "tick": return badge(L("M-6.5 .5L-2 5L7 -5", 3)) + shine
     if k == "swap":              # two arrows passing each other, each a little off centre
@@ -808,7 +811,7 @@ def draw_pixel(st, mood):
 
 FALLBACK = {"shufoff": "puzzled", "endoff": "sleepy", "heartoff": "puzzled", "hpfoam2": "headphones", "hpfoam3": "headphones", "hpfoam4": "headphones", "hpclassic": "headphones", "hpstudio": "headphones", "hpfoam": "headphones", "hppop": "headphones", "earbuds": "headphones", "bopping": "humming", "heartseyes": "inlove", "kiss": "inlove", "hug": "inlove", "needle": "deck", "platter": "deck",
             "cool": "content", "shy": "content", "sorry": "puzzled", "excited": "discovery", "download": "thinking", "dlring": "thinking", "dlcloud": "thinking", "dlstack": "thinking", "shuffle": "wink", "offline": "puzzled"}
-FALLBACK.update({"asleep": "sleepy", "endless": "content", "quote": "singing", "saved": "content", "tick": "content", "swap": "thinking", "friend": "discovery", "sad": "puzzled", "sadalert": "puzzled",
+FALLBACK.update({"hello": "wink", "asleep": "sleepy", "endless": "content", "quote": "singing", "saved": "content", "tick": "content", "swap": "thinking", "friend": "discovery", "sad": "puzzled", "sadalert": "puzzled",
                  "queue": "humming", "breaking": "puzzled", "dusted": "puzzled", "empty": "thinking", "frame": "discovery", "loop": "humming", "loopoff": "sleepy", "pulse": "content", "venn": "thinking",
                  "radar": "thinking", "unplugged": "puzzled", "dust": "sleepy", "yawn": "sleepy", "gift": "discovery", "search": "thinking", "alert": "puzzled", "coolinf": "content", "disguise": "wink"})
 def draw(st, mood):

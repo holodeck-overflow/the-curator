@@ -25,6 +25,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import matching
+from net import urlopen as net_open      # for every outside address: some PCs need the certificates it brings
 import store           # store.py: safe reading and writing, and backups
 
 PORT = int(os.environ.get("CURATOR_PORT") or 8778)
@@ -66,7 +67,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.22.7"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.22.8"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -245,7 +246,7 @@ def _art_itunes(artist, title):
     q = urllib.parse.urlencode({"term": f"{artist} {title}".strip(), "entity": "song", "limit": 5})
     try:
         req = urllib.request.Request(f"https://itunes.apple.com/search?{q}", headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=6) as r:
+        with net_open(req, timeout=6) as r:
             hits = json.loads(r.read().decode("utf-8")).get("results", [])
     except urllib.error.HTTPError as e:
         if e.code in (403, 429):
@@ -264,7 +265,7 @@ def _art_caa(artist, title):
     q = f'recording:"{title}" AND artist:"{artist}"'
     url = "https://musicbrainz.org/ws/2/recording?" + urllib.parse.urlencode({"query": q, "fmt": "json", "limit": 3})
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=8) as r:
+    with net_open(req, timeout=8) as r:
         recs = json.loads(r.read().decode("utf-8")).get("recordings", [])
     for rec in recs:
         for rel in rec.get("releases", [])[:4]:
@@ -272,7 +273,7 @@ def _art_caa(artist, title):
                 continue
             u = f"https://coverartarchive.org/release/{rel['id']}/front-500"
             try:
-                with urllib.request.urlopen(urllib.request.Request(u, method="HEAD", headers={"User-Agent": UA}), timeout=6):
+                with net_open(urllib.request.Request(u, method="HEAD", headers={"User-Agent": UA}), timeout=6):
                     return u
             except Exception:
                 continue
@@ -349,7 +350,7 @@ def art_options(artist, title, vid=""):
     try:
         q = urllib.parse.urlencode({"term": f"{artist} {title}".strip(), "entity": "song", "limit": 12})
         req = urllib.request.Request(f"https://itunes.apple.com/search?{q}", headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=6) as r:
+        with net_open(req, timeout=6) as r:
             for h in json.loads(r.read().decode("utf-8")).get("results", []):
                 if h.get("artworkUrl100") and _same_artist(artist, h.get("artistName", "")):
                     add(h["artworkUrl100"].replace("100x100bb", "600x600bb"), "Apple", h.get("collectionName", ""))
@@ -393,7 +394,7 @@ def set_art(data):
         if not (u.hostname or "").endswith(IMG_HOSTS):     # any other site: fetch it once and keep a copy here
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": UA})
-                with urllib.request.urlopen(req, timeout=12) as r:
+                with net_open(req, timeout=12) as r:
                     ctype = (r.headers.get("Content-Type") or "").split(";")[0]
                     raw = r.read(8_000_001)
             except Exception:
@@ -478,7 +479,7 @@ def lrclib(path, **q):
         req = urllib.request.Request("https://lrclib.net" + path + "?" + urllib.parse.urlencode({k: v for k, v in q.items() if v}),
                                      headers={"User-Agent": UA})
         try:
-            with urllib.request.urlopen(req, timeout=8) as r:
+            with net_open(req, timeout=8) as r:
                 return json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code == 404:
@@ -1341,7 +1342,7 @@ def mark_song(vid, **kw):
 def title_online(vid):
     """A video's title and channel, from YouTube itself, for files that don't carry them (every song on the phone)."""
     url = "https://www.youtube.com/oembed?format=json&url=" + urllib.parse.quote(f"https://www.youtube.com/watch?v={vid}", safe="")
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=12) as r:
+    with net_open(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=12) as r:
         d = json.loads(r.read(100_000).decode("utf-8"))
     return {"title": str(d.get("title") or "")[:200], "artist": str(d.get("author_name") or "")[:120]}
 
@@ -2636,7 +2637,7 @@ def fetch_image(url):
     u = urllib.parse.urlparse(url)
     if u.scheme != "https" or not (u.hostname or "").endswith(IMG_HOSTS):
         raise ValueError("Not an album-art address")
-    with urllib.request.urlopen(url, timeout=8) as r:
+    with net_open(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=8) as r:
         return r.read(4_000_000), r.headers.get("Content-Type", "image/jpeg")
 
 
@@ -3224,7 +3225,7 @@ def internet():
     if time.time() - _online["at"] < 60:
         return _online["ok"]
     try:
-        with urllib.request.urlopen(urllib.request.Request("https://api.deezer.com/genre", headers={"User-Agent": UA}), timeout=4):
+        with net_open(urllib.request.Request("https://api.deezer.com/genre", headers={"User-Agent": UA}), timeout=4):
             ok = True
     except urllib.error.HTTPError:
         ok = True                                  # it answered, even if not with what we asked
@@ -4112,7 +4113,7 @@ def comment_words(sigs):
     return words[-8:]
 
 
-def sound_hook(sigs, seed_id, lean):
+def sound_hook(sigs, seed_id, lean, progress=None):
     """For the engine: listen to the candidates' previews and score how they sound against the songs you love."""
     if ANDROID or not EARS.installed():
         return None

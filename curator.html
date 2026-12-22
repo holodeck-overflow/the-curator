@@ -123,7 +123,7 @@
   .profmenu button.cur{color:var(--ink)} .profmenu button small{color:rgba(244,241,236,.4);margin-left:6px}
   .profmenu hr{border:0;border-top:1px solid var(--faint);margin:6px 4px}
   /* a fresh profile: start from one song */
-  .first{display:none;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:72px;align-items:center;margin:7vh 0 0}
+  .first{display:none;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:72px;align-items:start;margin:7vh 0 0}
   .leohi{width:104px;height:104px;margin:0 0 20px;border-radius:16px;overflow:hidden}
   .leohi svg{width:100%;height:100%;display:block}
   .pickbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 4px}
@@ -157,15 +157,21 @@
   .frg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 14px}
   .fs{all:unset;cursor:pointer;min-width:0}.fs .c{display:grid;place-items:center;aspect-ratio:1;border-radius:8px;background:#1b1815 center/cover;color:rgba(244,241,236,.35);font-size:20px;transition:box-shadow .15s}
   .fs:hover .c,.fs:focus-visible .c{box-shadow:0 0 0 2px rgba(244,241,236,.4)}.fs.on .c{box-shadow:0 0 0 2px #0c0a09,0 0 0 4px var(--ink)}
+  .frb{display:flex;gap:18px}.fq h2{font-size:24px;font-weight:300;letter-spacing:-.01em;margin:0 0 16px}.fq .qg{display:grid;grid-template-columns:1fr 1fr;gap:16px}.fq{max-width:min(420px,max(300px,calc(100vh - 440px)))}
+  .fq .dots{display:flex;gap:6px}.fq .dots i{width:22px;height:3px;border-radius:2px;background:rgba(244,241,236,.18)}.fq .dots i.on{background:var(--ink)}
+  .fq .qa{display:flex;gap:18px;margin-top:18px}.fq .fs b{font-size:14px;white-space:normal}.fq .tl4{display:flex;margin:0 0 20px}.fq .tl4 span{width:84px;height:84px;border-radius:8px;background:#1b1815 center/cover;box-shadow:0 0 0 3px #0c0a09}.fq .tl4 span+span{margin-left:-20px}
+  .first .fq .say{font-size:24px;font-weight:300;line-height:1.3;color:var(--ink);margin:0 0 22px;max-width:22em}.fq .go{all:unset;cursor:pointer;padding:12px 20px;border-radius:10px;background:var(--ink);color:#111}.fq .go:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+  .fs .c img{grid-area:1/1;width:100%;height:100%;object-fit:cover;border-radius:8px;opacity:0;transition:opacity .25s}.fs .c img.on{opacity:1}
   .fs b,.fs small{display:block;font-weight:400;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fs b{margin-top:8px}.fs small{color:var(--mute);font-size:12px}
   .first.busy .fr,.first.busy form,.first.busy .fmore,.fbig{display:none}
-  .first.busy .fbig[hidden]{display:none!important}.first.busy .fbig{display:block;justify-self:center;width:min(100%,420px);aspect-ratio:1;border-radius:12px;background:#1b1815 center/cover;box-shadow:0 24px 80px rgba(0,0,0,.6)}
-  @media(min-width:901px) and (max-height:940px){.fs:nth-child(n+7){display:none}}
+  .first.busy .fbig[hidden]{display:none!important}.first.busy{align-items:center}.first.busy .fbig{display:block;justify-self:center;width:min(100%,420px);aspect-ratio:1;border-radius:12px;background:#1b1815 center/cover;box-shadow:0 24px 80px rgba(0,0,0,.6)}
+  @media(min-width:901px) and (max-height:940px){.frg .fs:nth-child(n+7){display:none}}
   body.fresh .htop,body.fresh .hsum,body.fresh .hviews,body.fresh .albums,body.fresh .recent,body.fresh .liked,body.fresh .branches{display:none!important}
   body.albumview .first{display:none}
   body.nolists #vLiked,body.nolists #vBranch,body.nolists #vRecent,body.nolists .hsearch{display:none}
   @media(max-width:900px){.first{grid-template-columns:minmax(0,1fr);gap:44px;margin-top:36px}.first h1{font-size:34px}.leohi{width:88px;height:88px}.fmore button,.frh button{padding:12px 0}}
-  @media(min-width:641px) and (max-width:900px){.frg{grid-template-columns:repeat(5,minmax(0,1fr))}.first.busy .fbig{justify-self:start;width:300px}.fs:nth-child(n+6){display:none}}
+  @media(max-width:900px){.fq{max-width:none}}
+  @media(min-width:641px) and (max-width:900px){.fq .qg{grid-template-columns:repeat(4,minmax(0,1fr))}.frg{grid-template-columns:repeat(5,minmax(0,1fr))}.first.busy .fbig{justify-self:start;width:300px}.frg .fs:nth-child(n+6){display:none}}
   .growbox .go{all:unset;cursor:pointer;padding:12px 18px;border-radius:8px;background:var(--ink);color:#111}
   /* generating a signal: a small card floating in the corner, over every page */
   .growing{position:fixed;left:20px;bottom:20px;z-index:12;width:340px;max-width:calc(100vw - 40px)}
@@ -903,7 +909,10 @@
           <div class="finds" id="firstFinds" aria-live="polite"></div></form>
         <div class="fmore"><span>Already have something?</span><button type="button" id="fCode">Add a share code</button><button type="button" id="fProf">Import a profile</button><button type="button" id="fSync">Sync another device</button><button type="button" id="fAlb">Download an album</button></div>
       </div>
-      <div class="fr"><div class="frh"><span>Or start from one of these</span><button type="button" id="firstMore">Show others</button></div><div class="frg" id="firstSongs"></div></div>
+      <div class="fr">
+        <div id="firstQuiz"></div>
+        <div id="firstPicks" hidden><div class="frh"><span>A few to start from, picked by hand</span><span class="frb"><button type="button" id="firstMore">Show others</button><button type="button" id="firstBack">Back to the quiz</button></span></div><div class="frg" id="firstSongs"></div></div>
+      </div>
       <span class="fbig" id="firstBig" aria-hidden="true"></span>
     </div>
     <div class="growing" id="growing" role="status" aria-live="polite"></div>
@@ -2217,7 +2226,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-22.7';
+const PAGE_VERSION = '2026-12-22.8';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2596,7 +2605,7 @@ async function switchProfile(id, action = { action: 'switch', id }) {
   $('profMenu').classList.remove('on');
   leaveTrack(); aud.pause(); aud.removeAttribute('src'); delete aud.dataset.id;
   sig = null; list = []; now = null; upNext = []; queuedFrom = null; renderShelf();
-  myAlbums = []; albumArtist = null; browsing = false; homeView = 'signals'; clearTimeout(albumPoll); $('aartists').innerHTML = ''; $('adisco').innerHTML = ''; $('afindIn').value = ''; $('firstIn').value = ''; pickFirst(null);
+  myAlbums = []; albumArtist = null; browsing = false; homeView = 'signals'; clearTimeout(albumPoll); $('aartists').innerHTML = ''; $('adisco').innerHTML = ''; $('afindIn').value = ''; $('firstIn').value = ''; pickFirst(null); quizAt = 0; quizPicks = []; $('firstQuiz').innerHTML = '';
   try { await api('/api/profiles', action); } catch (e) { oops(e); return; }
   if ($('healthLink')) $('healthLink').hidden = true;
   await loadProfiles(); await refresh(); goHome(); loadAlbums(); loadHealth();
@@ -2753,13 +2762,51 @@ async function watchGrow() {
 }
 /* the welcome: one song you love, typed, or picked from a few covers */
 const STARTERS = `Nina Simone — Feeling Good|Fleetwood Mac — Dreams|Massive Attack — Teardrop|Marvin Gaye — What's Going On|Björk — Hyperballad|Radiohead — Weird Fishes/Arpeggi|Frank Ocean — Pink + White|Cocteau Twins — Heaven or Las Vegas|Miles Davis — Blue in Green|Kendrick Lamar — Money Trees|Joni Mitchell — A Case of You|Portishead — Glory Box|Stevie Wonder — As|Talking Heads — This Must Be the Place|Kate Bush — Cloudbusting|Al Green — Let's Stay Together|Sade — Cherish the Day|Nick Drake — Pink Moon|Erykah Badu — Didn't Cha Know|The Cure — Pictures of You|Burial — Archangel|Dolly Parton — Jolene|Fela Kuti — Water No Get Enemy|Arvo Pärt — Spiegel im Spiegel|Daft Punk — Digital Love|Bill Withers — Ain't No Sunshine|Mazzy Star — Fade Into You`.split('|').map(l => { const [artist, title] = l.split(' — '); return { id: '', artist, title }; });
+/* a cover with words under it. The initials stay until the picture is really there */
+function coverTile(x, big, small) {
+  const b = el('button', 'fs'), c = el('span', 'c'), im = el('img'); b.type = 'button'; im.alt = ''; c.append(el('span', null, initials(x)), im); c.firstChild.style.gridArea = '1/1';
+  b.append(c, el('b', null, big), el('small', null, small)); b.setAttribute('aria-label', big === x.title ? name(x) : `${big}: ${name(x)}`);
+  artFor(x).then(u => { if (!u) return; const direct = sized(u, 400); im.onload = () => im.classList.add('on'); im.onerror = () => { im.onerror = null; im.src = direct; }; im.src = proxied(direct); });
+  return b;
+}
+/* four quick questions: each answer is a song and what it stands for. The answers become the first signal's songs, and the feeling it leans into */
+const QUIZ = [
+  ['Which voice?', [['Low and close', 'a low voice', 'Johnny Cash — Hurt', ['baritone']], ['Soaring', 'a voice that soars', 'Jeff Buckley — Hallelujah', ['ethereal']], ['Barely a whisper', 'a half-whispered voice', 'Mazzy Star — Fade Into You', ['dreamy']], ['More rhythm than tune', 'words that ride the beat', 'A Tribe Called Quest — Electric Relaxation', ['hip hop']]]],
+  ['What time is it?', [['Past midnight', 'past midnight', 'Portishead — Glory Box', ['nocturnal']], ['Sunday morning', 'on a slow Sunday', 'Bill Withers — Lovely Day', ['mellow']], ['Half asleep', 'half asleep', 'Cocteau Twins — Heaven or Las Vegas', ['dream pop']], ['Friday, lights down', 'with the lights down', 'Daft Punk — Digital Love', ['dance']]]],
+  ['What’s behind it?', [['One guitar', 'one guitar', 'Nick Drake — Pink Moon', ['folk']], ['Strings', 'strings', 'Dusty Springfield — The Look of Love', ['orchestral']], ['Machines', 'machines', 'Kraftwerk — The Model', ['electronic']], ['A wall of noise', 'a wall of noise', 'My Bloody Valentine — Only Shallow', ['shoegaze']]]],
+  ['And from when?', [['The sixties', 'the sixties', 'The Zombies — Time of the Season', ['60s']], ['The seventies', 'the seventies', 'Marvin Gaye — What\'s Going On', ['70s']], ['Eighties or nineties', 'the eighties and nineties', 'The Cure — Pictures of You', ['80s']], ['Lately', 'the last few years', 'Frank Ocean — Pink + White', ['2010s']]]]];
+const songFrom = l => { const [artist, title] = l.split(' — '); return { id: '', artist, title }; };
+let quizAt = 0, quizPicks = [];                 // one answer, or null for a skipped question
+function showQuiz() {
+  const box = $('firstQuiz'); box.innerHTML = ''; box.className = 'fq'; box.hidden = false; $('firstPicks').hidden = true;
+  const head = el('div', 'frh'), dots = el('span', 'dots'); QUIZ.forEach((_, i) => dots.appendChild(el('i', i < quizAt || (i === quizAt && quizAt < QUIZ.length) ? 'on' : ''))); 
+  const link = (t, f) => { const b = el('button', null, t); b.type = 'button'; b.onclick = f; return b; };
+  const got = quizPicks.filter(Boolean), acts = el('div', 'qa frh');
+  if (quizAt < QUIZ.length) {
+    const [q, opts] = QUIZ[quizAt]; head.append(el('span', null, quizAt ? `Question ${quizAt + 1} of ${QUIZ.length}` : 'Not sure? Let me find your thread'), dots); dots.setAttribute('aria-hidden', true);
+    const g = el('div', 'qg'); opts.forEach(o => { const s = songFrom(o[2]), b = coverTile(s, o[0], `${s.title}, ${s.artist}`); b.onclick = () => answer(o); g.appendChild(b); });
+    acts.append(link(quizAt ? 'None of these' : 'None of these', () => answer(null))); if (quizAt) acts.append(link('Back', () => { quizAt--; quizPicks.pop(); showQuiz(); }));
+    acts.append(link('Just show me songs', () => { box.hidden = true; $('firstPicks').hidden = false; if (!$('firstSongs').childElementCount) showStarters(); }));
+    box.append(head, el('h2', null, q), g, acts); return;
+  }
+  head.append(el('span', null, got.length ? 'Your thread' : 'Hard to please'), dots); box.appendChild(head);
+  if (!got.length) { box.append(el('p', 'say', 'None of those, then. Type one song you do love, and I’ll start from that.')); acts.append(link('Start again', () => { quizAt = 0; quizPicks = []; showQuiz(); })); box.appendChild(acts); return; }
+  const [v, t, s, w] = quizPicks, line = [v?.[1], t?.[1], s && 'with ' + s[1], w && 'from ' + w[1]].filter(Boolean).join(', ');
+  const row = el('div', 'tl4'); got.forEach(o => { const c = el('span'); row.appendChild(c); artFor(songFrom(o[2])).then(u => { if (!u) return; const im = new Image(), d = sized(u, 250); im.onload = () => c.style.backgroundImage = `url("${im.src}")`; im.onerror = () => { im.onerror = null; im.src = d; }; im.src = proxied(d); }); });
+  const go = el('button', 'go', 'Generate from this'); go.type = 'button';
+  go.onclick = () => { const songs = got.map(o => o[2]); $('firstIn').value = songs[0]; pickFirst(songFrom(songs[0])); lean = { tags: [], text: '', by: '' };
+    grow({ query: songs[0], seeds: songs.map(label => ({ label })), feeling: [...new Set(got.flatMap(o => o[3]))].slice(0, 5), feeling_text: line }); };
+  acts.append(link('Start again', () => { quizAt = 0; quizPicks = []; showQuiz(); }));
+  box.append(row, el('p', 'say', line[0].toUpperCase() + line.slice(1) + '.'), go, acts); go.focus({ preventScroll: true });
+}
+function answer(o) { quizPicks.push(o); quizAt++; showQuiz(); }
+$('firstBack').onclick = showQuiz;
 let starters = [];
 function showStarters() {
   if (starters.length < 9) starters = [...starters, ...STARTERS.filter(x => !starters.includes(x)).sort(() => Math.random() - .5)];
   const box = $('firstSongs'); box.innerHTML = '';
   starters.splice(0, 9).forEach(x => {
-    const b = el('button', 'fs'), c = el('span', 'c', initials(x)); b.type = 'button'; b.append(c, el('b', null, x.title), el('small', null, x.artist)); b.setAttribute('aria-label', name(x));
-    artFor(x).then(u => { if (u) { c.textContent = ''; c.style.backgroundImage = `url("${proxied(sized(u, 400))}")`; } });
+    const b = coverTile(x, x.title, x.artist);
     b.onclick = () => { $('firstIn').value = labelOf(x); pickFirst(x); b.classList.add('on'); $('firstGo').focus({ preventScroll: innerWidth > 900 }); }; box.appendChild(b);
   });
 }
@@ -2807,7 +2854,7 @@ new MutationObserver(() => {                    // while the first signal is on 
   $('firstT').textContent = on ? 'Generating your first signal' : 'What’s a song you love?';
   $('firstP').textContent = on ? `I’m starting from ${$('firstIn').value.trim() || 'your song'}. The playlist shows up here as soon as it’s ready.` : 'I’m Leo. Give me one song and I’ll generate a playlist around it: close to it at first, then further out.';
 }).observe($('growing'), { childList: true });
-new MutationObserver(() => { if ($('first').classList.contains('on') && !$('firstSongs').childElementCount) { showStarters(); pickFirst(null); } }).observe($('first'), { attributes: true, attributeFilter: ['class'] });
+new MutationObserver(() => { if ($('first').classList.contains('on') && !$('firstQuiz').childElementCount) { showQuiz(); pickFirst(null); } }).observe($('first'), { attributes: true, attributeFilter: ['class'] });
 $('growForm').onsubmit = e => {
   e.preventDefault(); const v = $('growIn').value.trim(); $('finds').classList.remove('on');
   if (!v) { if (lean.tags.length) grow({}); return; }
@@ -5044,7 +5091,7 @@ $('mLiner').onclick = () => linerNotes(now);
 new MutationObserver(() => { if (!$('apv').classList.contains('on')) $('apvBody').classList.remove('liner'); }).observe($('apv'), { attributes: true, attributeFilter: ['class'] });
 
 /* ================= Leo says hello on a fresh profile ================= */
-function leoHello() { if ($('first').classList.contains('on') && !$('leoHi').childElementCount) leoSpot('discovery').then(h => { if (h) { $('leoHi').innerHTML = h.svg; $('leoHi').style.background = h.bg; } }).catch(() => {}); }
+function leoHello() { if ($('first').classList.contains('on') && !$('leoHi').childElementCount) leoSpot('hello').then(h => { if (h) { $('leoHi').innerHTML = h.svg; $('leoHi').style.background = h.bg; } }).catch(() => {}); }
 setTimeout(leoHello, 800); new MutationObserver(leoHello).observe($('first'), { attributes: true, attributeFilter: ['class'] });
 
 /* ================= your threads, in Settings: untick one and new signals stop following it ================= */
