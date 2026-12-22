@@ -35,7 +35,8 @@ PORT = int(os.environ.get("CURATOR_PORT") or 8778)
 HERE = Path(__file__).resolve().parent      # the Curator folder: its code
 # On a phone the code is read-only, so everything the curator writes goes to a data folder of its own.
 # On Windows that's the Curator folder itself, as it always was.
-ANDROID = bool(os.environ.get("CURATOR_ANDROID"))
+ANDROID = bool(os.environ.get("CURATOR_ANDROID"))            # a phone: Android, or an iPhone or iPad (then IOS too)
+IOS = bool(os.environ.get("CURATOR_IOS"))
 DATA = Path(os.environ.get("CURATOR_DATA") or HERE)
 DATA.mkdir(parents=True, exist_ok=True)
 # Signal notes live in the Obsidian vault so Obsidian can see them; without a vault, in the curator's own folder.
@@ -70,7 +71,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.22.17"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.22.18"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -737,7 +738,7 @@ def phone_update_status():
     except (OSError, ValueError):
         st = {}
     return {"phone": True, "ready": PHONE_UPDATE["ready"], "needsApp": PHONE_UPDATE["needs_app"],
-            "canRestart": SHELL >= 2, "bundled": st.get("bundled", ""), "bad": st.get("bad") or [],
+            "canRestart": SHELL >= 2 and not IOS, "bundled": st.get("bundled", ""), "bad": st.get("bad") or [],
             "updateError": PHONE_UPDATE["error"], "checked": PHONE_UPDATE["checked"]}
 
 
@@ -5152,6 +5153,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json(LASTFM.status())
         elif self.path.startswith("/api/update"):
             self.send_json(dict(curator_updater.status(VERSION), **phone_update_status()))
+        elif self.path == "/api/seen":
+            self.send_json(PAGE_SEEN)
         elif self.path.startswith("/api/version"):
             self.send_json({"version": page_version(), "server": VERSION})
         elif self.path.startswith("/api/lyrics"):
@@ -5277,6 +5280,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if body.get("action") == "apply":
                     if ANDROID:                         # code alone if it can; a new APK only when the app itself changed
                         stage_phone_update()
+                        if IOS:                         # new code starts with the app; a new app comes from its page
+                            return self.send_json({"updated": "", "page": f"https://github.com/{curator_updater.REPO}/releases/latest"})
                         if PHONE_UPDATE["ready"] and SHELL >= 2:
                             return self.send_json({"updated": PHONE_UPDATE["ready"], "restart": True})
                         return self.send_json(curator_updater.apk(VERSION))
@@ -5293,6 +5298,14 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 self.close_connection = True             # some of the file may be unread
                 return self.send_json({"error": str(e) or "Couldn't read that file."}, 400)
+        if self.path.startswith("/api/seen"):            # which window opened the page, and what went wrong in it
+            n = min(int(self.headers.get("Content-Length") or 0), 4000)
+            d = json.loads(self.rfile.read(n) or b"{}")
+            PAGE_SEEN["ua"] = self.headers.get("User-Agent", "")[:300]
+            if d.get("error"):
+                PAGE_SEEN["errors"] = (PAGE_SEEN["errors"] + [clean(d["error"], 300)])[-20:]
+                print("In the page:", clean(d["error"], 300))
+            return self.send_json({"ok": True})
         if self.path.startswith("/api/playing"):
             PLAYING[0] = time.time()
             return self.send_json({"ok": True})
@@ -5404,11 +5417,50 @@ def restart_on_change(server):
         os._exit(3)
 
 
+PAGE_SEEN = {"ua": "", "errors": []}
+SERVING = []                                           # the page's own server, so it can be opened again
+
+
+def open_server():
+    s = QuietServer(("127.0.0.1", PORT), partial(Handler, directory=str(HERE)))
+    s.daemon_threads = True                            # never wait on a connection (a song streaming) to stop
+    SERVING[:] = [s]
+    return s
+
+
+def listen_again():
+    """iOS closes a sleeping app's listening connections. Asked when the app is back in front: if the page's server
+    doesn't answer, open it again (and Wi-Fi sync's with it)."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/version", timeout=2) as r:
+            r.read()
+        return False
+    except OSError:
+        pass
+    old = SERVING[0] if SERVING else None
+    if old:
+        threading.Thread(target=old.shutdown, daemon=True).start()
+        old.server_close()
+    for _ in range(20):
+        try:
+            threading.Thread(target=open_server().serve_forever, daemon=True).start()
+            break
+        except OSError:
+            time.sleep(.25)
+    if SYNC and SYNC.running:
+        SYNC.stop()
+        try:
+            SYNC.start()
+        except ValueError as e:
+            print(e)
+    print("Listening again after a sleep.")
+    return True
+
+
 def main():
     url = f"http://127.0.0.1:{PORT}/"
     try:
-        server = QuietServer(("127.0.0.1", PORT), partial(Handler, directory=str(HERE)))
-        server.daemon_threads = True          # never wait on a connection (a song streaming) to stop
+        server = open_server()
     except OSError:
         print("The Curator is already running.")
         if not os.environ.get("CURATOR_APP"):
@@ -5473,6 +5525,9 @@ def main():
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    except (OSError, ValueError):
+        if not IOS:                                    # its connection was closed while the app slept: listen_again() opens it
+            raise
     if RESTART.is_set() and not ANDROID:               # stopped for an update: whichever thread gets here first
         os._exit(3)
 

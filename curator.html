@@ -801,6 +801,8 @@
   .growbox input,.growbox .inwrap{min-width:0}
   .growbox .in{grid-column:1;min-width:0;max-height:calc(100dvh - 20px);overflow-y:auto;overscroll-behavior:contain}
   .growbox .favs{max-height:min(340px,34dvh)}
+  .ios .vol,.ios .notios{display:none!important}.ios body{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.ios input,.ios textarea{-webkit-user-select:text;user-select:text}
+  .ios input:not([type=range],[type=checkbox]),.ios textarea,.ios select{font-size:16px!important}      /* smaller, and iOS zooms in when you type */
   .toast{width:max-content}.toast button{flex:none;white-space:nowrap}
   .healthLink{margin-bottom:14px}
   /* a comment or lyric line when there's no room beside the cover: along the bottom of the art, one at a time */
@@ -1298,6 +1300,15 @@ if ('mediaSession' in navigator) {
 
 /* ---------------- music-reactive room */
 let actx, analyser, bins, gain;
+// iPhone and iPad: sound through Web Audio stops when the screen locks, so songs play straight from the player there
+// (no equaliser, crossfade or levelling, and the volume is the device's own)
+const IOS = window.CuratorNative?.platform === 'ios', ONPHONE = /Curator(Android|IOS)/.test(navigator.userAgent);
+document.documentElement.classList.toggle('ios', IOS);
+/* an error in the page goes in the curator's log, once each, so it can be found */
+{ const told = new Set(), tell = m => { m = String(m).slice(0, 300); if (told.has(m) || told.size > 10) return; told.add(m); fetch('/api/seen', { method: 'POST', body: JSON.stringify({ error: m }) }).catch(() => {}); };
+  addEventListener('error', e => { if (e.message && !/ResizeObserver/.test(e.message)) tell(`${e.message} (line ${e.lineno})`); });
+  addEventListener('unhandledrejection', e => { const r = e.reason; if (r && r.name !== 'AbortError' && r.name !== 'NotAllowedError') tell(`${r.message || r}${r.stack ? ' ' + r.stack.split('\n')[1] : ''}`); });
+  fetch('/api/seen', { method: 'POST', body: '{}' }).catch(() => {}); }
 /* equaliser: bass, middle and treble, with a few starting points */
 let eqNodes = null, EQ = { bass: 0, mid: 0, treble: 0 };
 try { EQ = Object.assign(EQ, JSON.parse(localStorage.getItem('curator-eq') || '{}')); } catch {}
@@ -1308,6 +1319,7 @@ function applyEq() {
 }
 function setEq(next) { EQ = { ...EQ, ...next }; try { localStorage.setItem('curator-eq', JSON.stringify(EQ)); } catch {} applyEq(); }
 function hookAudio() {
+  if (IOS) return;
   if (actx) return actx.resume();
   try {
     actx = new AudioContext();
@@ -1459,9 +1471,22 @@ for (let i = 0; i < NS; i++) {
 }
 
 let restN = 0, shock = null, beatNow = 0, lvl = 0, bass = 0, treble = 0, pulse = 0, peak = 0, lastDraw = 0, lastBeat = 0, hist = [];
-function drawCover(img, alpha, scale) {
+const CANBLUR = (() => { try { cx.filter = 'blur(1px)'; const ok = cx.filter === 'blur(1px)' && 'filter' in CanvasRenderingContext2D.prototype; cx.filter = 'none'; return ok; } catch { return false; } })();
+const softened = new WeakMap();
+function soft(img) {
+  if (softened.has(img)) return softened.get(img);
+  const N = 9, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d', { willReadFrequently: true });
+  try {
+    x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, N, N); const d = x.getImageData(0, 0, N, N);
+    for (let i = 0; i < d.data.length; i += 4) { const g = d.data[i] * .3 + d.data[i + 1] * .59 + d.data[i + 2] * .11; for (let j = 0; j < 3; j++) d.data[i + j] = g + (d.data[i + j] - g) * V.sat; }
+    x.putImageData(d, 0, 0);
+  } catch {}
+  softened.set(img, c); return c;
+}
+function drawCover(img, alpha, scale, bright = 1) {
   if (!img || !img.naturalWidth || alpha <= 0) return;
   const s = Math.max(CW, CH) * scale;
+  if (!CANBLUR) { cx.globalAlpha = Math.min(1, alpha * bright); cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high'; cx.drawImage(soft(img), (CW - s) / 2, (CH - s) / 2, s, s); return; }
   cx.globalAlpha = alpha;
   cx.drawImage(img, (CW - s) / 2, (CH - s) / 2, s, s);
 }
@@ -1489,6 +1514,14 @@ function listen(t) {
   }
   prevSpec = Uint8Array.from(bins);
 }
+/* every device draws what it can: when a picture takes too long, there's less dust until it doesn't */
+let ease = 1, cost = 0;
+try { ease = Math.min(1, Math.max(.15, +(sessionStorage.getItem('curator-ease') || 1))); } catch {}
+function pace(ms) {
+  cost += (ms - cost) * .06;
+  const was = ease; if (cost > 11) ease = Math.max(.15, ease * .97); else if (cost < 6 && ease < 1) ease = Math.min(1, ease * 1.004);
+  if (Math.abs(was - ease) > .02) try { sessionStorage.setItem('curator-ease', ease.toFixed(2)); } catch {}
+}
 (function loop(t) {
   requestAnimationFrame(loop);
   listen(t);
@@ -1496,7 +1529,7 @@ function listen(t) {
   const resting = aud.paused && lvl < .02 && sky.fade >= 1 && !sky.bloom;
   if (t - lastDraw < (STILL.matches ? 1000 : resting ? 80 : 33) - 2) return;      // ~30 fps is plenty for light, 12 when nothing plays, still if you've asked for less motion
   if (!$('lyf').hidden) return;                                    // the lyrics page covers it
-  const dt = Math.min(.1, (t - lastDraw) / 1000); lastDraw = t;
+  const dt = Math.min(.1, (t - lastDraw) / 1000); lastDraw = t; const drawStart = performance.now(); queueMicrotask(() => pace(performance.now() - drawStart));
 
   // ---- listen. Loudness is measured against the song's own recent peak (automatic gain), so a quiet
   //      dream-pop song breathes as much as a loud one; beats are sudden jumps in the bass.
@@ -1507,6 +1540,8 @@ function listen(t) {
     for (let i = 40; i < 120; i++) h += bins[i];
     for (let i = 1; i < 160; i++) all += bins[i];
     tb = b / 6 / 255; tt = h / 80 / 255; tl = all / 159 / 255;
+  } else if (IOS && !aud.paused) {                                   // it can't be listened to here: a slow breath instead
+    tl = .42 + .2 * Math.sin(t / 1900) + .12 * Math.sin(t / 730); tb = tl * .55; tt = tl * .3;
   }
   peak = Math.max(tl, peak * Math.pow(.92, dt));                    // the recent peak sinks slowly
   const norm = peak > .02 ? tl / peak : 0;                           // 0 (quiet for this song) … 1 (as loud as it gets)
@@ -1564,7 +1599,7 @@ function listen(t) {
   const bright = .035 * FX.floor + lift * .18 * FX.peak + P * .06 * FX.flash + sky.bloom * .04;   // a low glow even in the quietest moments
   cx.filter = `blur(${V.blur}px) saturate(${V.sat}) brightness(${bright.toFixed(3)})`;
   const sc = 1.25 + lvl * .07 + P * .06;
-  drawCover(sky.prev, 1 - sky.fade, sc); drawCover(sky.img, sky.fade, sc);
+  drawCover(sky.prev, 1 - sky.fade, sc, bright); drawCover(sky.img, sky.fade, sc, bright);
   cx.filter = 'none'; cx.globalCompositeOperation = 'screen';
 
   // ---- liquid colour: five pools on wandering paths that swell and merge
@@ -1616,7 +1651,7 @@ function listen(t) {
     const W = dc.width, H = dc.height, jit = treble * .0009;
     dx.lineCap = 'round';
     const gsx = GX * MS, gsy = GY * MS, ox = M0 * GX, oy = M0 * GY;
-    const nDust = Math.min(NS, FX.dust * Math.min(1, W * H / 1300000) | 0);     // as thick on a phone as on a big window, not as many specks
+    const nDust = Math.min(NS, FX.dust * ease * Math.min(1, W * H / 1300000) | 0);     // as thick on a phone as on a big window, not as many specks
     for (let q = 0; q < nDust; q++) {
       let fx = ox + PX[q] * gsx, fy = oy + PY[q] * gsy;              // the air at this speck: one bilinear lookup for both directions
       fx = fx < 0 ? 0 : fx > GX - 1.001 ? GX - 1.001 : fx; fy = fy < 0 ? 0 : fy > GY - 1.001 ? GY - 1.001 : fy;
@@ -2373,7 +2408,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-22.17';
+const PAGE_VERSION = '2026-12-22.18';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2644,16 +2679,18 @@ async function showUpdate(force) {
   const p = document.createElement('p'); p.className = 'sub';
   if (u.error) p.textContent = u.error;
   else if (u.phone && u.ready && u.canRestart) p.textContent = `Version ${u.ready} is downloaded (you have ${u.current}). It starts the next time you open the app with nothing playing, or now.`;
+  else if (u.phone && u.ready && IOS) p.textContent = `Version ${u.ready} is downloaded (you have ${u.current}). It starts the next time you open the app: to do that now, swipe The Curator away in the app switcher and open it again.`;
   else if (u.phone && u.needsApp) p.textContent = `Version ${u.needsApp} changes the app itself, so it needs installing once (you have ${u.current}). After that, updates arrive by themselves.`;
   else if (u.newer) p.textContent = `Version ${u.latest} is ready (you have ${u.current}).`;
   else p.textContent = `The Curator ${u.current}` + (u.latest ? ' · up to date' : '');
   box.appendChild(p);
-  if (u.newer) {
+  if (u.newer && !(IOS && u.ready)) {
     if (u.notes) { const n = document.createElement('p'); n.className = 'sub'; n.style.whiteSpace = 'pre-line'; n.textContent = u.notes.slice(0, 600); box.appendChild(n); }
     const b = el('button', u.phone && u.ready && u.canRestart ? 'Restart now' : u.phone && u.needsApp ? 'Install the new app' : 'Update');
     b.onclick = async () => { b.disabled = true; b.textContent = 'Updating…';
       try { const r = await api('/api/update', { action: 'apply' });
         if (r.restart && window.CuratorNative?.restart) { toast(`Starting version ${r.updated}…`, null, false, 'thinking'); setTimeout(() => CuratorNative.restart(), 1200); return; }
+        if (r.page) { window.open(r.page, '_blank', 'noopener'); b.disabled = false; b.textContent = 'Install the new app'; return; }                    // the iPhone app
         if (r.apk) { toast(`Downloading version ${r.updated}. Open it to install.`, null, false, 'download'); location.href = r.apk; return; }   // the phone app
         toast(`Updated to ${r.updated}. The Curator restarts between songs.`, null, false, 'content'); }
       catch (e) { oops(e, () => b.onclick()); b.disabled = false; b.textContent = 'Update'; } };
@@ -3520,6 +3557,8 @@ function closeTop() {
   if ($('hdr').classList.contains('open') || $('more').classList.contains('open')) { closeMenus(); return true; }
   return false;
 }
+// iOS puts the app to sleep and wakes it: catch up with what changed
+window.curatorAwake = () => { refresh(sig && !sig.virtual ? sig.file : undefined, now ? now.id : undefined).catch(() => {}); };
 window.curatorBack = () => {
   if (closeTop()) return true;
   if (!document.body.classList.contains('athome')) { goHome(); return true; }
@@ -4019,7 +4058,7 @@ async function measure(t) {
   } catch {} finally { measuring.delete(t.id); }
 }
 async function measureSoon() {                               // this song, then the next couple
-  if (!evenOn || document.hidden && /CuratorAndroid/.test(navigator.userAgent)) return;
+  if (!evenOn || document.hidden && ONPHONE) return;
   const q = [now, nextFrom(1, false), nextFrom(2, false)].filter(Boolean);
   for (const t of q) await measure(t);
 }
@@ -4136,7 +4175,7 @@ function renderQueue() {
     upNext.forEach((t, i) => box.appendChild(qrow(t, i, true)));
     const c = document.createElement('h4'); c.append('Then, from ' + (sig?.title || 'this playlist')); box.appendChild(c);
   } else {
-    const p = document.createElement('div'); p.className = 'qempty'; p.textContent = /CuratorAndroid/.test(navigator.userAgent) ? 'Hold any song, anywhere, to queue it.' : 'Right-click any song, anywhere, to queue it.'; box.appendChild(p);
+    const p = document.createElement('div'); p.className = 'qempty'; p.textContent = ONPHONE ? 'Hold any song, anywhere, to queue it.' : 'Right-click any song, anywhere, to queue it.'; box.appendChild(p);
   }
   const base = shuffle ? shuffleOrder() : list, i = placeIn(base), out = [];
   for (let k = 1; k < base.length && out.length < 12; k++) {
@@ -5079,7 +5118,7 @@ async function showPlayback() {
   const sl = document.createElement('input'); sl.type = 'range'; sl.min = 0; sl.max = 8; sl.step = 1; sl.value = xfadeS;
   const lbl = () => xv.textContent = xfadeS ? `Crossfade ${xfadeS} s` : 'Crossfade off';
   sl.oninput = () => { xfadeS = +sl.value; lbl(); try { localStorage.setItem('curator-xfade', xfadeS); } catch {} };
-  lbl(); xf.append(xv, sl); box.appendChild(xf);
+  lbl(); xf.className = 'notios'; xf.append(xv, sl); box.appendChild(xf);
   const wd = document.createElement('label'); wd.append('Endless play wanders further');
   const wc = document.createElement('input'); wc.type = 'checkbox'; wc.checked = wander;
   wc.onchange = () => { wander = wc.checked; try { localStorage.setItem('curator-wander', wander ? '1' : '0'); } catch {} };
@@ -5090,19 +5129,19 @@ async function showPlayback() {
   leoSpot('kiss').then(() => { const list = (leoSpots && leoSpots.styles) || []; ['Eras', 'Clean', '1930s', 'Anime', 'Pixel', 'Paper', 'Riso', 'New'].forEach(f => { const og = document.createElement('optgroup'); og.label = f; list.filter(x => x.family === f).forEach(x => { const o = document.createElement('option'); o.value = x.key; o.textContent = x.name; og.appendChild(o); }); if (og.children.length) ls.appendChild(og); }); ls.value = leoStyleKey(); });
   ls.onchange = () => { try { localStorage.setItem('curator-leo', ls.value); } catch {} leoSpots = null; toast('Leo’s style changed', null, false, 'kiss'); };
   const check = (text, on, change) => { const l = document.createElement('label'); l.append(text); const c = document.createElement('input'); c.type = 'checkbox'; c.checked = on; c.onchange = () => change(c.checked); l.appendChild(c); box.appendChild(l); return c; };
-  check('Gapless (no silence between songs)', gapless, v => { gapless = v; try { localStorage.setItem('curator-gapless', v ? '1' : '0'); } catch {} });
+  if (!IOS) check('Gapless (no silence between songs)', gapless, v => { gapless = v; try { localStorage.setItem('curator-gapless', v ? '1' : '0'); } catch {} });
   check('Private listening (nothing played shapes your taste)', privateOn, v => setPrivate(v));
   if (window.CuratorNative && CuratorNative.headsetResume)
     check('Start playing when headphones connect', headsetResume, v => { headsetResume = v; try { localStorage.setItem('curator-headset', v ? '1' : '0'); CuratorNative.headsetResume(v); } catch {} });
   // equaliser
-  const eqh = document.createElement('div'); eqh.className = 'eqrow'; eqh.append('Equaliser ');
+  const eqh = document.createElement('div'); eqh.className = 'eqrow notios'; eqh.append('Equaliser ');
   const pre = document.createElement('select');
   const match = Object.entries(EQ_PRESETS).find(([, g]) => g[0] === +EQ.bass && g[1] === +EQ.mid && g[2] === +EQ.treble);
   [...Object.keys(EQ_PRESETS), 'Custom'].forEach(k => { const o = document.createElement('option'); o.value = o.textContent = k; pre.appendChild(o); });
   pre.value = match ? match[0] : 'Custom'; eqh.appendChild(pre); box.appendChild(eqh);
   const sliders = {};
   [['bass', 'Bass'], ['mid', 'Middle'], ['treble', 'Treble']].forEach(([k, l]) => {
-    const lab = document.createElement('label'); const sp = document.createElement('span');
+    const lab = document.createElement('label'); lab.className = 'notios'; const sp = document.createElement('span');
     const r = document.createElement('input'); r.type = 'range'; r.min = -9; r.max = 9; r.step = 1; r.value = EQ[k];
     const say = () => sp.textContent = `${l} ${+r.value > 0 ? '+' : ''}${r.value} dB`;
     r.oninput = () => { setEq({ [k]: +r.value }); say(); pre.value = 'Custom'; };

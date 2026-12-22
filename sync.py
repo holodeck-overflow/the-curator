@@ -74,6 +74,8 @@ def my_ip():
 
 
 def default_name(android):
+    if os.environ.get("CURATOR_DEVICE"):                 # an iPhone or iPad says its own
+        return os.environ["CURATOR_DEVICE"][:40]
     if android:
         try:
             from java import jclass

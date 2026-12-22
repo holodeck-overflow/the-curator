@@ -1,0 +1,77 @@
+# Builds The Curator for iPhone and iPad from the same code as the desktop app, starts it in a simulator to check that it
+# runs, and packs the app file (.ipa). It isn't signed: AltStore or Sideloadly signs it with your own Apple ID.
+name: iPhone app
+
+on:
+  push:
+    branches: [main, ios]
+    paths: ["ios/**", ".github/workflows/ios.yml", "*.py", "curator.html"]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: ${{ vars.IOS_RUNNER || 'macos-15' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Version
+        id: v
+        run: |
+          V=$(sed -n 's/^VERSION = "\([^"]*\)".*/\1/p' server.py)
+          IFS=. read -r y m d n <<< "$V"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "short=$y.$m.$(printf '%d%02d' "$d" "$n")" >> "$GITHUB_OUTPUT"
+
+      - name: Gather the parts
+        run: |
+          xcodebuild -version
+          command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          ios/prepare.sh
+          cd ios && xcodegen
+
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project ios/Curator.xcodeproj -scheme Curator -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO -derivedDataPath build/sim \
+            CODE_SIGN_IDENTITY=- build > sim.log 2>&1 || { grep -E "error:|Error|failed" sim.log | head -40; tail -40 sim.log; exit 1; }
+
+      - name: Start it and look
+        run: python3 ios/check.py build/sim/Build/Products/Debug-iphonesimulator/Curator.app shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: ios-screens, path: shots, if-no-files-found: ignore}
+
+      - name: Build for the device
+        run: |
+          xcodebuild -project ios/Curator.xcodeproj -scheme Curator -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dev CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            MARKETING_VERSION=${{ steps.v.outputs.short }} CURRENT_PROJECT_VERSION=${{ steps.v.outputs.short }} \
+            build > dev.log 2>&1 || { grep -E "error:|Error|failed" dev.log | head -40; tail -40 dev.log; exit 1; }
+          mkdir Payload && cp -R build/dev/Build/Products/Release-iphoneos/Curator.app Payload/
+          zip -qry "TheCurator-${{ steps.v.outputs.version }}.ipa" Payload
+          ls -la *.ipa
+          python3 ios/source.py "TheCurator-${{ steps.v.outputs.version }}.ipa" "${{ steps.v.outputs.version }}" "${{ steps.v.outputs.short }}" > altstore.json
+
+      - uses: actions/upload-artifact@v4
+        with: {name: "TheCurator-${{ steps.v.outputs.version }}-iphone", path: "*.ipa"}
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "TheCurator-${{ steps.v.outputs.version }}.ipa" altstore.json --clobber
