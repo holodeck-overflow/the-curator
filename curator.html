@@ -2217,7 +2217,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-22.6';
+const PAGE_VERSION = '2026-12-22.7';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2957,7 +2957,7 @@ function blockArtist(artist) {
 function setPrivate(on) {
   privateOn = on; try { localStorage.setItem('curator-private', on ? '1' : '0'); } catch {}
   $('privChip').hidden = !on;
-  toast(on ? 'Private listening: nothing you play now shapes your taste' : 'Private listening off', null, false, on ? 'trench' : 'discovery');
+  toast(on ? 'Private listening: nothing you play now shapes your taste' : 'Private listening off', null, false, on ? 'disguise' : 'discovery');
 }
 
 /* ---------------- listening: plays, finishes, skips and rewinds, for the taste model */
@@ -3353,7 +3353,7 @@ function playlistMenu(s) {
     { label: 'Make a page to send…', icon: '', act: () => openSharePage(s) },
     { label: 'Export as M3U', icon: '', act: () => exportM3u({ what: 'playlist', file: s.file }) },
     { label: s.private ? 'Let it shape my taste again' : 'Keep private (doesn’t shape my taste)', icon: '◌', on: !!s.private,
-      act: async () => { try { await api('/api/private', { file: s.file, on: !s.private }); await refresh(sig?.file); toast(s.private ? s.title + ' shapes your taste again' : s.title + ' is private: playing it won’t change your taste', null, false, s.private ? 'discovery' : 'trench'); } catch (e) { oops(e); } } },
+      act: async () => { try { await api('/api/private', { file: s.file, on: !s.private }); await refresh(sig?.file); toast(s.private ? s.title + ' shapes your taste again' : s.title + ' is private: playing it won’t change your taste', null, false, s.private ? 'discovery' : 'disguise'); } catch (e) { oops(e); } } },
     s.playlistUrl && { label: 'Open as a YouTube playlist', icon: '', act: () => window.open(s.playlistUrl, '_blank', 'noopener') },
     s.playlistUrl && { label: 'Copy YouTube playlist link', icon: '', act: () => copy(s.playlistUrl, 'YouTube playlist link') },
     '-',

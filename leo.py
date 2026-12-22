@@ -64,7 +64,7 @@ MOODS_POP = [      # picked one by one for the popups and empty panels
     ("search",     "Searching",      "up",     "small",  "search"),
     ("alert",      "Uh-oh",          "open",   "wobble", "alert"),
     ("coolinf",    "Endless on",     "shades", "smirk",  "coolinf"),
-    ("trench",     "In a trench coat", "hidden", "flat", "trench"),
+    ("disguise",   "In disguise",    "hidden", "none",   "disguise"),
 ]
 GEN = ("generating", "Generating", "closed", "o", "notes")      # the progress-card animation
 
@@ -250,7 +250,6 @@ KEYFRAMES = """
 @keyframes lvping{0%,7%{opacity:1}55%,100%{opacity:.1}}
 @keyframes lvsweep{from{transform:translateX(70px)}to{transform:translateX(-118px)}}
 @keyframes lvmote{0%{transform:none;opacity:0}7%{opacity:1}55%{opacity:.85}100%{transform:translate(var(--x),var(--y)) rotate(var(--r));opacity:0}}
-@keyframes lvshifty{0%,30%{transform:translateX(-2.3px)}38%,72%{transform:translateX(2.3px)}80%,100%{transform:translateX(-2.3px)}}
 @keyframes lvroll{0%{transform:translateX(5px) rotate(0)}25%{transform:translate(2px,-3px) rotate(-60deg)}50%{transform:translateX(-2px) rotate(-120deg)}75%{transform:translate(2px,-2px) rotate(-60deg)}}
 .lv-bf{visibility:hidden}
 @media (prefers-reduced-motion: reduce){.lv *{animation:none!important}.lv .lv-bf0{visibility:visible}.lv .lv-shut{visibility:hidden}}
@@ -425,7 +424,7 @@ def props(st, k):
     if k == "alert": return badge(f'<path d="M-1.9 -8.5h3.8l-.8 10h-2.2z" fill="{h}"/><circle cy="6" r="2" fill="{h}"/>', h)
     if k == "queue": return badge(L("M-7 -5H7M-7 0H2M-7 5H2M7 1.5V8.5M3.5 5H10.5", 2.1)) + tail
     if k == "breaking":          # the very heart he loves with, same place and size, in two. It doesn't move, by request
-        return broken_heart(31, -31, 1.0, st["heart"]) + broken_heart(-30, 20, .5, st["heart"], .7) + broken_heart(40, 22, .4, st["heart"], .7)
+        return broken_heart(31, -31, 1.0, st["heart"])
     if k == "emptysleeve": return at(f'<rect x="-14" y="-14" width="28" height="28" rx="3" fill="none" stroke="{c}" stroke-width="2.2" stroke-dasharray="5 4"/>', 37, -36, 1.05)
     if k == "frame":
         return at(f'<rect x="-14" y="-14" width="28" height="28" rx="2.5" fill="{c}" stroke="{ink}" stroke-width="1.4"/><rect x="-10.5" y="-10.5" width="21" height="21" fill="{h}"/><circle cx="4" cy="-4" r="3.4" fill="{lab}"/>'
@@ -457,17 +456,12 @@ def props(st, k):
                   + L("M0 -9C-10 -10 -11 -19 -5 -18C-1 -17 0 -12 0 -9C0 -12 1 -17 5 -18C11 -19 10 -10 0 -9", 2.4, h)) + shine
     if k == "search":
         return at(L("M6 6L14 14", 6, ink) + L("M6 6L14 14", 3.4, lab) + f'<circle r="10" fill="{c}" fill-opacity=".22" stroke="{ink}" stroke-width="4.6"/><circle r="10" fill="none" stroke="{c}" stroke-width="2.6"/>' + L("M-5 -3A6 6 0 0 1 0 -6.4", 1.4)) + shine
-    if k == "trench":            # collar up, hat down, eyes everywhere
-        tan, fold, deep = "#cba36c", "#b0854f", "#7d5a32"
-        P = lambda d, f, w=1.4: f'<path d="{d}" fill="{f}" stroke="{ink}" stroke-width="{w}" stroke-linejoin="round"/>'
-        ln = lambda d, w=1.2: f'<path d="{d}" fill="none" stroke="{deep}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"/>'
-        side = lambda i: f'<g transform="scale({i} 1)">{i and P("M-20 13L-37 -12Q-39 -17 -34 -18L-26 -17Q-22 -15 -21.5 -9L-18.5 8Z", tan)}{P("M-37 -1L-20 9L0 37L-11 47L-20 33L-31 35Z", fold)}{ln("M-44 19L-31 13")}</g>'
-        coat = (P("M-49 66C-52 40 -49 18 -36 6L0 36L36 6C49 18 52 40 49 66Z", tan) + ln("M0 37V66") + side(1) + side(-1)
-                + P("M-51 51H51V59.5H-51Z", fold) + f'<rect x="-6" y="49.4" width="12" height="11.8" rx="1.6" fill="none" stroke="{deep}" stroke-width="2.4"/>'
-                + "".join(f'<circle cx="{x}" cy="{y}" r="2.1" fill="{deep}"/>' for x, y in ((-11, 49 - 5), (11, 49 - 5))))
-        look = "".join(f'<ellipse cx="{x}" cy="-1.4" rx="5.4" ry="4.4" fill="#fff"/>' for x in (-8, 8)) + f'<g style="animation:lvshifty 3.2s ease-in-out infinite both"><circle cx="-8" cy="-.8" r="2.5" fill="{dark}"/><circle cx="8" cy="-.8" r="2.5" fill="{dark}"/></g>'
-        hat = (P("M-18 -12C-19 -26 -17 -37 -9 -38Q-4 -38.6 0 -35Q4 -38.6 9 -38C17 -37 19 -26 18 -12Z", "#6b4d2e") + f'<path d="M-18.4 -19Q0 -15 18.4 -19L18 -11H-18Z" fill="{dark}"/>' + P("M-33 -9.5Q-20 -14 0 -13.4Q20 -14 33 -9.5Q22 -3.2 0 -4.6Q-22 -3.2 -33 -9.5Z", "#7d5b38"))
-        return coat + look + hat
+    if k == "disguise":          # joke-shop glasses, nose and moustache
+        ln = lambda d: f'<path d="{d}" fill="none" stroke="{dark}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
+        eye = lambda x: f'<circle cx="{x}" cy="-2.5" r="2.7" fill="{dark}"/><circle cx="{x-.9}" cy="-3.5" r=".9" fill="#fff" fill-opacity=".85"/><circle cx="{x}" cy="-2.5" r="6" fill="#fff" fill-opacity=".22" stroke="{dark}" stroke-width="2"/>'
+        brow = lambda s: f'<path d="M{s*3} -10Q{s*9} -16 {s*16} -9.6Q{s*9} -11.8 {s*3.4} -7.6Z" fill="{dark}"/>'
+        return (eye(-8) + eye(8) + ln("M-2.2 -3.4Q0 -5 2.2 -3.4M-13.9 -3.4L-19 -5.2M13.9 -3.4L19 -5.2") + brow(-1) + brow(1)
+                + f'<path d="M-2 -3Q-5.4 5 -3.7 6.6Q0 8.8 3.7 6.6Q5.4 5 2 -3Z" fill="#f0a58c" stroke="{ink}" stroke-linejoin="round"/><path d="M0 7.6Q-5 5.4 -12 11.6Q-5 15 0 11Q5 15 12 11.6Q5 5.4 0 7.6Z" fill="{dark}"/>')
     return ""
 
 def extras(st, kind):
@@ -816,7 +810,7 @@ FALLBACK = {"shufoff": "puzzled", "endoff": "sleepy", "heartoff": "puzzled", "hp
             "cool": "content", "shy": "content", "sorry": "puzzled", "excited": "discovery", "download": "thinking", "dlring": "thinking", "dlcloud": "thinking", "dlstack": "thinking", "shuffle": "wink", "offline": "puzzled"}
 FALLBACK.update({"asleep": "sleepy", "endless": "content", "quote": "singing", "saved": "content", "tick": "content", "swap": "thinking", "friend": "discovery", "sad": "puzzled", "sadalert": "puzzled",
                  "queue": "humming", "breaking": "puzzled", "dusted": "puzzled", "empty": "thinking", "frame": "discovery", "loop": "humming", "loopoff": "sleepy", "pulse": "content", "venn": "thinking",
-                 "radar": "thinking", "unplugged": "puzzled", "dust": "sleepy", "yawn": "sleepy", "gift": "discovery", "search": "thinking", "alert": "puzzled", "coolinf": "content", "trench": "wink"})
+                 "radar": "thinking", "unplugged": "puzzled", "dust": "sleepy", "yawn": "sleepy", "gift": "discovery", "search": "thinking", "alert": "puzzled", "coolinf": "content", "disguise": "wink"})
 def draw(st, mood):
     m = st["mode"]
     if m in ("pixel", "glass") and mood[0] in FALLBACK:      # the sprite and the leaded glass only have the original twelve poses
