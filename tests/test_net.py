@@ -10,10 +10,10 @@ def old_pc(req, timeout=15, context=None):
     calls.append(context is not None)
     if context is None:
         raise urllib.error.URLError(ssl.SSLCertVerificationError("certificate has expired"))
-    return R(b"jpg")
+    return R(b"\xff\xd8\xffjpg")
 urllib.request.urlopen = old_pc
 data, kind = S.fetch_image("https://cdn-images.dzcdn.net/images/cover/x/500x500-000000-80-0-0.jpg")
-ok = data == b"jpg" and calls == [False, True]
+ok = data == b"\xff\xd8\xffjpg" and calls == [False, True]
 print("ok   " if ok else "FAIL ", "pictures come through with the certificates the app brings", calls)
 src = open(S.__file__, encoding="utf-8").read()
 raw = [l for l in src.splitlines() if "urllib.request.urlopen(" in l and "127.0.0.1" not in l]

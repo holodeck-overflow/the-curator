@@ -1761,20 +1761,19 @@ def listen(data):
            "source": bool(data.get("source")),
            "how": data.get("how") if data.get("how") in HOW else "",
            "vol": round(float(data["vol"]), 2) if isinstance(data.get("vol"), (int, float)) else None}
-    plays = None
     with listen_lock:
         store.append_rows(LISTENS, [row])
-        if event == "play" and path:
-            plays = sum(1 for r in read_listens() if r.get("file") == row["file"] and r.get("event") == "play")
     schedule_taste_update()
     if event == "play":              # heard half the song, or four minutes: it counts on Last.fm too
         try:
             LASTFM.scrobble(row["label"], time.time() - (row["listened"] or 0), row["dur"])
         except Exception:
             pass
-    if plays and path.is_file():     # the note's own play count, so it shows in Obsidian too
+    if event == "play" and path and path.is_file():     # the note's own play count, so it shows in Obsidian too
         try:                         # (outside the log's lock: a note is never waited for while holding the log)
-            with store.NOTES:
+            with store.NOTES:        # counted here, once it's this play's turn, so a slower one can't put back an older count
+                with listen_lock:
+                    plays = sum(1 for r in read_listens() if r.get("file") == row["file"] and r.get("event") == "play")
                 set_front(path, "plays", plays)
                 set_front(path, "last_played", date.today().isoformat())
         except Exception as e:
