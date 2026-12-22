@@ -10,6 +10,7 @@ import json
 from collections import Counter
 import shutil
 import subprocess
+import tempfile
 import mimetypes
 import os
 import re
@@ -67,7 +68,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.22.8"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.22.9"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -2998,6 +2999,8 @@ import kb as curator_kb                  # noqa: E402  (kb.py: what the curator 
 import sources as curator_sources        # noqa: E402  (sources.py: every source at once, merged)
 import updater as curator_updater        # noqa: E402  (updater.py: new versions from GitHub)
 import extras as curator_extras          # noqa: E402  (extras.py: recent plays, volume levels, share codes, Last.fm)
+import history as curator_history        # noqa: E402  (history.py: your listening from before the Curator)
+import wall as curator_wall              # noqa: E402  (wall.py: covers to start from, around your answers)
 GAINS = curator_extras.Gains(DATA / "gains.json")
 LASTFM = curator_extras.LastFM(settings, save_settings, DATA / "scrobble-queue.json")
 
@@ -3218,6 +3221,89 @@ radio_lock = threading.Lock()
 
 
 _online = {"at": 0, "ok": True}
+
+
+# ---------------- somewhere to start: your history, and the wall
+_wall = []
+_bringing = {"plays": None}
+bring_lock = threading.Lock()
+
+
+def the_wall():
+    if not _wall:
+        def tags_of(name):                               # only what is already known: a wall shouldn't wait for slow sources
+            rec = knowledge().get("mix-artist:" + curator_engine.norm(name), fresh=False)
+            return (rec or {}).get("tags") or {}
+        _wall.append(curator_wall.Wall(curator_engine.Deezer(DATA / "cache" / "deezer"), tags_of))
+    return _wall[0]
+
+
+def wall_view(d):
+    """Covers to choose from. warm: gather them quietly. history: from what you played most before."""
+    labels = lambda k, n: [clean(x, 200) for x in (d.get(k) or [])[:n] if isinstance(x, str) and " — " in x]
+    seen = [clean(x, 120) for x in (d.get("seen") or [])[:400] if isinstance(x, str)]
+    try:
+        n = max(1, min(24, int(d.get("n") or 18)))
+        years = tuple(int(y) for y in d["years"][:2]) if d.get("years") else None
+    except (TypeError, ValueError):
+        raise ValueError("Something went wrong. Start the quiz again.")
+    h = curator_history.load(LISTENS) if d.get("history") else None
+    answers, loved = labels("answers", 4), labels("loved", 4)
+    if h and not loved:
+        return {"tiles": curator_history.tiles(h, seen + blocked_artists(), n)}
+    if not answers and not loved:
+        raise ValueError("Pick something first.")
+    skip = seen + blocked_artists() + ([a for a, _ in h["artists"]] if h else [])       # around your history: artists new to you
+    kw = dict(answers=answers, loved=loved, years=years, tags=[clean(t, 60) for t in (d.get("tags") or [])[:8]], skip=skip, n=n)
+    if d.get("warm"):
+        the_wall().warm(**kw)
+        return {"ok": True}
+    try:
+        return {"tiles": the_wall().build(**kw)}
+    except OSError:
+        raise ValueError("Couldn't reach the music catalogue. Check the internet and try again.")
+
+
+def history_action(d):
+    if d.get("action") == "forget":
+        curator_history.forget(LISTENS)
+    elif d.get("action") == "name":
+        user = clean(d.get("user"), 80).strip().lstrip("@").strip("/").rsplit("/", 1)[-1]        # a pasted profile address works too
+        if not user:
+            raise ValueError("Type your user name.")
+        listens = LISTENS
+        curator_history.save(listens, curator_history.from_name(
+            "listenbrainz" if d.get("service") == "listenbrainz" else "lastfm", user, settings().get("lastfm_key", "")))
+    return dict(curator_history.view(curator_history.load(LISTENS)), key=bool(settings().get("lastfm_key")))
+
+
+def history_file(name, stream, size, first, last):
+    """A history file straight from the page: read, counted and thrown away. Several can come one after another."""
+    if size <= 0 or size > 1_000_000_000:
+        raise ValueError("That file is empty." if size <= 0 else "That file is too big.")
+    fd, tmp = tempfile.mkstemp(prefix="curator-history-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            left = size
+            while left:
+                b = stream.read(min(left, 1 << 20))
+                if not b:
+                    raise ValueError("The file didn't arrive whole. Try again.")
+                f.write(b)
+                left -= len(b)
+        with bring_lock:
+            if first or _bringing["plays"] is None:
+                _bringing["plays"] = curator_history.Plays()
+            curator_history.read_file(tmp, clean(name, 120), _bringing["plays"])
+            if not last:
+                return {"ok": True}
+            plays, _bringing["plays"] = _bringing["plays"], None
+            return curator_history.view(curator_history.save(LISTENS, plays))
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
 
 
 def internet():
@@ -3787,6 +3873,10 @@ def cancel_generate(data=None):
     return {"cancelled": True}
 
 
+REACH = {"close": (.6, "You asked it to stay close."), "wander": (1.0, "You asked it to wander."),
+         "far": (1.5, "You asked it to go far out.")}
+
+
 def generate(data):
     with gen_lock:
         if gen["running"]:
@@ -3859,7 +3949,16 @@ def _generate(data, token):
         artist = curator_engine.clean_artist(artist)
         sigs = all_signals()
         taste, reach_why = engine_taste(sigs, keep=[artist])     # never avoid the artist you started from
+        before = curator_history.load(LISTENS)
+        if before:                              # what you played before the Curator: mild likes, and songs you know already
+            no = {curator_engine.norm(a) for a in taste["disliked_artists"]}
+            taste["liked_artists"] = taste["liked_artists"] + [a for a in curator_history.favourites(before)
+                                                               if a not in taste["liked_artists"] and curator_engine.norm(a) not in no]
+        if data.get("reach") in REACH:          # chosen on the wall, over what your listening suggests
+            taste["reach"], reach_why = REACH[data["reach"]]
         exclude = [t["label"] for s in sigs + deleted_signals() for t in s["tracks"]] + [s["source"] for s in sigs] + [label]
+        mine = len(set(exclude))
+        exclude += curator_history.known(before)
 
         def progress(stage, done, total):
             gen_set(token, stage=stage, done=done, total=total)
@@ -3887,7 +3986,7 @@ def _generate(data, token):
             mb = curator_sources.Ensemble(curator_threads.MusicBrainz(DATA / "cache" / "musicbrainz", kb=knowledge()),
                                           knowledge(), DATA / "cache" / "sources", lastfm_key=settings().get("lastfm_key", ""),
                                           discogs_token=settings().get("discogs_token", ""))
-            ths = curator_threads.learn(thread_evidence(sigs + deleted_signals() + radio_signals()), mb, progress=progress)
+            ths = curator_threads.learn(thread_evidence(sigs + deleted_signals() + radio_signals()) + curator_history.evidence(before), mb, progress=progress)
             write_threads(ths)
             muted = muted_threads()
             ths = [th for th in ths if th["name"].lower() not in muted]
@@ -3912,7 +4011,7 @@ def _generate(data, token):
             took.append(ai_note)
         if res.get("ideas_checked"):
             took.append(f"Checked the AI's ideas against the music catalogue: {res['ideas_checked']} were real songs.")
-        if not sigs:
+        if not sigs and not more and not before and not lean:
             took.append("This is your first signal: everything is generated from this one song.")
         if lean:
             took.insert(0, f"Leaning into how you feel{' (' + chr(8220) + lean_text + chr(8221) + ')' if lean_text else ''}: "
@@ -3924,7 +4023,10 @@ def _generate(data, token):
         if reach_why:
             took.append(reach_why)
         if sigs:
-            took.append(f"Leaving out the {len(set(exclude))} songs already in your playlists.")
+            took.append(f"Leaving out the {mine} songs already in your playlists.")
+        if before:
+            took.append(f"Your {before['source']} history counts too: your most played artists as mild likes, and the "
+                        f"{len(curator_history.known(before)):,} songs you already know there left out.")
         if data.get("dry"):
             gen_set(token, running=False, stage="Done", dry=[{k: t[k] for k in ("artist", "title", "score", "why", "ring")} for t in res["tracks"]])
             return
@@ -4555,13 +4657,21 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(curator_updater.status(VERSION))
             except Exception as e:
                 return self.send_json({"error": str(e) or "Couldn't update."}, 400)
+        if self.path.startswith("/api/history-file"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            one = lambda k: (q.get(k) or [""])[0]
+            try:
+                return self.send_json(history_file(one("name"), self.rfile, int(self.headers.get("Content-Length") or 0), one("first") == "1", one("last") == "1"))
+            except Exception as e:
+                self.close_connection = True             # some of the file may be unread
+                return self.send_json({"error": str(e) or "Couldn't read that file."}, 400)
         if self.path.startswith("/api/playing"):
             PLAYING[0] = time.time()
             return self.send_json({"ok": True})
         routes = {"/api/save": save, "/api/add": add_track, "/api/saveas": save_as, "/api/rename": rename, "/api/delete": delete_signal, "/api/feel": set_feel,
                   "/api/gain": lambda d: GAINS.set(d.get("id"), d.get("gain", 1)),
                   "/api/share": lambda d: {"code": curator_extras.share_code(parse(signal_path(d.get("file"))))},
-                  "/api/import": import_shared, "/api/lastfm": lastfm_action,
+                  "/api/import": import_shared, "/api/wall": wall_view, "/api/history": history_action, "/api/lastfm": lastfm_action,
                   "/api/radio": radio, "/api/health-fix": fix_library, "/api/sound": sound_action, "/api/tuning": tuning_action, "/api/thread-toggle": thread_toggle, "/api/tools/setup": setup_tools, "/api/redownload": redownload,
                   "/api/backup": backup_action, "/api/export-m3u": export_m3u, "/api/share-page": share_page, "/api/album-feel": album_feel, "/api/album-delete": delete_album, "/api/block": block_action, "/api/private": private_action, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
                   "/api/restore": restore_signal, "/api/generate-cancel": cancel_generate, "/api/relink": relink, "/api/song-options": song_options, "/api/right-song": right_song, "/api/find-records": find_records, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,

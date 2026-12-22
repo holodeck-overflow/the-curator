@@ -4,6 +4,8 @@
 settings.json
 profiles.json
 listening.jsonl
+history.json
+profiles/
 playlists/
 # what the curator has learned and downloaded
 kb.sqlite
