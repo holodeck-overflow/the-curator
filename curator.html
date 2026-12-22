@@ -164,8 +164,15 @@
   .fs b,.fs small{display:block;font-weight:400;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fs b{margin-top:8px}.fs small{color:var(--mute);font-size:12px}
   .first.busy .fr,.first.busy form,.first.busy .fmore,.fbig{display:none}
   .first.busy .fbig[hidden]{display:none!important}.first.busy{align-items:center}.first.busy .fbig{display:block;justify-self:center;width:min(100%,420px);aspect-ratio:1;border-radius:12px;background:#1b1815 center/cover;box-shadow:0 24px 80px rgba(0,0,0,.6)}
-  body.fresh .htop,body.fresh .hsum,body.fresh .hviews,body.fresh .albums,body.fresh .recent,body.fresh .liked,body.fresh .branches{display:none!important}
-  body.albumview .first{display:none}
+  body.fresh .htop,body.fresh .hsum,body.fresh .hviews,body.fresh .albums,body.fresh .recent,body.fresh .liked,body.fresh .browse,body.fresh .branches{display:none!important}
+  body.albumview .first,body.wallview .first{display:none}
+  .browse{display:none}body.wallview .browse{display:block}body.searching .browse{display:none!important}body.wallview .grid,body.wallview .liked,body.wallview .recent,body.wallview .albums,body.wallview .branches,body.wallview #delLink{display:none}
+  .bh{margin:0 0 30px}.bp,.bo{display:flex;flex-wrap:wrap;gap:6px}.bp .gap{flex:1}.bo{margin-top:14px}
+  .bh button{all:unset;cursor:pointer;padding:7px 13px;border-radius:999px;font-size:13px;white-space:nowrap;border:1px solid var(--faint);color:var(--mute)}.bh button:hover{color:var(--ink)}.bh .bp .open{color:var(--ink);border-color:rgba(244,241,236,.4)}.bh button.on{background:rgba(244,241,236,.17);color:var(--ink);border-color:transparent}.bh .bp .open.on{border-color:rgba(244,241,236,.4)}
+  .bo button{border-color:transparent;background:rgba(255,255,255,.05)}.bh button:focus-visible,.wmore button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+  .browse .wbar{max-width:none}.first .wall .wp,.browse .wp{line-height:1.5}.wmore{display:flex;justify-content:center;margin:32px 0 8px}.wmore button{all:unset;cursor:pointer;padding:11px 22px;border-radius:999px;border:1px solid var(--faint);font-size:14px}.wmore button:hover{border-color:rgba(244,241,236,.4)}.wmore button:disabled{opacity:.5;cursor:default}
+  .browse .frb button{white-space:nowrap}
+  @media(max-width:760px){.bp{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-16px;padding:2px 16px 2px 2px}.bp::-webkit-scrollbar{display:none}.bp .gap{display:none}.bh button{padding:11px 15px;flex:none}}
   .fw{position:relative;min-width:0}.fw .fs{display:block;width:100%}
   .hear{all:unset;position:absolute;right:8px;top:8px;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;cursor:pointer;color:#fff;background:rgba(12,10,9,.72);--p:0}.hear::after{content:"";position:absolute;inset:-5px;border-radius:50%}
   .hear::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(#fff calc(var(--p)*360deg),rgba(255,255,255,.25) 0);-webkit-mask:radial-gradient(closest-side,#0000 calc(100% - 2.5px),#000 calc(100% - 2px));mask:radial-gradient(closest-side,#0000 calc(100% - 2.5px),#000 calc(100% - 2px));opacity:0}
@@ -173,6 +180,8 @@
   .mixart,.fbig.four{display:grid;grid-template-columns:1fr 1fr;gap:3px}.mixart{position:absolute;inset:0}.fbig .c,.mixart .c{display:grid;place-items:center;min-width:0;min-height:0;overflow:hidden;background:#1b1815;color:rgba(244,241,236,.35);font-size:28px}.mixart .c{font-size:16px}
   .fbig .c img,.mixart .c img{grid-area:1/1;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s;position:static}.fbig .c img.on,.mixart .c img.on{opacity:1}.fbig .c{height:100%;border-radius:12px}.fbig.four .c{border-radius:0}.fbig.four{overflow:hidden}
   .first.busy .fbig.four{display:grid}.fbig.four[data-n="3"] .c:first-child,.mixart[data-n="3"] .c:first-child{grid-row:span 2}.fbig.four[data-n="2"],.mixart[data-n="2"]{grid-template-rows:1fr}.mixart:not([data-n="2"]),.fbig.four:not([data-n="2"]){grid-template-rows:1fr 1fr}
+  .lik{all:unset;position:absolute;left:8px;top:8px;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;cursor:pointer;color:#fff;background:rgba(12,10,9,.72);opacity:0;transition:opacity .15s}.lik::after{content:"";position:absolute;inset:-5px;border-radius:50%}.lik svg{width:16px;height:16px;fill:none;stroke:currentColor}
+  .fw:hover .lik,.fw:focus-within .lik,.lik.on{opacity:1}@media(hover:none){.lik{opacity:1}}.lik:hover{background:#0c0a09}.lik.on{background:rgba(244,241,236,.92);color:#111}.lik.sure svg{fill:currentColor}.lik:focus-visible{outline:2px solid var(--ink);outline-offset:3px;opacity:1}
   /* the wall: covers to start from, once the quiz or your history has found the neighbourhood */
   .first:not(.on){display:none!important}.first.walled{display:block}.first.walled .fl,.first.walled .fr,.first.busy .wall{display:none}.first.busy.walled{display:grid}.first.busy.walled .fl{display:block}
   .wall h2{font-size:30px;font-weight:300;letter-spacing:-.015em;line-height:1.2;margin:0 0 8px;max-width:34em;color:var(--ink);text-wrap:balance}.first .wall .wp{margin:0;max-width:none;color:var(--mute);font-size:14px}
@@ -927,7 +936,8 @@
       <button role="tab" id="vLiked" aria-selected="false">Liked</button>
       <button role="tab" id="vBranch" aria-selected="false">Branches</button>
       <button role="tab" id="vRecent" aria-selected="false">Recent</button>
-      <button role="tab" id="vAlbums" aria-selected="false">Albums</button></div>
+      <button role="tab" id="vAlbums" aria-selected="false">Albums</button>
+      <button role="tab" id="vWall" aria-selected="false">Wall</button></div>
     <div class="first" id="first">
       <div class="fl">
         <button type="button" class="seekX" id="seekX">Back to your signals</button>
@@ -936,7 +946,7 @@
         <p id="firstP">I’m Leo. Give me one song and I’ll generate a playlist around it: close to it at first, then further out.</p>
         <form id="firstForm"><span class="fa" id="firstArt" hidden></span><input id="firstIn" placeholder="Song and artist, or a link" aria-label="A song you love" autocomplete="off"><button type="submit" id="firstGo">Generate</button>
           <div class="finds" id="firstFinds" aria-live="polite"></div></form>
-        <div class="fmore"><span>Already have something?</span><button type="button" id="fHist">Bring your history</button><button type="button" id="fCode">Add a share code</button><button type="button" id="fProf">Import a profile</button><button type="button" id="fSync">Sync another device</button><button type="button" id="fAlb">Download an album</button></div>
+        <div class="fmore"><span>Already have something?</span><button type="button" id="fHist">Bring your history</button><button type="button" id="fWall">Browse the wall</button><button type="button" id="fCode">Add a share code</button><button type="button" id="fProf">Import a profile</button><button type="button" id="fSync">Sync another device</button><button type="button" id="fAlb">Download an album</button></div>
       </div>
       <div class="fr">
         <div id="firstQuiz"></div>
@@ -949,6 +959,7 @@
     <div class="branches" id="branches" role="tabpanel" aria-label="Where your signals came from"></div>
     <div class="liked" id="liked" role="tabpanel" aria-label="Liked songs"></div>
     <div class="recent" id="recent" role="tabpanel" aria-label="Recently played"></div>
+    <div class="browse wall" id="browse" role="tabpanel" aria-label="The wall"></div>
     <div class="albums" id="albums" role="tabpanel" aria-label="Albums">
       <form class="afind" id="afind"><input id="afindIn" type="search" placeholder="Find an artist to download their albums" autocomplete="off" aria-label="Find an artist">
         <button type="submit">Find</button></form>
@@ -2257,7 +2268,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-22.11';
+const PAGE_VERSION = '2026-12-22.12';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2636,7 +2647,7 @@ async function switchProfile(id, action = { action: 'switch', id }) {
   $('profMenu').classList.remove('on');
   leaveTrack(); aud.pause(); aud.removeAttribute('src'); delete aud.dataset.id;
   sig = null; list = []; now = null; upNext = []; queuedFrom = null; renderShelf();
-  myAlbums = []; albumArtist = null; browsing = false; homeView = 'signals'; clearTimeout(albumPoll); $('aartists').innerHTML = ''; $('adisco').innerHTML = ''; $('afindIn').value = ''; $('firstIn').value = ''; pickFirst(null); quizAt = quizSet = 0; quizPicks = []; seeking = false; closeWall(); $('firstQuiz').innerHTML = '';
+  myAlbums = []; albumArtist = null; browsing = false; homeView = 'signals'; clearTimeout(albumPoll); $('aartists').innerHTML = ''; $('adisco').innerHTML = ''; $('afindIn').value = ''; $('firstIn').value = ''; pickFirst(null); quizAt = quizSet = 0; quizPicks = []; seeking = false; bw = null; $('browse').innerHTML = ''; closeWall(); $('firstQuiz').innerHTML = '';
   try { await api('/api/profiles', action); } catch (e) { oops(e); return; }
   if ($('healthLink')) $('healthLink').hidden = true;
   await loadProfiles(); await refresh(); goHome(); loadAlbums(); loadHealth();
@@ -2838,11 +2849,9 @@ function withSound(tile, x) {
     e.stopPropagation(); const same = hearing?.b === b; hush(); if (same) return;
     const h = hearing = { b, t, a: null }; b.classList.add('wait');
     try {
-      const ask = other => api('/api/preview?' + new URLSearchParams({ artist: x.artist, title: x.title, ...(other ? { other: 1 } : {}) }));
-      const { url } = await ask(); if (hearing !== h) return;
-      const a = h.a = new Audio(url); a.volume = aud.volume; if (!aud.paused) aud.pause();
+      const a = h.a = await previewAudio({ artist: x.artist, title: x.title }); if (hearing !== h) return; if (!aud.paused) aud.pause();
       a.onended = () => hearing === h && hush(); a.ontimeupdate = () => b.style.setProperty('--p', a.duration ? a.currentTime / a.duration : 0);
-      try { await a.play(); } catch { if (hearing !== h) return; const o = await ask(true); if (hearing !== h) return; a.src = o.url; await a.play(); }      // the other catalogue's
+      await a.play();
       if (hearing !== h) { a.pause(); return; }
       b.classList.replace('wait', 'on'); b.setAttribute('aria-label', 'Stop ' + t);
     } catch (err) { if (hearing !== h) return; hush(); oops(/preview|catalogue/.test(err.message || '') ? err : 'That preview isn’t available.'); }
@@ -2924,62 +2933,77 @@ function closeWall() { hush(); wall = null; $('wall').hidden = true; $('wall').i
 async function wallTiles(w, n) {
   const loved = w.picks.map(labelOf);
   if (w.kind === 'songs' && !loved.length) return nextStarters(n);
-  return (await api('/api/wall', { ...w.ask, loved, history: w.kind === 'history', seen: [...w.seen], n })).tiles;
+  const r = await api('/api/wall', { ...w.ask, loved, history: w.kind === 'history', seen: [...w.seen], n });
+  if (r.around && !loved.length) { w.around = r.around; w.yours = r.yours || []; }
+  return r.tiles;
 }
 function openWall(kind) {
-  wall = { kind, tiles: [], picks: [], seen: new Set(), reach: '', ask: kind === 'quiz' ? quizAsk() : {}, line: kind === 'quiz' ? quizLine() : '', called: kind === 'quiz' ? quizName() : '' };
+  wall = { kind, box: $('wall'), tiles: [], picks: [], seen: new Set(), reach: '', ask: kind === 'quiz' ? quizAsk() : {}, line: kind === 'quiz' ? quizLine() : '', called: kind === 'quiz' ? quizName() : '' };
   scrollTo({ top: 0 }); return fillWall(wall);
 }
-async function fillWall(w) {
-  w.busy = w.waiting = true; drawWall();
+const live = w => w === wall || w === bw;                      // the quiz's wall, and the page's own
+async function fillWall(w, more) {
+  w.busy = true; w.waiting = more ? 0 : WALL - w.picks.length; const turn = w.turn = {}; if (more) drawBar(w); else drawWall(w);
   let t = [], failed = false;
-  try { t = await wallTiles(w, WALL - w.picks.length); } catch (e) { failed = true; if (wall === w) oops(e, () => wall === w && fillWall(w)); }
-  if (wall !== w) return;
+  try { t = await wallTiles(w, more || !w.picks.length ? WALL : WALL - w.picks.length); } catch (e) { failed = true; if (live(w) && w.turn === turn) oops(e, () => live(w) && fillWall(w, more)); }
+  if (!live(w) || w.turn !== turn) return;                     // you've moved on, or changed your mind
   if (!t.length && !w.tiles.length) t = nextStarters(WALL);                       // nothing to show: covers picked by hand instead
-  else if (!t.length && !failed) toast('That’s everyone nearby. Tap a cover to look around it.');
-  if (t.length) { t.forEach(x => w.seen.add(x.artist)); w.tiles = [...w.picks, ...t]; }
-  w.busy = w.waiting = false; drawWall();
+  else if (!t.length && !failed) toast(w.kind === 'browse' ? 'That’s everyone nearby. Change the filters, or tap a cover to look around it.' : 'That’s everyone nearby. Tap a cover to look around it.');
+  t.forEach(x => w.seen.add(x.artist)); w.busy = false; w.waiting = 0;
+  if (more) { w.tiles.push(...t); const g = w.box.querySelector('.wg'); if (g && !w.likes) { t.forEach(x => g.append(wallTile(w, x))); drawBar(w); return; } }
+  else if (t.length) w.tiles = [...w.picks, ...t];
+  drawWall(w);
 }
 function wallTile(w, x) {
   const b = coverTile(x, x.artist, / plays?$/.test(x.why || '') ? x.why : x.title), on = w.picks.includes(x);
   b.title = x.title + (x.why ? '\n' + x.why : ''); b.setAttribute('aria-label', name(x)); b.setAttribute('aria-pressed', on); b.classList.toggle('on', on);
-  b.onclick = () => tapWall(w, x, b); return withSound(b, x);
+  b.onclick = () => tapWall(w, x, b); return withLike(withSound(b, x), x);
 }
 async function tapWall(w, x, b) {
   const i = w.picks.indexOf(x), on = i < 0;
   if (on && w.picks.length >= 4) { toast('Four is the most. Tap one again to drop it.'); return; }
   if (on) w.picks.push(x); else w.picks.splice(i, 1);
   b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); drawBar(w);
-  if (!on || w.busy) return;
-  w.busy = true; let t = [];
+  if (!on || w.busy || w.likes) return;
+  w.busy = true; let t = []; const turn = w.turn = {};
   try { t = await wallTiles(w, 3); } catch {}                 // the wall is still there to choose from
-  w.busy = false; if (wall !== w || !t.length) return;
-  const g = $('wall').querySelector('.wg');                   // the last covers you left alone make room, never one you're pointing at
-  const free = w.tiles.map((y, k) => k).filter(k => !w.picks.includes(w.tiles[k]) && !g.children[k].matches(':hover,:focus-within,:has(.hear.on,.hear.wait)')).slice(-t.length);
+  if (w.turn !== turn) return;
+  w.busy = false; if (!live(w) || w.likes || !t.length) return;
+  const g = w.box.querySelector('.wg');                       // covers you left alone make room, never one you're pointing at
+  const idle = w.tiles.map((y, k) => k).filter(k => !w.picks.includes(w.tiles[k]) && !g.children[k].matches(':hover,:focus-within,:has(.hear.on,.hear.wait),:has(.lik.on)'));
+  const free = w.kind === 'browse' ? idle.sort((p, q) => Math.abs(p - w.tiles.indexOf(x)) - Math.abs(q - w.tiles.indexOf(x))).slice(0, t.length) : idle.slice(-t.length);      // on the long page, the ones beside it
   free.forEach((k, j) => {
     const old = g.children[k]; old.classList.add('out'); old.style.pointerEvents = 'none'; w.seen.add(t[j].artist); w.tiles[k] = t[j];
-    setTimeout(() => { if (wall !== w || !old.isConnected) return; const n = wallTile(w, w.tiles[k]); n.classList.add('out'); old.replaceWith(n); n.offsetWidth; n.classList.remove('out'); }, 300);
+    setTimeout(() => { if (!live(w) || !old.isConnected) return; const n = wallTile(w, w.tiles[k]); n.classList.add('out'); old.replaceWith(n); n.offsetWidth; n.classList.remove('out'); }, 300);
   });
 }
-function drawWall() {
-  hush(); const w = wall, box = $('wall'); box.innerHTML = ''; box.hidden = false; $('first').classList.add('walled');
-  const top = el('div', 'frh wt'), words = el('div'), acts = el('span', 'frb'), g = el('div', 'wg');
-  words.append(el('h2', null, w.line ? w.line[0].toUpperCase() + w.line.slice(1) + '.' : w.kind === 'history' ? 'You played these most.' : 'Anything here you love?'),
-    el('p', 'wp', w.kind === 'history' ? 'Tap up to four that still hold. Artists you haven’t played come in around them.' : 'Tap up to four you love. The wall leans towards them.'));
-  acts.append(textLink('Show others', () => { if (!w.busy) fillWall(w); }), textLink(w.kind === 'quiz' ? 'Start again' : 'Back', w.kind === 'history' ? () => showHistory() : quizAgain));
+function drawWall(w) {
+  const box = w.box; if (hearing && box.contains(hearing.b)) hush(); box.innerHTML = ''; box.hidden = false; if (w === wall) $('first').classList.add('walled');
+  const top = el('div', 'frh wt'), words = el('div'), acts = el('span', 'frb'), g = el('div', 'wg'), page = w.kind === 'browse';
+  const said = w.line && w.line[0].toUpperCase() + w.line.slice(1) + '.';
+  if (page) {
+    const who = a => andList([...new Set(a.map(l => l.split(' — ')[0]))]), others = w.around.filter(l => !w.yours.includes(l)), from = !w.around.length ? '' : !others.length ? 'artists you love: ' + who(w.yours) : who(others) + (w.yours.length ? ', and from your own favourites ' + who(w.yours) : '');
+    words.append(el('h2', null, w.likes ? 'What you’ve liked here.' : said || 'Have a look around.'), el('p', 'wp', w.likes ? 'Each is a nudge until you hear it to the end or keep it in a playlist. Then it counts like a thumbs up.' : from && !w.waiting ? `Looking around ${from}. Tap up to four to lean the wall and generate from them.` : 'Tap up to four to lean the wall and generate from them.'));
+    acts.append(w.likes ? textLink('Save them as a playlist', keepLikes) : textLink('Show others', () => { if (w.busy) return; w.ask = browseAsk(w); w.tiles = [...w.picks]; fillWall(w); }));
+  } else {
+    words.append(el('h2', null, said || (w.kind === 'history' ? 'You played these most.' : 'Anything here you love?')),
+      el('p', 'wp', w.kind === 'history' ? 'Tap up to four that still hold. Artists you haven’t played come in around them.' : 'Tap up to four you love. The wall leans towards them.'));
+    acts.append(textLink('Show others', () => { if (!w.busy) fillWall(w); }), textLink(w.kind === 'quiz' ? 'Start again' : 'Back', w.kind === 'history' ? () => showHistory() : quizAgain));
+  }
   top.append(words, acts); g.setAttribute('aria-busy', !!w.waiting);
-  if (w.waiting) {
-    w.picks.forEach(x => g.append(wallTile(w, x)));
-    for (let i = w.picks.length; i < WALL; i++) { const f = el('span', 'fs wait'); f.append(el('span', 'c'), el('b', null, '\u00a0'), el('small', null, '\u00a0')); g.append(f); }
-  } else w.tiles.forEach(x => g.append(wallTile(w, x)));
-  box.append(top, g, el('div', 'wbar')); drawBar(w);
+  (w.likes ? w.liked = likedTiles().map(x => w.picks.find(p => labelOf(p) === labelOf(x)) || x) : w.waiting ? w.picks : w.tiles).forEach(x => g.append(wallTile(w, x)));
+  if (w.waiting && !w.likes) for (let i = 0; i < w.waiting; i++) { const f = el('span', 'fs wait'); f.append(el('span', 'c'), el('b', null, '\u00a0'), el('small', null, '\u00a0')); g.append(f); }
+  if (page) box.append(browseHead(w));
+  box.append(top, g); if (page && !w.likes) { const m = el('div', 'wmore'); m.append(textLink('Show more', () => { if (w.busy) return; w.ask = browseAsk(w); fillWall(w, true); })); box.append(m); }
+  box.append(el('div', 'wbar')); drawBar(w);
 }
 function drawBar(w) {
-  const bar = $('wall').querySelector('.wbar'); if (!bar) return; bar.innerHTML = '';
-  const n = w.picks.length, start = n ? w.picks.map(labelOf) : w.ask.answers || [];
-  const t = el('span', 'wn', n ? w.picks.map(x => x.artist).join(', ') : w.waiting ? 'Finding covers…' : start.length ? 'A mix of all your answers, or tap covers to lead it' : 'Nothing tapped yet'); t.setAttribute('role', 'status');
+  const bar = w.box.querySelector('.wbar'); if (!bar) return; bar.innerHTML = '';
+  const n = w.picks.length, start = n ? w.picks.map(labelOf) : w.ask.answers || [], page = w.kind === 'browse';
+  const more = w.box.querySelector('.wmore button'); if (more) { more.textContent = w.busy ? 'Finding more…' : 'Show more'; more.disabled = !!w.busy; }
+  const t = el('span', 'wn', n ? w.picks.map(x => x.artist).join(', ') : w.waiting ? 'Finding covers…' : start.length ? (page ? 'A mix of the filters above, or tap covers to lead it' : 'A mix of all your answers, or tap covers to lead it') : 'Nothing tapped yet'); t.setAttribute('role', 'status');
   const rr = el('span', 'wr'); rr.setAttribute('role', 'group'); rr.setAttribute('aria-label', 'How far to go'); rr.append(el('span', null, 'How far?'));
-  REACHES.forEach(([k, l]) => { const b = textLink(l, () => { w.reach = k; drawBar(w); $('wall').querySelector('.wr .on').focus({ preventScroll: true }); }), on = (w.reach || 'wander') === k; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); rr.append(b); });
+  REACHES.forEach(([k, l]) => { const b = textLink(l, () => { w.reach = k; drawBar(w); w.box.querySelector('.wr .on').focus({ preventScroll: true }); }), on = (w.reach || 'wander') === k; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); rr.append(b); });
   const go = textLink(n > 1 ? `Generate from ${n}` : 'Generate', () => {
     lean = { tags: [], text: '', by: '' };
     // one cover tapped: that song leads. Several, or none: a mix, where every answer counts the same
@@ -3379,7 +3403,7 @@ function renderHome() {
   document.title = 'The Curator';
   const grid = $('grid'); grid.innerHTML = '';
   const empty = !signals.length, fresh = (empty && !myAlbums.length && !browsing) || seeking;      // nothing at all yet: only the welcome
-  if (fresh && homeView !== 'signals') { homeView = 'signals'; document.body.classList.remove('albumview', 'recentview', 'likedview', 'branchview'); }
+  if (fresh && homeView !== 'signals') { homeView = 'signals'; document.body.classList.remove('albumview', 'recentview', 'likedview', 'branchview', 'wallview'); }
   $('first').classList.toggle('on', empty || seeking); document.body.classList.toggle('seeking', seeking && !empty);
   $('htitle').textContent = empty ? 'Your music' : 'Your signals';
   if (empty) $('hsum').textContent = myAlbums.length ? `${myAlbums.length} album${myAlbums.length > 1 ? 's' : ''}, and no signals yet` : '';
@@ -3810,9 +3834,24 @@ function targetGain() { return volCurve(vol) * songLevel(now) * (sleepMul ?? 1);
 function applyGain(tc = .05) {
   if (gain && actx) gain.gain.setTargetAtTime(targetGain(), actx.currentTime, tc);
   else aud.volume = Math.min(1, targetGain());
+  if (pvLoud) pvLoud.volume = pvVolume(pvLoud);
 }
 /* even volume: each song's loudness, measured once by decoding it here, then stored by the curator */
 const measuring = new Set();
+function levelOf(audio) {                                    // how far to turn a recording down for them all to sound alike
+  const ch = [...Array(audio.numberOfChannels)].map((_, i) => audio.getChannelData(i));
+  const block = Math.floor(audio.sampleRate * .4), stride = 4;
+  let sum = 0, count = 0;
+  for (let b = 0; b + block <= ch[0].length; b += block) {   // 0.4 s blocks; quiet passages don't count
+    let e = 0, n = 0;
+    for (let i = b; i < b + block; i += stride) { for (const c of ch) { e += c[i] * c[i]; } n += ch.length; }
+    const ms = e / n;
+    if (ms > 1e-5) { sum += ms; count++; }
+  }
+  if (!count) return null;
+  const db = 10 * Math.log10(sum / count);                   // average loudness of the music, in dBFS
+  return Math.max(.2, Math.min(1, Math.pow(10, (-17 - db) / 20)));
+}
 async function measure(t) {
   if (!t?.local || gains[t.id] != null || measuring.has(t.id) || !actx) return;
   measuring.add(t.id);
@@ -3820,18 +3859,7 @@ async function measure(t) {
     const buf = await (await fetch(t.local)).arrayBuffer();
     if (buf.byteLength > 40e6) return;                         // very long recordings: leave them be
     const audio = await actx.decodeAudioData(buf);
-    const ch = [...Array(audio.numberOfChannels)].map((_, i) => audio.getChannelData(i));
-    const block = Math.floor(audio.sampleRate * .4), stride = 4;
-    let sum = 0, count = 0;
-    for (let b = 0; b + block <= ch[0].length; b += block) {   // 0.4 s blocks; quiet passages don't count
-      let e = 0, n = 0;
-      for (let i = b; i < b + block; i += stride) { for (const c of ch) { e += c[i] * c[i]; } n += ch.length; }
-      const ms = e / n;
-      if (ms > 1e-5) { sum += ms; count++; }
-    }
-    if (!count) return;
-    const db = 10 * Math.log10(sum / count);                   // average loudness of the music, in dBFS
-    const g = Math.max(.2, Math.min(1, Math.pow(10, (-17 - db) / 20)));
+    const g = levelOf(audio); if (g == null) return;
     gains[t.id] = g;
     api('/api/gain', { id: t.id, gain: g }).catch(() => {});
     if (t === now) applyGain(1.5);
@@ -4353,7 +4381,25 @@ function discoGrid(rows) {
   return g;
 }
 /* Album preview: the songs, each with a 30-second sample, before you download */
-let pvAud = null;
+let pvAud = null, pvTurn = null;
+function pvStop() { pvTurn = null; if (pvAud) { pvAud.pause(); pvAud = null; } }
+/* thirty seconds of a song, brought to the same loudness as your own songs, and following your volume */
+var pvLoud = null, pvUrl = '';
+const pvVolume = a => Math.min(1, volCurve(vol) * (evenOn ? a.level : 1));
+async function previewAudio(q) {
+  const r = await fetch('/api/preview?' + new URLSearchParams(q)); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'That preview isn’t available.');
+  const type = r.headers.get('Content-Type'), buf = await r.arrayBuffer(); let level = .5;         // can't be measured: on the quiet side
+  try { level = levelOf(await new OfflineAudioContext(1, 1, 44100).decodeAudioData(buf.slice(0))) ?? level; } catch {}
+  if (pvUrl) URL.revokeObjectURL(pvUrl); pvUrl = URL.createObjectURL(new Blob([buf], { type }));
+  const a = pvLoud = new Audio(pvUrl); a.level = level; a.volume = pvVolume(a); return a;
+}
+/* a row in a list of songs with previews: press to hear, press again to stop */
+async function previewRow(row, n, url, stop) {
+  const was = row.classList.contains('on'); stop(); if (was || !url) return;
+  const me = pvTurn = {}; row.classList.add('on'); n.textContent = '…';
+  try { const a = await previewAudio({ u: url }); if (pvTurn !== me) return; pvAud = a; a.onended = stop; if (!aud.paused) aud.pause(); await a.play(); if (pvTurn === me) n.textContent = '▮▮'; }
+  catch { if (pvTurn === me) { stop(); oops('That preview isn’t available.'); } }
+}
 /* dialogs: the keyboard goes into them, can't wander out behind them, and comes back to where it was */
 const DIALOGS = ['ask', 'coverbox', 'growbox', 'apv', 'lyf'], BEHIND = ['home', 'main', 'shelf', 'hdr'];
 let focusWas = null;
@@ -4369,7 +4415,7 @@ const dialogWatch = new MutationObserver(() => {
 DIALOGS.forEach(id => dialogWatch.observe($(id), { attributes: true, attributeFilter: ['class', 'hidden'] }));
 /* after a click with the mouse or a finger, the button lets go of the keyboard, so Space plays and pauses instead of pressing it again */
 document.addEventListener('click', e => { if (e.detail > 0) e.target.closest('main button,.mini,.mini button,.shelf button,.queue button')?.blur(); });
-function closeAlbumPreview() { if (pvAud) { pvAud.pause(); pvAud = null; } $('apv').classList.remove('on', 'wide'); artistPage = null; }
+function closeAlbumPreview() { pvStop(); $('apv').classList.remove('on', 'wide'); artistPage = null; }
 /* a playlist, album or Liked opened while something else plays: its songs with their covers, and play buttons;
    the music carries on until you choose */
 const playingElse = key => !!(aud.dataset.id && !aud.paused && key !== (sig?.album ? 'album:' + sig.album : sig?.vkey ? sig.vkey : sig?.virtual ? 'liked' : sig?.file));
@@ -4428,20 +4474,14 @@ async function previewAlbum(al, dlBtn) {
   top.append(im, tt); box.appendChild(top);
   const ol = document.createElement('div'); ol.className = 'apvList'; box.appendChild(ol);
   const rows = [];
-  const stop = () => { if (pvAud) { pvAud.pause(); pvAud = null; } rows.forEach(x => { x.classList.remove('on'); x.firstChild.textContent = x.dataset.n; }); };
+  const stop = () => { pvStop(); rows.forEach(x => { x.classList.remove('on'); x.firstChild.textContent = x.dataset.n; }); };
   r.tracks.forEach(t => {
     const row = document.createElement('button'); row.dataset.n = t.n;
     const n = document.createElement('i'); n.textContent = t.n; const nm = document.createElement('span'); nm.textContent = t.title;
     const du = document.createElement('small'); du.textContent = Math.floor(t.duration / 60) + ':' + String(t.duration % 60).padStart(2, '0');
     row.append(n, nm, du); rows.push(row);
     if (!t.preview) row.disabled = true;
-    row.onclick = () => {
-      const was = row.classList.contains('on'); stop(); if (was) return;
-      const a = new Audio(t.preview); pvAud = a; row.classList.add('on'); n.textContent = '▮▮';
-      a.onended = stop; a.onerror = () => { stop(); oops('That preview isn’t available.'); };
-      try { if (typeof aud !== 'undefined' && !aud.paused) aud.pause(); } catch {}
-      a.play().catch(() => stop());
-    };
+    row.onclick = () => previewRow(row, n, t.preview, stop);
     ol.appendChild(row);
   });
   const mine = myAlbums.find(m => m.deezer === al.id), done = mine && mine.have === mine.tracks.length;
@@ -4590,6 +4630,125 @@ applyView = function () {
 let brW = innerWidth;
 addEventListener('resize', () => { if ((innerWidth <= 640) !== (brW <= 640) && document.body.classList.contains('branchview')) renderBranches(); brW = innerWidth; });
 try { if (localStorage.getItem('curator-view') === 'branches') homeView = 'branches'; } catch {}
+
+/* ================= the wall: a page for browsing covers ================= */
+/* each choice: its name, how it reads in a sentence, the tags it leans on, songs to look around, and for an era its years */
+const FILTERS = {
+  Mood: [
+    ['Melancholy', 'melancholy', ['melancholic', 'sad'], ['Tindersticks — Tiny Tears', 'Nick Drake — River Man', 'Elliott Smith — Between the Bars']],
+    ['Dreamy', 'dreamy', ['dreamy', 'dream pop', 'ethereal'], ['Cocteau Twins — Cherry-coloured Funk', 'Beach House — Space Song', 'Slowdive — Alison']],
+    ['Tender', 'tender', ['romantic', 'soul'], ['Al Green — Let\'s Stay Together', 'Chet Baker — I Fall in Love Too Easily', 'Roberta Flack — The First Time Ever I Saw Your Face']],
+    ['Warm', 'warm', ['mellow', 'feel good'], ['Bill Withers — Lovely Day', 'Khruangbin — White Gloves', 'Shuggie Otis — Strawberry Letter 23']],
+    ['Joyful', 'joyful', ['upbeat', 'happy', 'feel good'], ['Stevie Wonder — Sir Duke', 'Talking Heads — This Must Be the Place', 'The Jackson 5 — I Want You Back']],
+    ['Restless', 'restless', ['energetic', 'post punk'], ['Joy Division — Disorder', 'LCD Soundsystem — All My Friends', 'The Strokes — Reptilia']],
+    ['Dark', 'dark', ['dark', 'noir'], ['Massive Attack — Angel', 'Nick Cave & The Bad Seeds — Red Right Hand', 'Portishead — Roads']],
+    ['Calm', 'calm', ['calm', 'ambient'], ['Brian Eno — An Ending (Ascent)', 'Nils Frahm — Says', 'Air — All I Need']]],
+  Time: [
+    ['First light', 'at first light', ['folk rock', 'acoustic'], ['The Beatles — Here Comes the Sun', 'Kings of Convenience — Misread', 'Vashti Bunyan — Diamond Day']],
+    ['Sunday morning', 'on a slow Sunday', ['mellow', 'soul'], ['The Velvet Underground — Sunday Morning', 'Norah Jones — Sunrise', 'Otis Redding — (Sittin\' On) The Dock of the Bay']],
+    ['Afternoon', 'in the afternoon', ['sunshine pop', 'psychedelic pop'], ['The Kinks — Sunny Afternoon', 'Real Estate — It\'s Real', 'The Zombies — Time of the Season']],
+    ['Dinner', 'over dinner', ['soul', 'bossa nova'], ['Sade — Cherish the Day', 'João Gilberto — Chega de Saudade', 'Marvin Gaye — Distant Lover']],
+    ['Going out', 'on the way out', ['dance', 'disco'], ['Daft Punk — Digital Love', 'Chic — Good Times', 'Robyn — Dancing On My Own']],
+    ['Past midnight', 'past midnight', ['nocturnal', 'late night', 'trip hop'], ['Portishead — Glory Box', 'Burial — Archangel', 'Miles Davis — Blue in Green']],
+    ['Long drive', 'on a long drive', ['driving', 'synthwave', 'krautrock'], ['Kavinsky — Nightcall', 'Neu! — Hallogallo', 'The War on Drugs — Red Eyes']]],
+  Sound: [
+    ['One guitar', 'with one guitar', ['folk', 'acoustic'], ['Nick Drake — Pink Moon', 'José González — Heartbeats', 'John Fahey — Sunflower River Blues']],
+    ['Piano', 'with a piano', ['piano', 'jazz'], ['Bill Evans — Peace Piece', 'Nina Simone — Little Girl Blue', 'Erik Satie — Gymnopédie No. 1']],
+    ['Strings', 'with strings', ['orchestral', 'baroque pop'], ['Dusty Springfield — The Look of Love', 'Scott Walker — Montague Terrace (In Blue)', 'Massive Attack — Unfinished Sympathy']],
+    ['Horns', 'with horns', ['soul', 'afrobeat'], ['Otis Redding — Try a Little Tenderness', 'Fela Kuti — Water No Get Enemy', 'Beirut — Nantes']],
+    ['Machines', 'with machines', ['electronic', 'synth pop'], ['Kraftwerk — The Model', 'Boards of Canada — Roygbiv', 'Gary Numan — Cars']],
+    ['Wall of noise', 'with a wall of noise', ['shoegaze', 'noise rock'], ['My Bloody Valentine — Only Shallow', 'The Jesus and Mary Chain — Just Like Honey', 'Sonic Youth — Teen Age Riot']],
+    ['Deep bass', 'with a deep bassline', ['trip hop', 'dub'], ['Massive Attack — Angel', 'King Tubby — Dub Fever', 'Tricky — Hell Is Round the Corner']],
+    ['Voices', 'with voices in harmony', ['harmony', 'vocal harmony'], ['Fleet Foxes — White Winter Hymnal', 'The Beach Boys — God Only Knows', 'Crosby, Stills & Nash — Helplessly Hoping']],
+    ['No words', 'with no words', ['instrumental'], ['Air — La femme d\'argent', 'DJ Shadow — Midnight in a Perfect World', 'Explosions in the Sky — Your Hand in Mine']]],
+  Era: [
+    ['Fifties', 'from the fifties', [], ['The Platters — Smoke Gets in Your Eyes', 'Billie Holiday — I\'m a Fool to Want You', 'Sam Cooke — You Send Me'], [1950, 1959]],
+    ['Sixties', 'from the sixties', [], ['The Zombies — Time of the Season', 'Dusty Springfield — The Look of Love', 'The Kinks — Waterloo Sunset'], [1960, 1969]],
+    ['Seventies', 'from the seventies', [], ['Marvin Gaye — What\'s Going On', 'David Bowie — Life on Mars?', 'Fleetwood Mac — Dreams'], [1970, 1979]],
+    ['Eighties', 'from the eighties', [], ['The Cure — Pictures of You', 'Kate Bush — Cloudbusting', 'Prince — When Doves Cry'], [1980, 1989]],
+    ['Nineties', 'from the nineties', [], ['Massive Attack — Teardrop', 'Björk — Hyperballad', 'A Tribe Called Quest — Electric Relaxation'], [1990, 1999]],
+    ['Noughties', 'from the noughties', [], ['Broadcast — Come On Let\'s Go', 'Radiohead — Everything in Its Right Place', 'OutKast — Ms. Jackson'], [2000, 2009]],
+    ['Tens', 'from the tens', [], ['Frank Ocean — Pink + White', 'Tame Impala — Let It Happen', 'Solange — Cranes in the Sky'], [2010, 2019]],
+    ['Now', 'from right now', [], ['Billie Eilish — Birds of a Feather', 'Fontaines D.C. — Starburster', 'Little Simz — Gorilla'], [2018, 2035]]]};
+const timeNow = () => { const h = new Date().getHours(), d = new Date().getDay(); return h < 5 || h >= 23 ? 'Past midnight' : h < 9 ? 'First light' : h < 13 ? (d === 0 ? 'Sunday morning' : 'First light') : h < 18 ? 'Afternoon' : h < 21 ? 'Dinner' : d === 5 || d === 6 ? 'Going out' : 'Past midnight'; };
+let bw = null, wallLikes = new Map();           // the page's own wall, kept while you look elsewhere; what you liked, and whether it counts fully yet
+const likeKey = l => fold(l).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const setLikes = r => { wallLikes = new Map(r.likes.map(x => [likeKey(x.label), x])); };
+async function loadLikes() { try { setLikes(await api('/api/wall-like', {})); } catch {} }
+const chosen = w => Object.entries(w.on).map(([k, n]) => FILTERS[k].find(f => f[0] === n)).filter(Boolean);
+/* what to look around: one to three songs for each choice, different ones each time */
+function browseAsk(w) {
+  const f = chosen(w), per = f.length > 2 ? 1 : f.length === 2 ? 2 : 3, mix = a => [...a].sort(() => Math.random() - .5);
+  return { browse: true, fresh: w.fresh, answers: f.flatMap(x => mix(x[3]).slice(0, per)).slice(0, 4), tags: [...new Set(f.flatMap(x => x[2]))].slice(0, 5), years: f.find(x => x[4])?.[4] };
+}
+function browseReset(w) {
+  const f = chosen(w), order = ['Mood', 'Sound', 'Time', 'Era'].map(k => w.on[k] && FILTERS[k].find(x => x[0] === w.on[k])).filter(Boolean);
+  w.ask = browseAsk(w); w.line = f.map(x => x[1]).join(', '); w.called = order.slice(0, 2).map((x, i) => i ? x[0].toLowerCase() : x[0]).join(', ');
+}
+function openBrowse() {
+  if (!bw) { bw = { kind: 'browse', box: $('browse'), tiles: [], picks: [], seen: new Set(), reach: '', on: {}, row: 'Mood', fresh: true, around: [], yours: [] }; browseReset(bw); loadLikes().then(() => fillWall(bw)); }
+  else if (!bw.box.childElementCount) drawWall(bw);
+}
+function setFilter(w, k, n) {
+  if (w.on[k] === n) delete w.on[k]; else w.on[k] = n;
+  w.seen = new Set(w.picks.map(x => x.artist)); w.tiles = [...w.picks]; w.likes = false; browseReset(w); fillWall(w);
+}
+function browseHead(w) {
+  const head = el('div', 'bh'), pills = el('div', 'bp'), row = el('div', 'bo');
+  const pill = (label, on, f, more = {}) => { const b = textLink(label, f); b.classList.toggle('on', on); Object.entries(more).forEach(([k, v]) => b.setAttribute(k, v)); return b; };
+  Object.keys(FILTERS).forEach(k => { const b = pill(w.on[k] ? `${k}: ${w.on[k]}` : k, !!w.on[k], () => { w.row = w.row === k ? '' : k; drawHead(w, k); }, { 'aria-expanded': w.row === k }); b.dataset.k = k; b.classList.toggle('open', w.row === k); pills.append(b); });
+  pills.append(el('span', 'gap'), pill('New to me', w.fresh, () => { w.fresh = !w.fresh; setFilter(w, '', ''); }, { 'aria-pressed': w.fresh, title: 'Only artists you don’t have yet' }));
+  const n = [...wallLikes.values()].filter(x => x.state !== 'no').length;
+  if (n) pills.append(pill(`Your likes · ${n}`, !!w.likes, () => { w.likes = !w.likes; w.row = ''; drawWall(w); }, { 'aria-pressed': !!w.likes }));
+  if (w.row && !w.likes) {
+    if (w.row === 'Time') row.append(pill('Right now', false, () => { const t = timeNow(); if (w.on.Time !== t) setFilter(w, 'Time', t); }, { title: timeNow() }));
+    FILTERS[w.row].forEach(f => row.append(pill(f[0], w.on[w.row] === f[0], () => setFilter(w, w.row, f[0]), { 'aria-pressed': w.on[w.row] === f[0] })));
+    head.append(pills, row);
+  } else head.append(pills);
+  return head;
+}
+function drawHead(w, focus) { const h = browseHead(w); w.box.querySelector('.bh').replaceWith(h); if (focus) h.querySelector(`[data-k="${focus}"]`)?.focus({ preventScroll: true }); }
+/* the songs you've liked here, the latest first */
+function likedTiles() { return [...wallLikes.values()].filter(x => x.state !== 'no').map(x => ({ ...songFrom(x.label), why: x.state === 'sure' ? 'Counts like a thumbs up' : 'A nudge, until you hear it through' })); }
+async function likeSong(x, on) {
+  const label = labelOf(x);
+  try { setLikes(await api('/api/wall-like', { label, on, art: x.art || '' })); } catch (e) { oops(e, () => likeSong(x, on)); return; }
+  document.querySelectorAll('.lik').forEach(b => b.dataset.l === likeKey(label) && paintLike(b));
+  if (bw?.box.childElementCount) drawHead(bw);
+  let told = 0; try { told = +localStorage.getItem('curator-wall-told') || 0; localStorage.setItem('curator-wall-told', told + 1); } catch {}
+  if (on) undo = () => likeSong(x, false);
+  if (on) toast(told < 3 ? `Liked ${x.title}. It’s a nudge for now, and counts fully once you hear it through or keep it in a playlist` : `Liked ${x.title}`, 'Undo', false, 'kiss', { song: x });
+}
+const THUMB = $('bUp').innerHTML;
+function paintLike(b) { const s = wallLikes.get(b.dataset.l), on = !!s && s.state !== 'no'; b.classList.toggle('on', on); b.classList.toggle('sure', s?.state === 'sure'); b.setAttribute('aria-pressed', on); b.title = !on ? 'Like it' : s.state === 'sure' ? 'Liked: counts like a thumbs up' : 'Liked: a nudge, until you hear it through or keep it'; }
+function withLike(w, x) {
+  const b = el('button', 'lik'); b.type = 'button'; b.innerHTML = THUMB; b.dataset.l = likeKey(labelOf(x)); b.setAttribute('aria-label', 'Like ' + name(x)); paintLike(b);
+  b.onclick = e => { e.stopPropagation(); likeSong(x, !b.classList.contains('on')); }; w.append(b);
+  onMenu(w, () => ({ head: name(x), items: [
+    { label: b.classList.contains('on') ? 'Take the like back' : 'Like it', icon: '👍', act: () => likeSong(x, !b.classList.contains('on')) },
+    signals.length && { label: 'Add to a playlist…', icon: '+', act: () => addToPlaylist(x) },
+    { label: 'Generate a new signal from it', icon: '✦', act: () => grow({ query: labelOf(x) }) },
+    { label: 'Go to ' + x.artist, icon: '', act: () => openArtist(x.artist) }, '-',
+    { label: 'Never play ' + x.artist + '…', icon: '⊘', act: () => blockArtist(x.artist) }] }));
+  return w;
+}
+async function keepLikes() {
+  try { const r = await api('/api/wall-keep', {}); await refresh(); await loadLikes(); if (bw) drawWall(bw); undo = () => openPlaylist(signals.find(s => s.file === r.file)); toast(`Saved ${r.songs} song${r.songs > 1 ? 's' : ''} as ${r.title}. ${r.songs > 1 ? 'They’re' : 'It’s'} downloading`, 'Open', false, 'dlstack'); }
+  catch (e) { oops(e); }
+}
+$('vWall').onclick = () => setView('wall');
+const _applyView4 = applyView;
+applyView = function () {
+  _applyView4();
+  const on = homeView === 'wall' && !document.body.classList.contains('fresh');
+  document.body.classList.toggle('wallview', on); $('vWall').classList.toggle('on', on); $('vWall').setAttribute('aria-selected', on);
+  if (!on) { if (hearing && $('browse').contains(hearing.b)) hush(); return; }
+  document.body.classList.remove('likedview', 'recentview', 'albumview', 'branchview');
+  ['vSig', 'vLiked', 'vRecent', 'vAlbums', 'vBranch'].forEach(id => { $(id).classList.remove('on'); $(id).setAttribute('aria-selected', false); });
+  $('htitle').textContent = 'The wall'; openBrowse();
+};
+$('fWall').onclick = () => { browsing = true; renderHome(); setView('wall'); scrollTo({ top: 0 }); };
+try { if (localStorage.getItem('curator-view') === 'wall') homeView = 'wall'; } catch {}
 
 /* ================= a playlist as a web page to send ================= */
 async function openSharePage(s) {
@@ -5106,9 +5265,9 @@ setInterval(tickLyricsFull, 200);
 function addToPlaylist(t) {
   const r = (ctxEl && ctxEl.getBoundingClientRect()) || { left: innerWidth / 2 - 120, top: 120 };
   closeMenus();
-  ctxMenu(r.left, r.top, signals.filter(s => !s.tracks.some(x => x.id === t.id)).slice(-24).reverse().map(s => ({ label: s.title, icon: '', act: async function add() {
-    try { const res = await api('/api/add', { file: s.file, query: 'https://www.youtube.com/watch?v=' + t.id }); await refresh(sig?.file);
-      toast(`Added ${t.title} to ${s.title}`, null, false, 'kiss', { song: t, id: t.id, key: 'to ' + s.file, many: n => `Added ${n} songs to ${s.title}` }); handleDl(res); } catch (e) { oops(e, add); } } })));
+  ctxMenu(r.left, r.top, signals.filter(s => !s.tracks.some(x => t.id ? x.id === t.id : songKey(x) === songKey(t))).slice(-24).reverse().map(s => ({ label: s.title, icon: '', act: async function add() {
+    try { const res = await api('/api/add', { file: s.file, query: t.id ? 'https://www.youtube.com/watch?v=' + t.id : labelOf(t) }); await refresh(sig?.file); if (!t.id && bw) loadLikes();
+      toast(`Added ${t.title} to ${s.title}`, null, false, 'kiss', { song: t, id: t.id || labelOf(t), key: 'to ' + s.file, many: n => `Added ${n} songs to ${s.title}` }); handleDl(res); } catch (e) { oops(e, add); } } })));
 }
 async function exportM3u(what) {
   closeMenus(); $('profMenu').classList.remove('on');
@@ -5178,7 +5337,7 @@ function songsBy(who) {
 }
 async function openArtist(who) {
   if (!who) return; closeMenus(); closePop(); $('queue')?.classList.remove('on'); if ($('lyf')) $('lyf').hidden = true;
-  const box = $('apvBody'); if (pvAud) { pvAud.pause(); pvAud = null; } $('apv').classList.add('on', 'wide'); box.innerHTML = ''; box.parentElement.scrollTop = 0;
+  const box = $('apvBody'); pvStop(); $('apv').classList.add('on', 'wide'); box.innerHTML = ''; box.parentElement.scrollTop = 0;
   const top = el('div', 'arTop'), pic = el('div', 'pic'), d = el('div'), h = el('h2', null, who), sub = el('small', null, ''), act = el('div', 'arAct');
   d.style.minWidth = 0; d.append(h, sub, act); top.append(pic, d);
   const mineBox = el('div'), topBox = el('div'), alBox = el('div'); box.append(top, mineBox, topBox, alBox);
@@ -5206,10 +5365,10 @@ async function openArtist(who) {
   mine();
   if (r.others.length) { const p = el('div', 'arAct'); [r.id && r.name, ...r.others].filter(Boolean).forEach(o => { const b = el('button', null, o + ' ↗'); b.onclick = () => openArtist(o); p.appendChild(b); }); d.appendChild(p); }
   if (r.top.length) { topBox.appendChild(el('p', 'shsub', 'Best known')); const ol = el('div', 'apvList peek'); topBox.appendChild(ol);
-    const stop = () => { if (pvAud) { pvAud.pause(); pvAud = null; } ol.querySelectorAll('.on').forEach(x => { x.classList.remove('on'); x.firstChild.textContent = x.dataset.n; }); };
+    const stop = () => { pvStop(); ol.querySelectorAll('.on').forEach(x => { x.classList.remove('on'); x.firstChild.textContent = x.dataset.n; }); };
     r.top.forEach((t, i) => { const row = el('button'), n = el('i', null, String(i + 1)), art = el('b', 'pa'); row.dataset.n = i + 1; if (t.cover) art.style.backgroundImage = `url("${proxied(t.cover)}")`;
       row.append(n, art, el('span', null, t.title), el('small', null, Math.floor(t.duration / 60) + ':' + String(t.duration % 60).padStart(2, '0'))); row.title = t.preview ? 'Hear 30 seconds (right-click for more)' : '';
-      row.onclick = () => { const was = row.classList.contains('on'); stop(); if (was || !t.preview) return; const a = new Audio(t.preview); pvAud = a; row.classList.add('on'); n.textContent = '▮▮'; a.onended = stop; a.onerror = () => { stop(); oops('That preview isn’t available.'); }; if (!aud.paused) aud.pause(); a.play().catch(stop); };
+      row.onclick = () => previewRow(row, n, t.preview, stop);
       onMenu(row, () => ({ head: t.title, items: [{ label: 'Generate a new signal from it', icon: '✦', act: () => { closeAlbumPreview(); openGrow(`${r.name} — ${t.title}`); } }] }));
       ol.appendChild(row); }); }
   alBox.innerHTML = ''; if (r.albums.length) page.cards(); else if (!r.id) { const w = el('p', 'aempty', 'The music catalogue doesn’t list them.'); leoInto(w, 'puzzled', true); alBox.appendChild(w); }

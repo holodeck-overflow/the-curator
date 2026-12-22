@@ -48,7 +48,13 @@ class D:
     def _fetch(self, u): return {"data": self.rows if "artist%3A" in u else []}
 S.dz = lambda: D()
 D.rows = [dict(title="Fade Into You (Live)", preview="live", artist=dict(name="Mazzy Star")), dict(title="Fade Into You", preview="cover", artist=dict(name="Someone")), dict(title="Fade Into You", preview="right", artist=dict(name="Mazzy Star"))]
-s, h, b = get("/api/preview?artist=Mazzy+Star&title=Fade+Into+You+-+Remastered"); ck("a preview of the right song", b'"right"' in b, b)
-S._art["itunes_last"] = 0; net({"itunes": apple}); s, h, b = get("/api/preview?artist=Kraftwerk&title=The+Model&other=1"); ck("or Apple's, when it won't play", b'"https://a/p.m4a"' in b, b)
-net({"itunes": {"results": []}}); D.rows = []; s, h, b = get("/api/preview?artist=X&title=Y"); ck("none says so", s == 400 and b"no preview" in b, b)
+S.preview_sound_real = S.preview_sound
+P2 = "/api/preview?artist=Mazzy+Star&title=Fade+Into+You+-+Remastered"; MP3 = b"\xff\xfb" + b"s" * 3000
+for t_ in D.rows: t_["preview"] = f"https://cdnt-preview.dzcdn.net/{t_['preview']}.mp3"
+net({"right.mp3": MP3}); s, h, b = get(P2); ck("a preview of the right song, through the app", s == 200 and b == MP3 and h["Content-Type"] == "audio/mpeg", (s, b[:80]))
+apple["results"][0].update(artistName="Mazzy Star", trackName="Fade Into You", previewUrl="https://audio-ssl.itunes.apple.com/p.m4a"); S._art["itunes_last"] = 0
+net({"right.mp3": no, "/search?": apple, "p.m4a": b"\0\0\0\x1cftyp" + MP3}); s, h, b = get(P2); ck("or Apple's, when it won't play", s == 200 and h["Content-Type"] == "audio/mp4", (s, b[:80]))
+net({"x.mp3": MP3}); s, h, b = get("/api/preview?u=" + urllib.parse.quote("https://cdnt-preview.dzcdn.net/x.mp3", safe="")); ck("one by its address", s == 200)
+s, h, b = get("/api/preview?u=" + urllib.parse.quote("https://evil.example/x.mp3", safe="")); ck("only from the preview sites", s == 400, s)
+net({"itunes": {"results": []}}); D.rows = []; S._art["itunes_last"] = 0; s, h, b = get("/api/preview?artist=X&title=Y"); ck("none says so", s == 400 and b"no preview" in b, b)
 srv.shutdown(); print("\nAll passed" if not bad else f"\n{len(bad)} failed"); sys.exit(bool(bad))

@@ -4,6 +4,7 @@ It reads the same map the engine generates from, Deezer's neighbours: an artist 
 first, one from the wrong years moves back, and one whose known tags fit the mood moves up. So whatever you tap is
 already somewhere the engine can start from.
 """
+import random
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -23,15 +24,20 @@ class Wall:
         hits = self.dz.data("/search/artist", q=name, limit=5)
         return next((h for h in hits if norm(h.get("name")) == norm(name)), None)
 
-    def tile(self, aid, name, why):
-        """The artist's best-known song, with its cover: the one you're likeliest to recognise."""
-        for t in self.eng.top(aid, 4):
+    def tile(self, aid, name, why, known=(), vary=False):
+        """The artist's best-known song, with its cover: the one you're likeliest to recognise. vary: any of the first few,
+        and none you have."""
+        songs = self.eng.top(aid, 6 if vary else 4)
+        if vary:
+            songs = [t for t in songs if norm(f"{name} {tidy(t['title'])}") not in known]
+            songs = random.sample(songs[:3], len(songs[:3])) + songs[3:]
+        for t in songs:
             art = (t.get("album") or {}).get("cover_big") or (t.get("album") or {}).get("cover_medium") or ""
             if art and norm((t.get("artist") or {}).get("name") or name) == norm(name):
                 return {"artist": name, "title": tidy(t["title"]), "art": art, "why": why}
         return None
 
-    def build(self, answers=(), loved=(), years=None, tags=(), skip=(), n=18):
+    def build(self, answers=(), loved=(), years=None, tags=(), skip=(), n=18, known=(), vary=False):
         """answers, loved: 'Artist — Title'. years: (first, last). skip: artists already seen or not wanted."""
         pulls = [(l, 1.0) for l in answers] + [(l, LOVED) for l in loved]
         names = [l.split(" — ")[0] for l, _ in pulls]
@@ -57,11 +63,14 @@ class Wall:
                     score[k] -= min(.6, .2 * max(0, lo - era, era - hi) / 10)
                 if want:
                     score[k] += .4 * max([v for t, v in self.tags_of(who[k]).items() if t in want] or [0])
+            if vary:                                     # not the same wall twice
+                for k in first:
+                    score[k] += random.random() * .3
             order = [k for k in sorted(first, key=lambda k: -score[k]) if not facts[k].get("filler")]
             out = []
             while order and len(out) < n:                    # a few artists have no usable song: go on to the next
                 batch, order = order[:n - len(out)], order[n - len(out):]
-                out += [t for t in ex.map(lambda k: self.tile(k, who[k], "Near " + " and ".join(via[k][:2])), batch) if t]
+                out += [t for t in ex.map(lambda k: self.tile(k, who[k], "Near " + " and ".join(via[k][:2]), known, vary), batch) if t]
         return out
 
     def warm(self, **kw):

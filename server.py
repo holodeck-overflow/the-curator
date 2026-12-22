@@ -6,6 +6,7 @@ Run "Start curator.bat" or:  python server.py
 """
 import base64
 import hashlib
+import random
 import secrets
 import json
 from collections import Counter
@@ -69,7 +70,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.22.11"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.22.12"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -2811,13 +2812,11 @@ def cover_for(url):
                 _img["busy"].pop(want, None)
 
 
-def song_preview(artist, title, other=False):
+def song_preview(artist, title):
     """Thirty seconds of a song, from Deezer. Asked for fresh each time, because the links expire."""
     artist, title = clean(artist, 120), curator_engine.tidy(clean(title, 200))
     if not title:
         raise ValueError("Which song?")
-    if other:
-        return apple_preview(artist, title)
     d = dz()
     try:
         for q in (f'artist:"{artist}" track:"{title}"', f"{artist} {title}"):
@@ -2832,6 +2831,28 @@ def song_preview(artist, title, other=False):
     except OSError:
         pass
     return apple_preview(artist, title)
+
+
+PREVIEW_HOSTS = (".dzcdn.net", ".itunes.apple.com")
+
+
+def preview_sound(artist, title, url=""):
+    """The sample itself: from the address given, or the song's own; from the other catalogue when one won't play."""
+    def read(u):
+        p = urllib.parse.urlparse(str(u))
+        if p.scheme != "https" or not (p.hostname or "").endswith(PREVIEW_HOSTS):
+            raise ValueError("Not a preview address")
+        with net_open(urllib.request.Request(u, headers={"User-Agent": UA}), timeout=10) as r:
+            data = r.read(6_000_000)
+        if len(data) < 2000 or data[:1] in (b"<", b"{"):
+            raise ValueError("Not a sound")
+        return data
+    if url:
+        return read(url)
+    try:
+        return read(song_preview(artist, title)["url"])
+    except Exception:
+        return read(apple_preview(artist, title)["url"])
 
 
 def apple_preview(artist, title):
@@ -3147,7 +3168,7 @@ def profiles_list():
     out = []
     for pid, p in d["profiles"].items():
         folder = Path(p["signals"])
-        n = sum(1 for f in folder.glob("*.md") if f.name != TASTE_NOTE) if folder.is_dir() else 0
+        n = sum(1 for f in folder.glob("*.md") if f.name not in (TASTE_NOTE, BLOCKED_NOTE, WALL_NOTE)) if folder.is_dir() else 0
         out.append({"id": pid, "name": p["name"], "signals": p["signals"], "inApp": str(DATA) in p["signals"], "notes": n})
     return {"active": d.get("active"), "profiles": out}
 
@@ -3457,10 +3478,23 @@ def wall_view(d):
     answers, loved = labels("answers", 4), labels("loved", 4)
     if h and not loved:
         return {"tiles": curator_history.tiles(h, seen + blocked_artists(), n)}
-    if not answers and not loved:
+    around, known = [], ()
+    if d.get("browse"):                                  # the wall as a page of its own: some songs of yours to look around too
+        sigs = all_signals()
+        if not loved:
+            around = wall_yours(sigs, d.get("tags") or [], years, 2 if answers else 4)
+        artists = {t["artist"] for s in sigs for t in s["tracks"] if t["artist"] and not t["removed"]} | {s["source"].split(" — ")[0] for s in sigs if s["sourceId"]}
+        known = {song_key(t["label"]) for s in sigs for t in s["tracks"]} | {song_key(s["source"]) for s in sigs} | {song_key(l) for l in wall_liked()}
+        if d.get("fresh"):
+            seen += sorted(artists) + [l.split(" — ")[0] for l in wall_liked()] + [a for a, _ in (curator_history.load(LISTENS) or {}).get("artists", [])]
+        if not answers and not loved and not around:
+            return {"tiles": [], "around": []}
+    if not answers and not loved and not around:
         raise ValueError("Pick something first.")
     skip = seen + blocked_artists() + ([a for a, _ in h["artists"]] if h else [])       # around your history: artists new to you
-    kw = dict(answers=answers, loved=loved, years=years, tags=[clean(t, 60) for t in (d.get("tags") or [])[:8]], skip=skip, n=n)
+    kw = dict(answers=answers + around, loved=loved, years=years, tags=[clean(t, 60) for t in (d.get("tags") or [])[:8]], skip=skip, n=n)
+    if d.get("browse"):
+        kw.update(known=known, vary=True)
     if d.get("warm"):
         the_wall().warm(**kw)
         return {"ok": True}
@@ -3468,7 +3502,7 @@ def wall_view(d):
         tiles = the_wall().build(**kw)
         for t in tiles:                                  # whose cover it is, in case it has to come from elsewhere
             name_cover(t["art"], t["artist"], t["title"])
-        return {"tiles": tiles}
+        return {"tiles": tiles, "around": loved or answers + around, "yours": around}
     except OSError:
         raise ValueError("Couldn't reach the music catalogue. Check the internet and try again.")
 
@@ -3871,6 +3905,8 @@ def engine_taste(sigs, keep=None):
             if not good and (st.get("skipAt") or {}).get("intro", 0) >= 2:
                 bad += 1                            # skipped early again and again, and never liked
             score[artist] = score.get(artist, 0) + good - bad
+    for label, w, _ in wall_weights(sigs):           # liked on the wall: a little, until you've really heard it
+        score[label.split(" — ")[0]] = score.get(label.split(" — ")[0], 0) + w
     liked = {a for a, v in score.items() if v > 0}
     disliked = ({a for a, v in score.items() if v < 0} | set(blocked_artists())) - set(keep or ())
     reach, why = 1.0, ""
@@ -3918,6 +3954,112 @@ def block_action(d):
     return {"blocked": names}
 
 
+# ---------------- songs liked on the wall. You've heard thirty seconds at most, so a like there is a nudge (1). Once you
+# hear the song to the end, or it's in a playlist, it counts like a thumbs up (2); and what you say about it there wins.
+WALL_NOTE = "Wall likes.md"
+
+
+def wall_liked():
+    try:
+        return list(dict.fromkeys(l[2:].strip() for l in store.read(SIGNALS / WALL_NOTE).splitlines() if l.startswith("- ") and " — " in l))
+    except OSError:
+        return []
+
+
+def wall_weights(sigs):
+    """[(label, weight, state)] for the songs liked on the wall. state: "maybe", "sure", or "no" once you've turned it down.
+    A song with its own heart or thumb weighs nothing here: that already counts."""
+    likes = wall_liked()
+    if not likes:
+        return []
+    feels, kept, gone = feel_map(), set(), set()
+    for s in sigs:
+        for t in s["tracks"]:
+            (gone if t["removed"] else kept).add(song_key(t["label"]))
+    heard = {song_key(x.get("label")) for x in read_listens() if x.get("event") == "complete" and " — " in str(x.get("label"))}
+    out = []
+    for label in likes:
+        k = song_key(label)
+        f = feels.get("n:" + k, "")
+        out.append((label, 0, "no") if f == "down" or (k in gone and k not in kept) else (label, 0, "sure") if f
+                   else (label, 2, "sure") if k in kept or k in heard else (label, 1, "maybe"))
+    return out
+
+
+@store.locked
+def wall_like(d):
+    """{"label", "on", "art"}: like or unlike a song on the wall. Without a label: just the list."""
+    likes, label = wall_liked(), clean(d.get("label"), 200).replace("\n", " ")
+    if label:
+        if " — " not in label:
+            raise ValueError("Which song?")
+        k = song_key(label)
+        likes = [l for l in likes if song_key(l) != k] + ([label] if d.get("on") else [])
+        SIGNALS.mkdir(parents=True, exist_ok=True)
+        store.write(SIGNALS / WALL_NOTE,
+            "---\ntype: curator-wall-likes\ntags:\n  - music\n---\n\n# Wall likes\n\n"
+            "Songs you liked while browsing the wall. Each is a small nudge until you hear it to the end or put it in a "
+            "playlist; then it counts like a thumbs up. Delete a line to take a like back.\n\n" + "".join(f"- {l}\n" for l in likes))
+        artist, _, title = label.partition(" — ")
+        if d.get("on") and d.get("art"):                 # the cover you saw is the one it keeps
+            try:
+                cover_address(d["art"])
+                key = f"{curator_engine.clean_artist(artist)} — {title}".lower()
+                with _art["lock"]:
+                    if not isinstance(_art_cache().get(key), str):
+                        _art_cache()[key], _art["dirty"] = IMG_SIZE.sub(lambda m: f"/1000x1000{m.group(2)}", d["art"]), True
+                _art_save()
+            except ValueError:
+                pass
+        schedule_taste_update()
+    return {"likes": [{"label": l, "state": st} for l, _, st in reversed(wall_weights(all_signals()))]}
+
+
+@store.locked
+def wall_keep(d=None):
+    """The songs liked on the wall and not yet in a playlist, as a playlist of their own."""
+    have = {song_key(t["label"]) for s in all_signals() for t in s["tracks"]}
+    songs = [l for l, _, st in reversed(wall_weights(all_signals())) if st != "no" and song_key(l) not in have][:40]
+    if not songs:
+        raise ValueError("Every song you've liked here is in a playlist already.")
+    n = next_number()
+    name = numbered("From the wall", n)
+    rows = [{"artist": l.split(" — ", 1)[0], "title": l.split(" — ", 1)[1], "score": .5, "why": "You liked it on the wall."} for l in songs]
+    text = curator_engine.note_text(name, n, "Songs you liked on the wall", "", "what you liked on the wall", "",
+                                    [f"Your own pick of {len(rows)} songs from the wall."], rows, made_stamp(),
+                                    lambda l: "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(l), mix=songs[:4])
+    text = text.replace("grown_by: curator engine", "grown_by: you", 1).replace(", generated by the Curator from a mix: S", ": s", 1)
+    path = SIGNALS / file_name(name)
+    store.write(path, text)
+    return {"file": path.name, "title": name, "songs": len(rows)}
+
+
+def wall_yours(sigs, tags, years, n):
+    """A few songs you love to look around, best loved likeliest, chosen afresh each time; those that carry the mood or
+    the years, when there are any to go by."""
+    pool = {e["label"]: e["weight"] for e in thread_evidence(sigs) if e["weight"] > 0 and " — " in e["label"]}
+    for e in curator_history.evidence(curator_history.load(LISTENS), 20):
+        pool.setdefault(e["label"], .7)
+    if tags:
+        fits = curator_feeling.seeds(list(tags), knowledge(), list(pool))
+        fits = [l for l in fits if l in pool][:8]
+        pool = {l: pool[l] for l in fits}
+    if years:
+        def era(l):
+            a, _, t = l.partition(" — ")
+            hit = knowledge().get(f"mix-song:{curator_threads.norm(a)}|{curator_threads.norm(t)}", fresh=False) or {}
+            return hit.get("era")
+        pool = {l: w for l, w in pool.items() if (e := era(l)) and years[0] <= e <= years[1]}
+    out, artists = [], set()
+    while pool and len(out) < n:
+        l = random.choices(list(pool), [min(4, w) for w in pool.values()])[0]
+        pool.pop(l)
+        if l.split(" — ")[0] not in artists:
+            artists.add(l.split(" — ")[0])
+            out.append(l)
+    return out
+
+
 def private_action(d):
     path = signal_path(d.get("file"))
     set_front(path, "private", "true" if d.get("on") else "false")
@@ -3958,6 +4100,9 @@ def thread_evidence(sigs):
             w -= (3 if t["feel"] == "down" else 0) + (2 if t["removed"] else 0) + min(2, st.get("skips", 0))
             if w:
                 out.append({"artist": t["artist"] or t["label"].split(" — ")[0], "label": t["label"], "weight": w, "why": why})
+    for label, w, _ in wall_weights(sigs):
+        if w:
+            out.append({"artist": label.split(" — ")[0], "label": label, "weight": w, "why": "which you liked on the wall"})
     return out
 
 
@@ -4733,10 +4878,19 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({"url": album_art(q.get("artist", [""])[0], q.get("title", [""])[0], q.get("id", [""])[0])})
         elif self.path.startswith("/api/preview?"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            one = lambda k: q.get(k, [""])[0]
             try:
-                self.send_json(song_preview(q.get("artist", [""])[0], q.get("title", [""])[0], q.get("other", [""])[0] == "1"))
-            except Exception as e:
-                self.send_json({"error": str(e) or "There's no preview of that one."}, 400)
+                data = preview_sound(one("artist"), one("title"), one("u"))
+            except ValueError as e:
+                return self.send_json({"error": str(e) if "preview of" in str(e) else "That preview isn't available."}, 400)
+            except Exception:
+                return self.send_json({"error": "That preview isn't available."}, 400)
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mp4" if data[4:8] == b"ftyp" else "audio/mpeg")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "max-age=3600")
+            self.end_headers()
+            self.wfile.write(data)
         elif self.path.startswith("/api/insights"):
             self.send_json(insights())
         elif self.path.startswith("/api/recent"):
@@ -4901,7 +5055,7 @@ class Handler(SimpleHTTPRequestHandler):
         routes = {"/api/save": save, "/api/add": add_track, "/api/saveas": save_as, "/api/rename": rename, "/api/delete": delete_signal, "/api/feel": set_feel,
                   "/api/gain": lambda d: GAINS.set(d.get("id"), d.get("gain", 1)),
                   "/api/share": lambda d: {"code": curator_extras.share_code(parse(signal_path(d.get("file"))))},
-                  "/api/import": import_shared, "/api/wall": wall_view, "/api/history": history_action, "/api/lastfm": lastfm_action,
+                  "/api/import": import_shared, "/api/wall": wall_view, "/api/wall-like": wall_like, "/api/wall-keep": wall_keep, "/api/history": history_action, "/api/lastfm": lastfm_action,
                   "/api/radio": radio, "/api/health-fix": fix_library, "/api/sound": sound_action, "/api/tuning": tuning_action, "/api/thread-toggle": thread_toggle, "/api/tools/setup": setup_tools, "/api/redownload": redownload,
                   "/api/backup": backup_action, "/api/export-m3u": export_m3u, "/api/share-page": share_page, "/api/album-feel": album_feel, "/api/album-delete": delete_album, "/api/block": block_action, "/api/private": private_action, "/api/radio-keep": keep_radio, "/api/renumber": renumber,
                   "/api/restore": restore_signal, "/api/generate-cancel": cancel_generate, "/api/relink": relink, "/api/song-options": song_options, "/api/right-song": right_song, "/api/find-records": find_records, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
