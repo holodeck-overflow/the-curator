@@ -34,7 +34,8 @@ NOISE = re.compile(r"^(seen live|favou?rites?|my .*|check out|awesome|love|loved
                    r"under \d+ listeners|spotify|youtube|wikidata.*|[0-9]{4}|[0-9]{4}s|discogs.*|composer|"
                    r"producer|guitarist|pianist|singer|songwriter|band|vocalist|musician|artist|dj|"
                    r"4ad|sub pop|warp|matador|domino|rough trade|xl recordings|merge records|drag city|factory records|"
-                   r"creation records|mute|city pop|the lost generation|.* records)$")
+                   r"creation records|mute|\d{4} universal fire victim|death by .*|actors?|academy award winner|server name|greyhound|singstimme|britannique|big|game|"
+                   r"the lost generation|.* records)$")
 GENERIC = {"rock", "pop", "indie", "alternative", "alternative rock", "indie rock", "indie pop", "singer songwriter",
            "electronic", "folk", "male vocalists", "female vocalists", "vocal", "soul", "jazz", "classic rock",
            "pop rock", "rock and indie", "experimental", "acoustic", "instrumental", "soundtrack", "classical",
@@ -48,7 +49,8 @@ def tag_name(t):
     t = t.replace(" & ", " and ")
     if not t or len(t) > 32 or PLACES.match(t) or NOISE.match(t):
         return ""
-    return {"singer/songwriter": "singer songwriter", "female vocalist": "female vocalists",
+    return {"synthpop": "synth pop", "hiphop": "hip hop", "hip hop rap": "hip hop", "jpop": "j pop", "kpop": "k pop", "raï": "rai", "drum n bass": "drum and bass",
+            "singer/songwriter": "singer songwriter", "female vocalist": "female vocalists",
             "male vocalist": "male vocalists", "ambient music": "ambient"}.get(t, t)
 
 
@@ -155,6 +157,20 @@ class MusicBrainz:
         return out
 
     # ---------------- artists
+    def by_tag(self, tag, limit=40):
+        """[(artist, count)] people filed under a genre, most agreed on first; None if MusicBrainz couldn't be reached."""
+        t = tag_name(tag) or norm(tag)
+        forms = {t, t.replace(" ", "-"), t.replace(" and ", " & "), t.replace(" ", "")}
+        data = self.get("/artist/", query=" OR ".join(f'tag:"{q(f)}"' for f in sorted(forms)), limit=limit)
+        if data is None:
+            return None
+        want, out = {norm(f).replace(" ", "") for f in forms}, []
+        for a in data.get("artists") or []:
+            n = max([int(x.get("count") or 0) for x in a.get("tags") or [] if norm(x.get("name")).replace(" ", "") in want] or [0])
+            if n > 0 and a.get("name"):
+                out.append((a["name"], n))
+        return sorted(out, key=lambda x: -x[1])
+
     def artist_by_id(self, mbid, name=""):
         k = "artist:" + mbid
         if k in self.mem:

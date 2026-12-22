@@ -174,6 +174,7 @@
   .bo button{border-color:transparent;background:rgba(255,255,255,.05)}.bh button:focus-visible,.wmore button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
   .browse .wbar{max-width:none}.first .wall .wp,.browse .wp{line-height:1.5}.wmore{display:flex;justify-content:center;margin:32px 0 8px}.wmore button{all:unset;cursor:pointer;padding:11px 22px;border-radius:999px;border:1px solid var(--faint);font-size:14px}.wmore button:hover{border-color:rgba(244,241,236,.4)}.wmore button:disabled{opacity:.5;cursor:default}
   .browse .frb button{white-space:nowrap}
+  .gin{all:unset;box-sizing:border-box;width:150px;padding:7px 14px;border-radius:999px;border:1px solid var(--faint);font-size:13px;color:var(--ink)}.gin::placeholder{color:var(--mute)}.gin:focus{border-color:rgba(244,241,236,.45)}.gl{display:contents}.gw{padding:8px 6px;font-size:13px;color:var(--mute)}@media(max-width:760px){.gin{flex:1 0 100%;padding:12px 16px;font-size:16px}}
   @media(max-width:760px){.bp{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-16px;padding:2px 16px 2px 2px}.bp::-webkit-scrollbar{display:none}.bp .gap{display:none}.bh button{padding:11px 15px;flex:none}}
   .fw{position:relative;min-width:0}.fw .fs{display:block;width:100%}
   .hear{all:unset;position:absolute;right:8px;top:8px;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;cursor:pointer;color:#fff;background:rgba(12,10,9,.72);--p:0}.hear::after{content:"";position:absolute;inset:-5px;border-radius:50%}
@@ -2370,7 +2371,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-22.15';
+const PAGE_VERSION = '2026-12-22.16';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -4786,6 +4787,42 @@ try { if (localStorage.getItem('curator-view') === 'branches') homeView = 'branc
 /* ================= the wall: a page for browsing covers ================= */
 /* each choice: its name, how it reads in a sentence, the tags it leans on, songs to look around, and for an era its years */
 const FILTERS = {
+  Genre: [
+    ['Soul', 'soul', ['soul', 'southern soul'], ['Aretha Franklin — Ain\'t No Way', 'Curtis Mayfield — Move On Up', 'Otis Redding — These Arms of Mine']],
+    ['R&B', 'R&B', ['r&b', 'contemporary r&b', 'neo soul'], ['Aaliyah — Are You That Somebody', 'D\'Angelo — Untitled (How Does It Feel)', 'SZA — Good Days']],
+    ['Hip hop', 'hip hop', ['hip hop', 'conscious hip hop'], ['Nas — N.Y. State of Mind', 'A Tribe Called Quest — Electric Relaxation', 'Kendrick Lamar — Money Trees']],
+    ['Jazz', 'jazz', ['jazz', 'bebop', 'cool jazz'], ['John Coltrane — Naima', 'Miles Davis — So What', 'Thelonious Monk — \'Round Midnight']],
+    ['Blues', 'blues', ['blues', 'electric blues', 'delta blues'], ['Howlin\' Wolf — Smokestack Lightnin\'', 'Muddy Waters — Mannish Boy', 'B.B. King — The Thrill Is Gone']],
+    ['Folk', 'folk', ['folk', 'contemporary folk'], ['Joni Mitchell — A Case of You', 'Bob Dylan — Girl from the North Country', 'Sandy Denny — Who Knows Where the Time Goes']],
+    ['Country', 'country', ['country', 'outlaw country', 'americana'], ['Johnny Cash — I Walk the Line', 'Patsy Cline — Crazy', 'Townes Van Zandt — Pancho and Lefty']],
+    ['Rock', 'rock', ['classic rock', 'blues rock', 'rock'], ['Led Zeppelin — Kashmir', 'The Rolling Stones — Gimme Shelter', 'Jimi Hendrix — Little Wing']],
+    ['Indie', 'indie', ['indie rock', 'indie pop'], ['Pavement — Range Life', 'The Smiths — There Is a Light That Never Goes Out', 'Arcade Fire — Rebellion (Lies)']],
+    ['Punk', 'punk', ['punk', 'punk rock', 'post punk'], ['The Clash — London Calling', 'Ramones — Blitzkrieg Bop', 'Buzzcocks — What Do I Get?']],
+    ['Metal', 'metal', ['heavy metal', 'metal', 'doom metal'], ['Black Sabbath — Paranoid', 'Metallica — Master of Puppets', 'Deftones — Change (In the House of Flies)']],
+    ['Pop', 'pop', ['dance pop', 'pop'], ['ABBA — Dancing Queen', 'Madonna — Ray of Light', 'Kylie Minogue — Can\'t Get You out of My Head']],
+    ['Electronic', 'electronic', ['electronic', 'idm', 'electronica'], ['Aphex Twin — Xtal', 'Four Tet — Angel Echoes', 'Jon Hopkins — Open Eye Signal']],
+    ['House', 'house', ['house', 'deep house', 'chicago house'], ['Frankie Knuckles — Your Love', 'Mr. Fingers — Can You Feel It', 'Moodymann — Shades of Jae']],
+    ['Reggae', 'reggae', ['reggae', 'roots reggae', 'rocksteady'], ['Bob Marley & The Wailers — Natural Mystic', 'Toots & The Maytals — Pressure Drop', 'Burning Spear — Marcus Garvey']],
+    ['Classical', 'classical', ['classical', 'modern classical', 'contemporary classical'], ['Claude Debussy — Clair de lune', 'Arvo Pärt — Spiegel im Spiegel', 'Max Richter — On the Nature of Daylight']],
+    ['Afrobeat', 'afrobeat', ['afrobeat', 'highlife', 'afro funk'], ['Fela Kuti — Zombie', 'Tony Allen — Secret Agent', 'Ebo Taylor — Love and Death']],
+    ['Afrobeats', 'Afrobeats', ['afrobeats', 'afropop', 'amapiano'], ['Burna Boy — Ye', 'Wizkid — Essence', 'Tems — Free Mind']],
+    ['Latin', 'Latin', ['salsa', 'latin', 'son cubano'], ['Buena Vista Social Club — Chan Chan', 'Héctor Lavoe — El Cantante', 'Celia Cruz — Quimbara']],
+    ['Brazilian', 'Brazilian', ['mpb', 'samba', 'bossa nova'], ['Caetano Veloso — Tropicália', 'Jorge Ben Jor — Mas Que Nada', 'Gal Costa — Baby']],
+    ['Desert blues', 'desert blues', ['desert blues', 'tuareg', 'african blues'], ['Tinariwen — Sastanàqqàm', 'Ali Farka Touré — Ai Du', 'Mdou Moctar — Afrique Victime']],
+    ['Arabic', 'Arabic', ['arabic', 'rai', 'arabic pop'], ['Fairuz — Nassam Alayna El Hawa', 'Oum Kalthoum — Enta Omri', 'Khaled — Didi']],
+    ['South Asian', 'South Asian', ['bollywood', 'qawwali', 'hindustani classical'], ['Nusrat Fateh Ali Khan — Mustt Mustt', 'Lata Mangeshkar — Lag Ja Gale', 'Asha Bhosle — Dum Maro Dum']],
+    ['City pop', 'city pop', ['city pop', 'j pop', 'aor'], ['Mariya Takeuchi — Plastic Love', 'Tatsuro Yamashita — Sparkle', 'Anri — Last Summer Whisper']],
+    ['K-pop', 'K-pop', ['k pop', 'korean pop'], ['NewJeans — Ditto', 'IU — Palette', 'Red Velvet — Psycho']],
+    ['Funk', 'funk', ['funk', 'p funk'], ['Parliament — Flash Light', 'James Brown — The Payback', 'Sly & The Family Stone — If You Want Me to Stay']],
+    ['Disco', 'disco', ['disco', 'hi nrg', 'italo disco'], ['Donna Summer — I Feel Love', 'Chic — Le Freak', 'Sylvester — You Make Me Feel (Mighty Real)']],
+    ['Gospel', 'gospel', ['gospel', 'spiritual'], ['Mahalia Jackson — How I Got Over', 'The Staple Singers — Uncloudy Day', 'Sister Rosetta Tharpe — Strange Things Happening Every Day']],
+    ['Techno', 'techno', ['techno', 'detroit techno', 'minimal techno'], ['Jeff Mills — The Bells', 'Robert Hood — Minus', 'Underworld — Rez']],
+    ['Drum & bass', 'drum & bass', ['drum and bass', 'jungle'], ['Goldie — Inner City Life', 'Roni Size — Brown Paper Bag', 'LTJ Bukem — Horizons']],
+    ['Grime & garage', 'grime and garage', ['grime', 'uk garage', '2 step'], ['Dizzee Rascal — I Luv U', 'Skepta — Shutdown', 'MJ Cole — Sincere']],
+    ['Ambient', 'ambient', ['ambient', 'drone', 'new age'], ['Brian Eno — An Ending (Ascent)', 'Hiroshi Yoshimura — Blink', 'Harold Budd — The Pearl']],
+    ['Psychedelic', 'psychedelic', ['psychedelic rock', 'psychedelic', 'neo psychedelia'], ['Pink Floyd — See Emily Play', 'Os Mutantes — A Minha Menina', 'Tame Impala — Elephant']],
+    ['Film scores', 'film scores', ['film score', 'soundtrack'], ['Ennio Morricone — The Ecstasy of Gold', 'Angelo Badalamenti — Laura Palmer\'s Theme', 'Vangelis — Blade Runner Blues']],
+    ['Experimental', 'experimental', ['experimental', 'avant garde'], ['Can — Vitamin C', 'Laurie Anderson — O Superman', 'Arca — Desafío']]],
   Mood: [
     ['Melancholy', 'melancholy', ['melancholic', 'sad'], ['Tindersticks — Tiny Tears', 'Nick Drake — River Man', 'Elliott Smith — Between the Bars']],
     ['Dreamy', 'dreamy', ['dreamy', 'dream pop', 'ethereal'], ['Cocteau Twins — Cherry-coloured Funk', 'Beach House — Space Song', 'Slowdive — Alison']],
@@ -4794,7 +4831,13 @@ const FILTERS = {
     ['Joyful', 'joyful', ['upbeat', 'happy', 'feel good'], ['Stevie Wonder — Sir Duke', 'Talking Heads — This Must Be the Place', 'The Jackson 5 — I Want You Back']],
     ['Restless', 'restless', ['energetic', 'post punk'], ['Joy Division — Disorder', 'LCD Soundsystem — All My Friends', 'The Strokes — Reptilia']],
     ['Dark', 'dark', ['dark', 'noir'], ['Massive Attack — Angel', 'Nick Cave & The Bad Seeds — Red Right Hand', 'Portishead — Roads']],
-    ['Calm', 'calm', ['calm', 'ambient'], ['Brian Eno — An Ending (Ascent)', 'Nils Frahm — Says', 'Air — All I Need']]],
+    ['Calm', 'calm', ['calm', 'ambient'], ['Brian Eno — An Ending (Ascent)', 'Nils Frahm — Says', 'Air — All I Need']],
+    ['Nostalgic', 'nostalgic', ['nostalgic', 'oldies', 'doo wop'], ['The Ronettes — Be My Baby', 'The Flamingos — I Only Have Eyes for You', 'Yo La Tengo — Autumn Sweater']],
+    ['Euphoric', 'euphoric', ['euphoric', 'uplifting'], ['Underworld — Born Slippy (Nuxx)', 'M83 — Midnight City', 'Orbital — Halcyon On and On']],
+    ['Hypnotic', 'hypnotic', ['hypnotic', 'krautrock', 'minimalism'], ['Can — Vitamin C', 'Stereolab — Metronomic Underground', 'Spacemen 3 — Big City']],
+    ['Angry', 'angry', ['aggressive', 'angry', 'hardcore punk'], ['Rage Against the Machine — Killing in the Name', 'Bikini Kill — Rebel Girl', 'Fugazi — Waiting Room']],
+    ['Spiritual', 'spiritual', ['spiritual jazz', 'spiritual', 'devotional'], ['Alice Coltrane — Journey in Satchidananda', 'Pharoah Sanders — Astral Traveling', 'Popol Vuh — Aguirre I']],
+    ['Strange', 'strange', ['experimental', 'avant garde', 'weird'], ['Scott Walker — Farmer in the City', 'Tom Waits — Clap Hands', 'The Residents — Constantinople']]],
   Time: [
     ['First light', 'at first light', ['folk rock', 'acoustic'], ['The Beatles — Here Comes the Sun', 'Kings of Convenience — Misread', 'Vashti Bunyan — Diamond Day']],
     ['Sunday morning', 'on a slow Sunday', ['mellow', 'soul'], ['The Velvet Underground — Sunday Morning', 'Norah Jones — Sunrise', 'Otis Redding — (Sittin\' On) The Dock of the Bay']],
@@ -4802,7 +4845,10 @@ const FILTERS = {
     ['Dinner', 'over dinner', ['soul', 'bossa nova'], ['Sade — Cherish the Day', 'João Gilberto — Chega de Saudade', 'Marvin Gaye — Distant Lover']],
     ['Going out', 'on the way out', ['dance', 'disco'], ['Daft Punk — Digital Love', 'Chic — Good Times', 'Robyn — Dancing On My Own']],
     ['Past midnight', 'past midnight', ['nocturnal', 'late night', 'trip hop'], ['Portishead — Glory Box', 'Burial — Archangel', 'Miles Davis — Blue in Green']],
-    ['Long drive', 'on a long drive', ['driving', 'synthwave', 'krautrock'], ['Kavinsky — Nightcall', 'Neu! — Hallogallo', 'The War on Drugs — Red Eyes']]],
+    ['Long drive', 'on a long drive', ['driving', 'synthwave', 'krautrock'], ['Kavinsky — Nightcall', 'Neu! — Hallogallo', 'The War on Drugs — Red Eyes']],
+    ['Rainy day', 'on a rainy day', ['rainy', 'melancholic'], ['Burial — In McDonalds', 'Billie Holiday — Gloomy Sunday', 'The Blue Nile — The Downtown Lights']],
+    ['Head down', 'with your head down, working', ['instrumental', 'minimal', 'ambient'], ['Tycho — Awake', 'Bonobo — Kerala', 'Khruangbin — Two Fish and an Elephant']],
+    ['Moving', 'on the move', ['energetic', 'big beat', 'dance'], ['The Chemical Brothers — Galvanize', 'M.I.A. — Bad Girls', 'Daft Punk — Harder, Better, Faster, Stronger']]],
   Sound: [
     ['One guitar', 'with one guitar', ['folk', 'acoustic'], ['Nick Drake — Pink Moon', 'José González — Heartbeats', 'John Fahey — Sunflower River Blues']],
     ['Piano', 'with a piano', ['piano', 'jazz'], ['Bill Evans — Peace Piece', 'Nina Simone — Little Girl Blue', 'Erik Satie — Gymnopédie No. 1']],
@@ -4812,8 +4858,12 @@ const FILTERS = {
     ['Wall of noise', 'with a wall of noise', ['shoegaze', 'noise rock'], ['My Bloody Valentine — Only Shallow', 'The Jesus and Mary Chain — Just Like Honey', 'Sonic Youth — Teen Age Riot']],
     ['Deep bass', 'with a deep bassline', ['trip hop', 'dub'], ['Massive Attack — Angel', 'King Tubby — Dub Fever', 'Tricky — Hell Is Round the Corner']],
     ['Voices', 'with voices in harmony', ['harmony', 'vocal harmony'], ['Fleet Foxes — White Winter Hymnal', 'The Beach Boys — God Only Knows', 'Crosby, Stills & Nash — Helplessly Hoping']],
+    ['Loud guitars', 'with loud guitars', ['hard rock', 'garage rock', 'stoner rock'], ['The Stooges — Search and Destroy', 'The White Stripes — Seven Nation Army', 'Queens of the Stone Age — No One Knows']],
+    ['Samples', 'built from samples', ['turntablism', 'instrumental hip hop', 'plunderphonics'], ['DJ Shadow — Building Steam With a Grain of Salt', 'J Dilla — Don\'t Cry', 'The Avalanches — Since I Left You']],
+    ['Hand drums', 'with hand drums', ['percussion', 'afro cuban', 'latin jazz'], ['Babatunde Olatunji — Jin-Go-Lo-Ba', 'Mongo Santamaría — Afro Blue', 'Santana — Soul Sacrifice']],
     ['No words', 'with no words', ['instrumental'], ['Air — La femme d\'argent', 'DJ Shadow — Midnight in a Perfect World', 'Explosions in the Sky — Your Hand in Mine']]],
   Era: [
+    ['Before 1950', 'from before 1950', [], ['Billie Holiday — Strange Fruit', 'Robert Johnson — Cross Road Blues', 'Django Reinhardt — Minor Swing'], [1920, 1949]],
     ['Fifties', 'from the fifties', [], ['The Platters — Smoke Gets in Your Eyes', 'Billie Holiday — I\'m a Fool to Want You', 'Sam Cooke — You Send Me'], [1950, 1959]],
     ['Sixties', 'from the sixties', [], ['The Zombies — Time of the Season', 'Dusty Springfield — The Look of Love', 'The Kinks — Waterloo Sunset'], [1960, 1969]],
     ['Seventies', 'from the seventies', [], ['Marvin Gaye — What\'s Going On', 'David Bowie — Life on Mars?', 'Fleetwood Mac — Dreams'], [1970, 1979]],
@@ -4822,6 +4872,21 @@ const FILTERS = {
     ['Noughties', 'from the noughties', [], ['Broadcast — Come On Let\'s Go', 'Radiohead — Everything in Its Right Place', 'OutKast — Ms. Jackson'], [2000, 2009]],
     ['Tens', 'from the tens', [], ['Frank Ocean — Pink + White', 'Tame Impala — Let It Happen', 'Solange — Cranes in the Sky'], [2010, 2019]],
     ['Now', 'from right now', [], ['Billie Eilish — Birds of a Feather', 'Fontaines D.C. — Starburster', 'Little Simz — Gorilla'], [2018, 2035]]]};
+/* genres you can type besides the ones on show: anything else can be typed too, and is looked up the same way */
+const GENRES = 'acid house|acid jazz|afro cuban|afro house|alternative country|amapiano|americana|anti folk|art pop|art rock|baile funk|balearic|balkan|baroque|baroque pop|bebop|big band|big beat|black metal|bluegrass|boogaloo|boogie|boom bap|bossa nova|breakbeat|britpop|bubblegum pop|cajun|calypso|celtic|chamber pop|chanson|chicago blues|chillwave|choral|chutney|city pop|cloud rap|cold wave|cool jazz|cumbia|dancehall|dark ambient|darkwave|death metal|deep house|delta blues|detroit techno|doo wop|doom metal|downtempo|dream pop|drill|drone|dub|dub techno|dubstep|early music|electro|electro swing|emo|enka|ethereal wave|ethio jazz|exotica|fado|field recording|flamenco|footwork|free jazz|freak folk|french house|french pop|funk carioca|fusion|g funk|gamelan|garage rock|glam rock|glitch|goth|gothic rock|grindcore|grunge|gqom|hard bop|hardcore punk|harsh noise|highlife|honky tonk|hyperpop|idm|indie folk|indietronica|industrial|irish folk|italo disco|jangle pop|j pop|j rock|jazz fusion|jazz rap|jungle|juju|klezmer|krautrock|kuduro|kwaito|latin jazz|leftfield|library music|lo fi|lo fi hip hop|lounge|lovers rock|mandopop|mariachi|math rock|mbalax|merengue|merseybeat|minimal techno|minimalism|modal jazz|motown|mpb|musique concrete|neo soul|new age|new jack swing|new wave|no wave|noise|noise pop|noise rock|nordic folk|norteno|northern soul|nu jazz|nu metal|opera|orchestral pop|outlaw country|p funk|persian classical|phonk|piano house|post hardcore|post metal|post punk|post rock|power pop|progressive house|progressive rock|psychedelic folk|psychedelic soul|psytrance|qawwali|ragtime|rai|ranchera|reggaeton|renaissance|rockabilly|rocksteady|roots reggae|salsa|samba|screamo|shoegaze|singer songwriter|ska|slowcore|smooth soul|soca|soft rock|son cubano|sophisti pop|soul jazz|southern rock|space rock|spiritual jazz|stoner rock|sunshine pop|surf rock|swamp rock|swing|synth pop|synthwave|tango|tejano|thai funk|throat singing|thrash metal|trance|trap|trip hop|tropicalia|tuareg|turkish psychedelia|uk drill|uk garage|vaporwave|video game music|vocal jazz|vocal trance|western swing|witch house|yacht rock|yacht soul|zouk|zydeco'.split('|');
+let moreGenres = false, genreWait = '';
+const genreKey = t => fold(t).replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+/* genres you've looked up before stay among the pills */
+try { JSON.parse(localStorage.getItem('curator-genres') || '[]').forEach(g => Array.isArray(g?.[3]) && g[3].length && FILTERS.Genre.unshift(g)); } catch {}
+const tidyGenre = t => t[0].toUpperCase() + t.slice(1);
+async function lookGenre(w, text) {
+  const t = String(text || '').trim().slice(0, 40), k = genreKey(t); if (!k || genreWait) return;
+  const have = FILTERS.Genre.find(f => genreKey(f[0]) === k); if (have) { if (w.on.Genre !== have[0]) setFilter(w, 'Genre', have[0]); return; }
+  genreWait = t; drawHead(w); let g; try { g = await api('/api/wall', { genre: t }); } catch (e) { genreWait = ''; drawHead(w); oops(e); return; }
+  genreWait = ''; const f = [tidyGenre(t), t, [g.tag], g.songs]; FILTERS.Genre.unshift(f);
+  try { localStorage.setItem('curator-genres', JSON.stringify([f, ...JSON.parse(localStorage.getItem('curator-genres') || '[]')].slice(0, 12))); } catch {}
+  setFilter(w, 'Genre', f[0]);
+}
 const timeNow = () => { const h = new Date().getHours(), d = new Date().getDay(); return h < 5 || h >= 23 ? 'Past midnight' : h < 9 ? 'First light' : h < 13 ? (d === 0 ? 'Sunday morning' : 'First light') : h < 18 ? 'Afternoon' : h < 21 ? 'Dinner' : d === 5 || d === 6 ? 'Going out' : 'Past midnight'; };
 /* which wall is on screen, and the strip that goes with it */
 const dockWall = () => $('browse').getClientRects().length ? bw : $('wall').getClientRects().length ? wall : null;
@@ -4836,14 +4901,16 @@ let bw = null, wallLikes = new Map();           // the page's own wall, kept whi
 const likeKey = l => fold(l).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const setLikes = r => { wallLikes = new Map(r.likes.map(x => [likeKey(x.label), x])); };
 async function loadLikes() { try { setLikes(await api('/api/wall-like', {})); } catch {} }
-const chosen = w => Object.entries(w.on).map(([k, n]) => FILTERS[k].find(f => f[0] === n)).filter(Boolean);
+const chosen = w => Object.keys(FILTERS).filter(k => w.on[k]).map(k => FILTERS[k].find(f => f[0] === w.on[k])).filter(Boolean);
 /* what to look around: one to three songs for each choice, different ones each time */
 function browseAsk(w) {
   const f = chosen(w), per = f.length > 2 ? 1 : f.length === 2 ? 2 : 3, mix = a => [...a].sort(() => Math.random() - .5);
-  return { browse: true, fresh: w.fresh, answers: f.flatMap(x => mix(x[3]).slice(0, per)).slice(0, 4), tags: [...new Set(f.flatMap(x => x[2]))].slice(0, 5), years: f.find(x => x[4])?.[4] };
+  // a genre is where to look; the rest then lean it: one song between them, their tags and their years
+  const songs = w.on.Genre ? [...mix(f[0][3]).slice(0, 3), ...mix(f.slice(1).filter(x => !x[4]).flatMap(x => x[3])).slice(0, 1)] : f.flatMap(x => mix(x[3]).slice(0, per));
+  return { browse: true, fresh: w.fresh, answers: songs.slice(0, 4), tags: [...new Set(f.flatMap(x => x[2]))].slice(0, 5), years: f.find(x => x[4])?.[4] };
 }
 function browseReset(w) {
-  const f = chosen(w), order = ['Mood', 'Sound', 'Time', 'Era'].map(k => w.on[k] && FILTERS[k].find(x => x[0] === w.on[k])).filter(Boolean);
+  const f = chosen(w), order = ['Mood', 'Genre', 'Sound', 'Time', 'Era'].map(k => w.on[k] && FILTERS[k].find(x => x[0] === w.on[k])).filter(Boolean);
   w.ask = browseAsk(w); w.line = f.map(x => x[1]).join(', '); w.called = order.slice(0, 2).map((x, i) => i ? x[0].toLowerCase() : x[0]).join(', ');
 }
 function openBrowse() {
@@ -4863,7 +4930,21 @@ function browseHead(w) {
   if (n) pills.append(pill(`Your likes · ${n}`, !!w.likes, () => { w.likes = !w.likes; w.row = ''; drawWall(w); }, { 'aria-pressed': !!w.likes }));
   if (w.row && !w.likes) {
     if (w.row === 'Time') row.append(pill('Right now', false, () => { const t = timeNow(); if (w.on.Time !== t) setFilter(w, 'Time', t); }, { title: timeNow() }));
-    FILTERS[w.row].forEach(f => row.append(pill(f[0], w.on[w.row] === f[0], () => setFilter(w, w.row, f[0]), { 'aria-pressed': w.on[w.row] === f[0] })));
+    const one = f => pill(f[0], w.on[w.row] === f[0], () => setFilter(w, w.row, f[0]), { 'aria-pressed': w.on[w.row] === f[0] });
+    if (w.row !== 'Genre') FILTERS[w.row].forEach(f => row.append(one(f)));
+    else {                                               // the usual ones, and a box for any other
+      const box = el('input', 'gin'), list = el('span', 'gl'); box.placeholder = 'Type any genre'; box.setAttribute('aria-label', 'Type any genre'); box.autocomplete = 'off'; box.maxLength = 40; box.enterKeyHint = 'search';
+      const fill = () => { list.innerHTML = ''; const k = genreKey(box.value), hit = t => (' ' + genreKey(t)).includes(' ' + k);
+        if (genreWait) { list.append(el('span', 'gw', `Finding artists for ${genreWait}…`)); return; }
+        if (!k) { const few = FILTERS.Genre.filter((f, i) => moreGenres || i < (innerWidth > 760 ? 18 : 10) || w.on.Genre === f[0]); few.forEach(f => list.append(one(f)));
+          if (few.length < FILTERS.Genre.length) list.append(pill('More', false, () => { moreGenres = true; fill(); list.querySelectorAll('button')[few.length]?.focus({ preventScroll: true }); })); return; }
+        const shown = FILTERS.Genre.filter(f => hit(f[0])), known = new Set(FILTERS.Genre.map(f => genreKey(f[0])));
+        shown.forEach(f => list.append(one(f))); const others = GENRES.filter(g => hit(g) && !known.has(genreKey(g))).slice(0, 10);
+        others.forEach(g => list.append(pill(tidyGenre(g), false, () => lookGenre(w, g))));
+        if (![...shown.map(f => f[0]), ...others].some(g => genreKey(g) === k)) list.append(pill(`Look for “${box.value.trim()}”`, false, () => lookGenre(w, box.value))); };
+      box.oninput = fill; box.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); lookGenre(w, box.value); } else if (e.key === 'Escape' && box.value) { e.stopPropagation(); box.value = ''; fill(); } };
+      box.disabled = !!genreWait; fill(); row.append(box, list);
+    }
     head.append(pills, row);
   } else head.append(pills);
   return head;

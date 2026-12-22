@@ -70,7 +70,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.22.15"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.22.16"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -3616,8 +3616,30 @@ def the_wall():
     return _wall[0]
 
 
+def wall_genre(text):
+    """Songs to start any genre from: artists people on MusicBrainz file under it, and the ones the Curator already knows."""
+    t = clean(text, 40).strip()
+    tag = curator_threads.tag_name(t)
+    if len(curator_engine.norm(tag)) < 2:
+        raise ValueError("Type a genre, like ethio jazz or bluegrass.")
+    names = curator_threads.MusicBrainz(DATA / "cache" / "musicbrainz").by_tag(tag)
+    seen = {curator_engine.norm(n) for n, _ in names or []}
+    mine = [s for s in curator_feeling.seeds([tag], knowledge()) if " — " not in s and curator_engine.norm(s) not in seen]
+    blocked = {curator_engine.norm(a) for a in blocked_artists()}
+    try:
+        songs = the_wall().genre([(n, c) for n, c in (names or [])[:24] + [(n, 1) for n in mine[:6]] if curator_engine.norm(n) not in blocked])
+    except OSError:
+        songs, names = [], None
+    if not songs:
+        raise ValueError("Couldn't reach the music catalogue. Check the internet and try again." if names is None
+                         else f"No artists filed under “{t}” yet. Try a broader or more common name for it.")
+    return {"tag": tag, "songs": songs}
+
+
 def wall_view(d):
     """Covers to choose from. warm: gather them quietly. history: from what you played most before."""
+    if d.get("genre"):
+        return wall_genre(d["genre"])
     labels = lambda k, n: [clean(x, 200) for x in (d.get(k) or [])[:n] if isinstance(x, str) and " — " in x]
     seen = [clean(x, 120) for x in (d.get("seen") or [])[:400] if isinstance(x, str)]
     try:

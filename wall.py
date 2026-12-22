@@ -4,6 +4,7 @@ It reads the same map the engine generates from, Deezer's neighbours: an artist 
 first, one from the wrong years moves back, and one whose known tags fit the mood moves up. So whatever you tap is
 already somewhere the engine can start from.
 """
+import math
 import random
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -36,6 +37,15 @@ class Wall:
             if art and norm((t.get("artist") or {}).get("name") or name) == norm(name):
                 return {"artist": name, "title": tidy(t["title"]), "art": art, "why": why, "album": (t.get("album") or {}).get("title", "")}
         return None
+
+    def genre(self, names):
+        """Songs to start a genre from: the best known of its artists. names: [(artist, how many people filed them under it)]"""
+        with ThreadPoolExecutor(5) as ex:
+            hits = list(ex.map(lambda x: self.find(x[0]) if norm(x[0]) else None, names))
+            good = {h["id"]: (h, c) for h, (_, c) in zip(hits, names) if h and (h.get("nb_fan") or 0) >= 200}
+            best = sorted(good.values(), key=lambda x: -(math.log10(x[0]["nb_fan"]) + 1.5 * math.log2(1 + max(0, x[1]))))[:9]
+            songs = [t for t in ex.map(lambda x: self.tile(x[0]["id"], x[0]["name"], ""), best) if t]
+        return [f"{t['artist']} — {t['title']}" for t in songs][:6]
 
     def build(self, answers=(), loved=(), years=None, tags=(), skip=(), n=18, known=(), vary=False, found=None):
         """answers, loved: 'Artist — Title'. years: (first, last). skip: artists already seen or not wanted."""
