@@ -282,6 +282,13 @@ def note(x, y, s, fill):
 def heart(x, y, s, fill):
     return f'<path transform="translate({x} {y}) scale({s})" d="M0 6C-9 0 -11 -6 -6.5 -9C-3.5 -11 -1 -9 0 -7C1 -9 3.5 -11 6.5 -9C11 -6 9 0 0 6z" fill="{fill}"/>'
 
+def broken_heart(x, y, s, fill, op=1):
+    """heart(), split down the middle: the same outline, flat like the original, each half tipped a little."""
+    crack = "M0 -7L-1.9 -4.2L1.7 -1.4L-1.4 1.6L0 6"
+    half = lambda outer, d: f'<path transform="translate({d*.75} 6) rotate({d*7}) translate(0 -6)" d="{crack}{outer}z"/>'
+    return (f'<g transform="translate({x} {y}) scale({s})" fill="{fill}" fill-opacity="{op}">'
+            + half("C-9 0 -11 -6 -6.5 -9C-3.5 -11 -1 -9 0 -7", -1) + half("C9 0 11 -6 6.5 -9C3.5 -11 1 -9 0 -7", 1) + '</g>')
+
 # ---------------------------------------------------------------- the face, in the label's own space (label radius 20)
 def eyes(st, kind, neon=False):
     ink, lw = st["ink"], 2.0 if not neon else 1.6
@@ -417,11 +424,8 @@ def props(st, k):
     if k == "friend": return badge(f'<circle cy="-4" r="3.8" fill="{c}"/><path d="M-7.5 8Q-7 1.5 0 1.5Q7 1.5 7.5 8Z" fill="{c}"/>') + shine
     if k == "alert": return badge(f'<path d="M-1.9 -8.5h3.8l-.8 10h-2.2z" fill="{h}"/><circle cy="6" r="2" fill="{h}"/>', h)
     if k == "queue": return badge(L("M-7 -5H7M-7 0H2M-7 5H2M7 1.5V8.5M3.5 5H10.5", 2.1)) + tail
-    if k == "breaking":          # already in two, and still: no movement here, by request
-        h, crack = st["heart"], "L-3.6 -5.6L3 -1.2L-2.6 4.2L1.6 8.6L0 14"
-        half = lambda outer, turn, shine="": f'<g transform="translate(0 14) {turn} translate(0 -14)"><path d="M0 -11{crack}{outer}Z" fill="{h}" stroke="{bg}" stroke-width=".8" stroke-linejoin="round"/>{shine}</g>'
-        return ('<g transform="translate(31 -33) scale(1.04)">' + half("C-20 0 -22 -14 -11 -17C-5 -18.6 -1 -15 0 -11", "translate(-3.6 0) rotate(-13)", '<path d="M-15 -8Q-14.4 -12.6 -10 -13.4" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2" stroke-linecap="round"/>')
-                + half("C20 0 22 -14 11 -17C5 -18.6 1 -15 0 -11", "translate(3.6 0) rotate(13)") + '</g>')
+    if k == "breaking":          # the very heart he loves with, same place and size, in two. It doesn't move, by request
+        return broken_heart(31, -31, 1.0, st["heart"]) + broken_heart(-30, 20, .5, st["heart"], .7) + broken_heart(40, 22, .4, st["heart"], .7)
     if k == "emptysleeve": return at(f'<rect x="-14" y="-14" width="28" height="28" rx="3" fill="none" stroke="{c}" stroke-width="2.2" stroke-dasharray="5 4"/>', 37, -36, 1.05)
     if k == "frame":
         return at(f'<rect x="-14" y="-14" width="28" height="28" rx="2.5" fill="{c}" stroke="{ink}" stroke-width="1.4"/><rect x="-10.5" y="-10.5" width="21" height="21" fill="{h}"/><circle cx="4" cy="-4" r="3.4" fill="{lab}"/>'
