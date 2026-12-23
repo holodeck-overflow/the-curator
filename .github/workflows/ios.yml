@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   ipa:
-    runs-on: ${{ vars.IOS_RUNNER || 'macos-15' }}
+    runs-on: ${{ vars.IOS_RUNNER || 'macos-26-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
