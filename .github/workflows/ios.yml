@@ -1,0 +1,89 @@
+# Builds The Curator for iPhone and iPad from the same code as the desktop app, starts it in a simulator to check that it
+# runs, and packs the app file (.ipa). It isn't signed: AltStore or Sideloadly signs it with your own Apple ID.
+name: iPhone app
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/ios.yml", "*.py", "curator.html"]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: ${{ vars.IOS_RUNNER || 'macos-26-intel' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Version
+        id: v
+        run: |
+          V=$(sed -n 's/^VERSION = "\([^"]*\)".*/\1/p' server.py)
+          IFS=. read -r y m d n <<< "$V"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "short=$y.$m.$(printf '%d%02d' "$d" "$n")" >> "$GITHUB_OUTPUT"
+
+      - name: Gather the parts
+        run: |
+          xcodebuild -version
+          curl -sSL -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip -d "$RUNNER_TEMP"
+          ios/prepare.sh
+          cd ios && "$RUNNER_TEMP/xcodegen/bin/xcodegen"
+
+      # a release is code that was checked when it was pushed: only pack it
+      - name: Build for the simulator
+        if: github.event_name != 'release'
+        run: |
+          xcodebuild -project ios/Curator.xcodeproj -scheme Curator -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO -derivedDataPath build/sim \
+            CODE_SIGN_IDENTITY=- build > sim.log 2>&1 || { grep -E "error:|Error|failed" sim.log | head -40; tail -40 sim.log; exit 1; }
+
+      - name: Start it and look
+        if: github.event_name != 'release'
+        run: python3 ios/check.py build/sim/Build/Products/Debug-iphonesimulator/Curator.app shots
+
+      - name: Keep the pictures on their own branch
+        if: always() && github.event_name != 'release'
+        run: |
+          [ -d shots ] || exit 0
+          cd shots && for f in *.png; do sips -Z 1400 "$f" > /dev/null; done
+          git init -q && git checkout -q -b ios-screens && git add -A
+          git -c user.name=builder -c user.email=builder@users.noreply.github.com commit -qm "What the simulators showed (${GITHUB_SHA::8})"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ios-screens
+
+      - name: Build for the device
+        run: |
+          xcodebuild -project ios/Curator.xcodeproj -scheme Curator -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dev CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            MARKETING_VERSION=${{ steps.v.outputs.short }} CURRENT_PROJECT_VERSION=${{ steps.v.outputs.short }} \
+            build > dev.log 2>&1 || { grep -E "error:|Error|failed" dev.log | head -40; tail -40 dev.log; exit 1; }
+          mkdir Payload && cp -R build/dev/Build/Products/Release-iphoneos/Curator.app Payload/
+          zip -qry "TheCurator-${{ steps.v.outputs.version }}.ipa" Payload
+          ls -la *.ipa; A=Payload/Curator.app
+          plutil -p $A/Info.plist | grep -E "Version|Identifier|MinimumOS|BackgroundModes|audio"; ls $A | head -40; ls $A/Frameworks | wc -l
+          lipo -archs $A/Curator $A/Frameworks/Python.framework/Python; find $A -name '*.so' | head -3; du -sh $A
+          python3 ios/source.py "TheCurator-${{ steps.v.outputs.version }}.ipa" "${{ steps.v.outputs.version }}" "${{ steps.v.outputs.short }}" > altstore.json
+
+      - uses: actions/upload-artifact@v4
+        with: {name: "TheCurator-${{ steps.v.outputs.version }}-iphone", path: "*.ipa"}
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "TheCurator-${{ steps.v.outputs.version }}.ipa" altstore.json --clobber

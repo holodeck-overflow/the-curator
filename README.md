@@ -34,6 +34,23 @@ once to allow installs from your browser). The app checks for new releases and o
 The Android app is built by GitHub from this repository (`android/` and the shared code at the top level),
 so the desktop and the phone always run the same curator.
 
+## iPhone and iPad
+
+The same Curator, running on the phone itself (iOS 16 or later). Apple doesn't let apps like this into the App Store, so
+you sign it with your own Apple ID, using a free tool on your computer:
+
+1. Install [AltStore](https://altstore.io) or [Sideloadly](https://sideloadly.io) on your PC or Mac, and connect the phone.
+2. Download **TheCurator-<version>.ipa** from the [latest release](https://github.com/holodeck-overflow/the-curator/releases/latest)
+   and open it with that tool. In AltStore you can add this source instead, so it offers new versions by itself:
+   `https://github.com/holodeck-overflow/the-curator/releases/latest/download/altstore.json`
+3. On the phone, allow it under Settings, General, VPN & Device Management, and turn on Developer Mode if iOS asks.
+
+With a free Apple ID, Apple makes the signature run out after 7 days; AltStore can renew it over Wi-Fi while your computer
+is on. With a paid developer account it lasts a year. Songs, playlists and settings stay when you renew or update.
+
+Songs play straight from the player on iOS, so they carry on with the screen locked. The equaliser, crossfade and even
+volume aren't available there. The app is built by GitHub from `ios/` and the shared code at the top level.
+
 ## Sharing and Wi-Fi sync
 
 - **Share a playlist:** a short code (`curator2:…`, about 11 characters a song) or a QR code to scan. Your

@@ -45,3 +45,9 @@ backups/
 *.bak
 *.damaged-*
 *.tmp
+ios/app/
+ios/app_packages/
+ios/python.tgz
+ios/Python.xcframework/
+ios/Curator.xcodeproj/
+ios/Curator/Info.plist
