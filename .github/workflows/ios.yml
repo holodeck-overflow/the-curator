@@ -76,7 +76,7 @@ jobs:
           zip -qry "TheCurator-${{ steps.v.outputs.version }}.ipa" Payload
           ls -la *.ipa; A=Payload/Curator.app
           plutil -p $A/Info.plist | grep -E "Version|Identifier|MinimumOS|BackgroundModes|audio"; ls $A | head -40; ls $A/Frameworks | wc -l
-          lipo -archs $A/Curator $A/Frameworks/Python.framework/Python; find $A -name '*.so' | head -3; du -sh $A
+          lipo -archs $A/Curator; lipo -archs $A/Frameworks/Python.framework/Python; find $A -name '*.so' | head -3; du -sh $A
           python3 ios/source.py "TheCurator-${{ steps.v.outputs.version }}.ipa" "${{ steps.v.outputs.version }}" "${{ steps.v.outputs.short }}" > altstore.json
 
       - uses: actions/upload-artifact@v4
