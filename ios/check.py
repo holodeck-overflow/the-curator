@@ -90,7 +90,7 @@ for i, dev in enumerate(phones[:1] + pads[:1]):
         up(60)
         time.sleep(25)
         sim("io", u, "screenshot", f"{SHOTS}/{name}-home.png", check=False)
-        ck(f"{name}: playlists are read", len(json.loads(get("/api/signals", 20))["signals"]) == len(SAMPLE))
+        ck(f"{name}: playlists are read", len(json.loads(get("/api/signals", 20))) == len(SAMPLE))
         page = json.loads(get("/api/seen", 20))
         ck(f"{name}: with no errors, playlists and all", not page.get("errors"), page)
         # asleep and back again: the curator still answers
