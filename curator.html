@@ -163,7 +163,7 @@
   .fq .qa{display:flex;gap:18px;margin-top:18px}.fq .fs b{font-size:14px;white-space:normal}.fq .tl4{display:flex;margin:0 0 20px}.fq .tl4 span{width:84px;height:84px;border-radius:8px;background:#1b1815 center/cover;box-shadow:0 0 0 3px #0c0a09}.fq .tl4 span+span{margin-left:-20px}
   .first .fq .say{font-size:24px;font-weight:300;line-height:1.3;color:var(--ink);margin:0 0 22px;max-width:22em}.fq .go{all:unset;cursor:pointer;padding:12px 20px;border-radius:10px;background:var(--ink);color:#111}.fq .go:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
   .fs .c img{grid-area:1/1;width:100%;height:100%;object-fit:cover;border-radius:8px;opacity:0;transition:opacity .25s}.fs .c img.on{opacity:1}
-  .fs b,.fs small{display:block;font-weight:400;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fs b{margin-top:8px}.fs small{color:var(--mute);font-size:12px}
+  .fs b,.fs small{display:block;font-weight:400;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fs b{margin-top:8px}.fs .nw{opacity:.75;margin-top:1px}.fs small{color:var(--mute);font-size:12px}
   .first.busy .fr,.first.busy form,.first.busy .fmore,.fbig{display:none}
   .first.busy .fbig[hidden]{display:none!important}.first.busy{align-items:center}.first.busy .fbig{display:block;justify-self:center;width:min(100%,420px);aspect-ratio:1;border-radius:12px;background:#1b1815 center/cover;box-shadow:0 24px 80px rgba(0,0,0,.6)}
   body.fresh .htop,body.fresh .hsum,body.fresh .hviews,body.fresh .albums,body.fresh .recent,body.fresh .liked,body.fresh .browse,body.fresh .branches{display:none!important}
@@ -2408,7 +2408,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-23.1';
+const PAGE_VERSION = '2026-12-23.2';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -3122,6 +3122,7 @@ async function fillWall(w, more) {
   let t = [], failed = false;
   try { t = await wallTiles(w, more || !w.picks.length ? WALL : WALL - w.picks.length); } catch (e) { failed = true; if (live(w) && w.turn === turn) oops(e, () => live(w) && fillWall(w, more)); }
   if (!live(w) || w.turn !== turn) return;                     // you've moved on, or changed your mind
+  if (!t.length && !w.tiles.length && w.news) { w.busy = false; w.waiting = 0; drawWall(w); w.box.querySelector('.wg').append(el('p', 'wp none', failed ? 'Couldn’t look just now. Try again in a moment.' : 'Nothing new here in the last year. Try other filters, or “Show others” to look around different songs.')); return; }
   if (!t.length && !w.tiles.length) t = nextStarters(WALL);                       // nothing to show: covers picked by hand instead
   else if (!t.length && !failed) toast(w.kind === 'browse' ? 'That’s everyone nearby. Change the filters, or tap a cover to look around it.' : 'That’s everyone nearby. Tap a cover to look around it.');
   t.forEach(x => w.seen.add(x.artist)); w.busy = false; w.waiting = 0;
@@ -3130,10 +3131,12 @@ async function fillWall(w, more) {
   drawWall(w);
 }
 function wallTile(w, x) {
-  const b = coverTile(x, x.artist, / plays?$/.test(x.why || '') ? x.why : x.title), on = w.picks.includes(x);
+  const b = coverTile(x, x.artist, x.out ? x.title : / plays?$/.test(x.why || '') ? x.why : x.title), on = w.picks.includes(x);
   b.title = x.title + (x.why ? '\n' + x.why : ''); b.setAttribute('aria-label', name(x)); b.setAttribute('aria-pressed', on); b.classList.toggle('on', on);
+  if (x.out) b.append(el('small', 'nw', (x.young ? 'New band · ' : '') + x.kind + ', ' + monthOf(x.out)));
   b.onclick = () => tapWall(w, x, b); return withLike(withSound(b, x), x);
 }
+const monthOf = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
 async function tapWall(w, x, b) {
   const i = w.picks.indexOf(x), on = i < 0;
   if (on && w.picks.length >= 4) { toast('Four is the most. Tap one again to drop it.'); return; }
@@ -3156,7 +3159,12 @@ function drawWall(w) {
   const box = w.box, back = keepHead(w); if (hearing && box.contains(hearing.b)) hush(); box.innerHTML = ''; box.hidden = false; if (w === wall) $('first').classList.add('walled');
   const top = el('div', 'frh wt'), words = el('div'), acts = el('span', 'frb'), g = el('div', 'wg'), page = w.kind === 'browse';
   const said = w.line && w.line[0].toUpperCase() + w.line.slice(1) + '.';
-  if (page) {
+  if (page && w.news && !w.likes) {
+    const who = [...new Set(w.around.map(l => l.split(' — ')[0]))].slice(0, 4);
+    words.append(el('h2', null, 'New releases' + (w.line ? ', ' + w.line : '') + '.'), el('p', 'wp', w.waiting ? 'Looking through what came out in the last year. This can take a minute.' : `Out in the last twelve months${who.length ? ', near ' + andList(who) : ''}. ${w.fresh ? 'Artists you don’t have yet.' : 'Your own artists too.'} Tap up to four to generate from them.`));
+    if (!w.waiting && w.tiles.length > 3) { const k = textLink('', () => keepNews(w)); k.classList.add('keepn'); acts.append(k); }
+    acts.append(textLink('Show others', () => { if (w.busy) return; w.ask = browseAsk(w); w.tiles = [...w.picks]; fillWall(w); }));
+  } else if (page) {
     const who = a => andList([...new Set(a.map(l => l.split(' — ')[0]))]), others = w.around.filter(l => !w.yours.includes(l)), from = !w.around.length ? '' : !others.length ? 'artists you love: ' + who(w.yours) : who(others) + (w.yours.length ? ', and from your own favourites ' + who(w.yours) : '');
     words.append(el('h2', null, w.likes ? 'What you’ve liked here.' : said || 'Have a look around.'), el('p', 'wp', w.likes ? 'Each is a nudge until you hear it to the end or keep it in a playlist. Then it counts like a thumbs up.' : from && !w.waiting ? `Looking around ${from}. Tap up to four to pull it their way and generate from them.` : 'Tap up to four to pull it their way and generate from them.'));
     acts.append(w.likes ? textLink('Save them as a playlist', keepLikes) : textLink('Show others', () => { if (w.busy) return; w.ask = browseAsk(w); w.tiles = [...w.picks]; fillWall(w); }));
@@ -3175,6 +3183,7 @@ function drawWall(w) {
 function drawBar(w) {
   const n = w.picks.length, start = n ? w.picks.map(labelOf) : w.ask.answers || [], page = w.kind === 'browse';
   const more = w.box.querySelector('.wmore button'); if (more) { more.textContent = w.busy ? 'Finding more…' : 'Show more'; more.disabled = !!w.busy; }
+  const kn = w.box.querySelector('.keepn'); if (kn) kn.textContent = n ? `Save ${n === 1 ? 'this one' : 'these ' + n} as a playlist` : 'Save as a playlist';
   if (dockWall() !== w) return; dock.w = w; const bar = $('wbar'); bar.innerHTML = ''; bar.classList.toggle('led', !!n);
   const t = el('span', 'wn', n ? w.picks.map(x => x.artist).join(', ') : w.waiting ? 'Finding covers…' : start.length ? (page ? 'A mix of the filters above, or tap covers to lead it' : 'A mix of all your answers, or tap covers to lead it') : 'Nothing tapped yet'); t.setAttribute('role', 'status');
   const rr = el('span', 'wr'); rr.setAttribute('role', 'group'); rr.setAttribute('aria-label', 'How far to go'); rr.append(el('span', null, 'How far?'));
@@ -4938,7 +4947,7 @@ const timeNow = () => { const h = new Date().getHours(), d = new Date().getDay()
 const dockWall = () => $('browse').getClientRects().length ? bw : $('wall').getClientRects().length ? wall : null;
 function dock() {
   const w = dockWall(), b = $('wbar'); if (w && dock.w !== w) return drawBar(w);
-  b.hidden = !w || !(w.picks.length || w.ask.answers?.length);           // nothing to generate from yet: no panel
+  b.hidden = !w || !(w.picks.length || (w.ask.answers?.length && !w.news));           // nothing to generate from yet: no panel
   document.body.classList.toggle('genbar', !b.hidden); layFloats();
 }
 { const ro = new ResizeObserver(dock); ['browse', 'wall', 'wbar', 'mini'].forEach(id => ro.observe($(id), { box: 'border-box' })); }
@@ -4952,7 +4961,7 @@ function browseAsk(w) {
   const f = chosen(w), per = f.length > 2 ? 1 : f.length === 2 ? 2 : 3, mix = a => [...a].sort(() => Math.random() - .5);
   // a genre is where to look; the rest then lean it: one song between them, their tags and their years
   const songs = w.on.Genre ? [...mix(f[0][3]).slice(0, 3), ...mix(f.slice(1).filter(x => !x[4]).flatMap(x => x[3])).slice(0, 1)] : f.flatMap(x => mix(x[3]).slice(0, per));
-  return { browse: true, fresh: w.fresh, answers: songs.slice(0, 4), tags: [...new Set(f.flatMap(x => x[2]))].slice(0, 5), years: f.find(x => x[4])?.[4] };
+  return { browse: true, fresh: w.fresh, answers: songs.slice(0, 4), tags: [...new Set(f.flatMap(x => x[2]))].slice(0, 5), years: f.find(x => x[4])?.[4], ...(w.news && { new: true }) };
 }
 function browseReset(w) {
   const f = chosen(w), order = ['Mood', 'Genre', 'Sound', 'Time', 'Era'].map(k => w.on[k] && FILTERS[k].find(x => x[0] === w.on[k])).filter(Boolean);
@@ -4964,13 +4973,14 @@ function openBrowse() {
 }
 function setFilter(w, k, n) {
   if (w.on[k] === n) delete w.on[k]; else w.on[k] = n;
+  if (k === 'Era' && w.on.Era) w.news = false;                       // an era, or this year: one or the other
   w.seen = new Set(w.picks.map(x => x.artist)); w.tiles = [...w.picks]; w.likes = false; browseReset(w); fillWall(w);
 }
 function browseHead(w) {
   const head = el('div', 'bh'), pills = el('div', 'bp'), row = el('div', 'bo');
   const pill = (label, on, f, more = {}) => { const b = textLink(label, f); b.classList.toggle('on', on); Object.entries(more).forEach(([k, v]) => b.setAttribute(k, v)); return b; };
   Object.keys(FILTERS).forEach(k => { const b = pill(w.on[k] ? `${k}: ${w.on[k]}` : k, !!w.on[k], () => { w.row = w.row === k ? '' : k; drawHead(w, k); }, { 'aria-expanded': w.row === k }); b.dataset.k = k; b.classList.toggle('open', w.row === k); pills.append(b); });
-  pills.append(el('span', 'gap'), pill('New to me', w.fresh, () => { w.fresh = !w.fresh; setFilter(w, '', ''); }, { 'aria-pressed': w.fresh, title: 'Only artists you don’t have yet' }));
+  pills.append(el('span', 'gap'), pill('New releases', !!w.news, () => { w.news = !w.news; if (w.news) { delete w.on.Era; if (w.row === 'Era') w.row = ''; } setFilter(w, '', ''); }, { 'aria-pressed': !!w.news, title: 'Out in the last twelve months, by people making music now' }), pill('New to me', w.fresh, () => { w.fresh = !w.fresh; setFilter(w, '', ''); }, { 'aria-pressed': w.fresh, title: 'Only artists you don’t have yet' }));
   const n = [...wallLikes.values()].filter(x => x.state !== 'no').length;
   if (n) pills.append(pill(`Your likes · ${n}`, !!w.likes, () => { w.likes = !w.likes; w.row = ''; drawWall(w); }, { 'aria-pressed': !!w.likes }));
   if (w.row && !w.likes) {
@@ -5023,6 +5033,11 @@ function withLike(w, x) {
     { label: 'Go to ' + x.artist, icon: '', act: () => openArtist(x.artist) }, '-',
     { label: 'Never play ' + x.artist + '…', icon: '⊘', act: () => blockArtist(x.artist) }] }));
   return w;
+}
+async function keepNews(w) {
+  const from = (w.picks.length ? w.picks : w.tiles.slice(0, 12)).map(x => ({ artist: x.artist, title: x.title, why: x.why }));
+  try { const r = await api('/api/wall-keep', { songs: from }), busy = aud.dataset.id && !aud.paused; await refresh(busy ? undefined : r.file); undo = () => openPlaylist(signals.find(s => s.file === r.file)); toast(`Saved ${r.songs} new song${r.songs > 1 ? 's' : ''} as ${r.title}. ${busy ? 'Open it to download them' : 'They’re downloading'}`, 'Open', false, 'kiss', { song: from[0] }); }
+  catch (e) { oops(e); }
 }
 async function keepLikes() {
   try { const r = await api('/api/wall-keep', {}), busy = aud.dataset.id && !aud.paused; await refresh(busy ? undefined : r.file); await loadLikes(); if (bw) drawWall(bw); undo = () => openPlaylist(signals.find(s => s.file === r.file)); toast(`Saved ${r.songs} song${r.songs > 1 ? 's' : ''} as ${r.title}. ${busy ? 'Open it to download ' + (r.songs > 1 ? 'them' : 'it') : (r.songs > 1 ? 'They’re' : 'It’s') + ' downloading'}`, 'Open', false, 'dlstack'); }

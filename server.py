@@ -71,7 +71,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.23.1"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.23.2"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -3380,6 +3380,7 @@ import updater as curator_updater        # noqa: E402  (updater.py: new versions
 import extras as curator_extras          # noqa: E402  (extras.py: recent plays, volume levels, share codes, Last.fm)
 import history as curator_history        # noqa: E402  (history.py: your listening from before the Curator)
 import wall as curator_wall              # noqa: E402  (wall.py: covers to start from, around your answers)
+import fresh as curator_fresh            # noqa: E402  (fresh.py: who near your taste just put something out)
 GAINS = curator_extras.Gains(DATA / "gains.json")
 LASTFM = curator_extras.LastFM(settings, save_settings, DATA / "scrobble-queue.json")
 
@@ -3654,6 +3655,71 @@ def the_wall():
     return _wall[0]
 
 
+def the_fresh():
+    return curator_fresh.Fresh(the_wall(), curator_threads.MusicBrainz(DATA / "cache" / "musicbrainz"), DATA / "cache")
+
+
+def fresh_file():
+    return DATA / "cache" / f"fresh-{profiles_data()['active']}.json"
+
+
+def shown(t):
+    """A new-release tile as the page gets it."""
+    return {k: t[k] for k in ("artist", "title", "art", "why", "album", "out", "kind", "young", "first", "record") if k in t}
+
+
+def fresh_ready(skip, known, n):
+    """What was gathered (and listened to) ahead of time for this profile, if it's from the last day and a half."""
+    kept = read_json(fresh_file(), {})
+    if time.time() - (kept.get("at") or 0) > 36 * 3600:
+        return None
+    no = {curator_engine.norm(a) for a in skip}
+    tiles = [t for t in kept.get("tiles") or [] if curator_engine.norm(t["artist"]) not in no and song_key(f"{t['artist']} — {t['title']}") not in known]
+    return {"tiles": tiles[:n], "around": kept["around"], "yours": kept["around"]} if len(tiles) >= min(n, 8) else None
+
+
+def gather_fresh():
+    """Quietly, once a day: new releases near what this profile loves, the ones that sound most like it first."""
+    sigs, at = all_signals(), fresh_file()
+    around = wall_yours(sigs, [], None, 8)
+    if len(around) < 3:
+        return False                                     # too little to go by yet
+    artists = sorted({t["artist"] for s in sigs for t in s["tracks"] if t["artist"] and not t["removed"]} | {s["source"].split(" — ")[0] for s in sigs if s["sourceId"]})
+    known = {song_key(t["label"]) for s in sigs for t in s["tracks"]}
+    tiles = the_fresh().build(answers=around, skip=artists + blocked_artists(), n=30, known=known, limit=260, seconds=150)
+    prof = EARS.profile(loved_ids(sigs)) if not ANDROID else None
+    if prof and len(tiles) >= 6:
+        EARS.score(tiles, prof, limit=30, seconds=240)
+        place = {id(t): 1 - i / len(tiles) + 1.2 * (t.get("sound") or 0) for i, t in enumerate(tiles)}
+        tiles.sort(key=lambda t: -place[id(t)])
+        for t in tiles:
+            if (t.get("sound") or 0) > .35:
+                t["why"] += " · sounds like what you keep"
+    if tiles:
+        store.write_json(at, {"at": time.time(), "around": around, "tiles": [shown(t) for t in tiles]})
+        for t in tiles[:18]:
+            name_cover(t["art"], t["artist"], t["title"], t["album"])
+            cover_ahead(t["art"], -1)
+    print(f"New releases: {len(tiles)} near your taste.")
+    return bool(tiles)
+
+
+def fresh_ahead():
+    time.sleep(150)
+    tried = {}
+    while True:
+        try:
+            f = fresh_file()
+            old = time.time() - (read_json(f, {}).get("at") or 0) > 20 * 3600
+            quiet = time.time() - PLAYING[0] > 60 and not gen["running"]
+            if old and quiet and time.time() - tried.get(f.name, 0) > 6 * 3600 and internet():
+                tried[f.name] = time.time()
+                gather_fresh()
+        except Exception as e:
+            print("New releases:", e)
+        time.sleep(120)
+
+
 def wall_genre(text):
     """Songs to start any genre from: artists people on MusicBrainz file under it, and the ones the Curator already knows."""
     t = clean(text, 40).strip()
@@ -3693,7 +3759,7 @@ def wall_view(d):
     if d.get("browse"):                                  # the wall as a page of its own: some songs of yours to look around too
         sigs = all_signals()
         if not loved:
-            around = wall_yours(sigs, d.get("tags") or [], years, 2 if answers else 4)
+            around = wall_yours(sigs, d.get("tags") or [], years, 2 if answers else 6 if d.get("new") else 4)
         artists = {t["artist"] for s in sigs for t in s["tracks"] if t["artist"] and not t["removed"]} | {s["source"].split(" — ")[0] for s in sigs if s["sourceId"]}
         known = {song_key(t["label"]) for s in sigs for t in s["tracks"]} | {song_key(s["source"]) for s in sigs} | {song_key(l) for l in wall_liked()}
         if d.get("fresh"):
@@ -3709,6 +3775,18 @@ def wall_view(d):
     def found(t):                                        # its cover starts coming while the rest of the wall is still being gathered
         name_cover(t["art"], t["artist"], t["title"], t.get("album", ""))
         cover_ahead(t["art"])
+    if d.get("new"):                                     # only what came out in the last year
+        try:
+            if not answers and not loved and not d.get("tags") and not d.get("seen") and d.get("fresh") and (kept := fresh_ready(skip, known, n)):
+                return kept
+            own = [] if d.get("fresh") else [a for a, _ in Counter(e["label"].split(" — ")[0] for e in thread_evidence(sigs) if e["weight"] > 0).most_common(40)
+                                             if curator_engine.norm(a) not in {curator_engine.norm(x) for x in skip}]
+            tiles = the_fresh().build(answers=kw["answers"], loved=loved, tags=kw["tags"], skip=skip, own=own, n=n, known=known, found=found)
+        except OSError:
+            raise ValueError("Couldn't reach the music catalogue. Check the internet and try again.")
+        for t in tiles:
+            name_cover(t["art"], t["artist"], t["title"], t["album"])
+        return {"tiles": [shown(t) for t in tiles], "around": loved or answers + around, "yours": around}
     if d.get("warm"):
         if len(answers) >= 3:                            # by now most of this wall will be on the real one
             kw["found"] = found
@@ -4234,7 +4312,14 @@ def wall_like(d):
 
 @store.locked
 def wall_keep(d=None):
-    """The songs liked on the wall and not yet in a playlist, as a playlist of their own."""
+    """The songs liked on the wall and not yet in a playlist, as a playlist of their own. With songs: those, the new releases on show."""
+    if (d or {}).get("songs"):
+        rows = [{"artist": clean(x.get("artist"), 120), "title": clean(x.get("title"), 200), "score": .5, "why": clean(x.get("why"), 200) or "A new release."}
+                for x in d["songs"][:24] if isinstance(x, dict) and x.get("artist") and x.get("title")]
+        if not rows:
+            raise ValueError("There's nothing here to keep yet.")
+        n = next_number()
+        return keep_rows(numbered("New releases", n), n, rows, "New releases near your taste", f"{len(rows)} songs from records that just came out, near what you love.")
     have = {song_key(t["label"]) for s in all_signals() for t in s["tracks"]}
     songs = [l for l, _, st in reversed(wall_weights(all_signals())) if st != "no" and song_key(l) not in have][:40]
     if not songs:
@@ -4242,9 +4327,13 @@ def wall_keep(d=None):
     n = next_number()
     name = numbered("From Discover", n)
     rows = [{"artist": l.split(" — ", 1)[0], "title": l.split(" — ", 1)[1], "score": .5, "why": "You liked it in Discover."} for l in songs]
-    text = curator_engine.note_text(name, n, "Songs you liked in Discover", "", "what you liked in Discover", "",
-                                    [f"Your own pick of {len(rows)} songs from Discover."], rows, made_stamp(),
-                                    lambda l: "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(l), mix=songs[:4])
+    return keep_rows(name, n, rows, "Songs you liked in Discover", f"Your own pick of {len(rows)} songs from Discover.")
+
+
+def keep_rows(name, n, rows, called, took):
+    text = curator_engine.note_text(name, n, called, "", called[0].lower() + called[1:], "", [took], rows, made_stamp(),
+                                    lambda l: "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(l),
+                                    mix=[f"{x['artist']} — {x['title']}" for x in rows[:4]])
     text = text.replace("grown_by: curator engine", "grown_by: you", 1).replace(", generated by the Curator from a mix: S", ": s", 1)
     path = SIGNALS / file_name(name)
     store.write(path, text)
@@ -5498,6 +5587,7 @@ def main():
     threading.Thread(target=check_updates, daemon=True).start()
     threading.Thread(target=startup_check, daemon=True).start()
     threading.Thread(target=keep_covers, daemon=True).start()
+    threading.Thread(target=fresh_ahead, daemon=True).start()
     threading.Thread(target=backup_loop, daemon=True).start()
     threading.Thread(target=first_run_tools, daemon=True).start()
     if not ANDROID:

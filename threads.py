@@ -16,6 +16,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from datetime import date, timedelta
 from concurrent.futures import ThreadPoolExecutor
 
 from net import urlopen
@@ -170,6 +171,18 @@ class MusicBrainz:
             if n > 0 and a.get("name"):
                 out.append((a["name"], n))
         return sorted(out, key=lambda x: -x[1])
+
+    def newly(self, tag, today=None):
+        """Artists with a record filed under a style in the last year, and bands that began lately and are filed under it."""
+        t = tag_name(tag) or norm(tag)
+        forms = " OR ".join(f'tag:"{q(f)}"' for f in sorted({t, t.replace(" ", "-")}))
+        day = today or date.today()
+        week = day - timedelta(days=day.weekday())           # the same question all week, so its answer can be kept
+        d = self.get("/release-group/", query=f"({forms}) AND firstreleasedate:[{week - timedelta(days=365)} TO {week + timedelta(days=7)}]", limit=60) or {}
+        out = [(c.get("name") or (c.get("artist") or {}).get("name")) for g in d.get("release-groups") or [] for c in (g.get("artist-credit") or [])[:1] if isinstance(c, dict)]
+        d = self.get("/artist/", query=f"({forms}) AND begin:[{day.year - 7} TO {day.year}]", limit=40) or {}
+        out += [a.get("name") for a in d.get("artists") or []]
+        return list(dict.fromkeys(n for n in out if n and norm(n) != "various artists"))
 
     def artist_by_id(self, mbid, name=""):
         k = "artist:" + mbid
