@@ -45,18 +45,26 @@ jobs:
           ios/prepare.sh
           cd ios && "$RUNNER_TEMP/xcodegen/bin/xcodegen"
 
+      # a release is code that was checked when it was pushed: only pack it
       - name: Build for the simulator
+        if: github.event_name != 'release'
         run: |
           xcodebuild -project ios/Curator.xcodeproj -scheme Curator -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO -derivedDataPath build/sim \
             CODE_SIGN_IDENTITY=- build > sim.log 2>&1 || { grep -E "error:|Error|failed" sim.log | head -40; tail -40 sim.log; exit 1; }
 
       - name: Start it and look
+        if: github.event_name != 'release'
         run: python3 ios/check.py build/sim/Build/Products/Debug-iphonesimulator/Curator.app shots
 
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: ios-screens, path: shots, if-no-files-found: ignore}
+      - name: Keep the pictures on their own branch
+        if: always() && github.event_name != 'release'
+        run: |
+          [ -d shots ] || exit 0
+          cd shots && for f in *.png; do sips -Z 1400 "$f" > /dev/null; done
+          git init -q && git checkout -q -b ios-screens && git add -A
+          git -c user.name=builder -c user.email=builder@users.noreply.github.com commit -qm "What the simulators showed (${GITHUB_SHA::8})"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ios-screens
 
       - name: Build for the device
         run: |
@@ -66,7 +74,9 @@ jobs:
             build > dev.log 2>&1 || { grep -E "error:|Error|failed" dev.log | head -40; tail -40 dev.log; exit 1; }
           mkdir Payload && cp -R build/dev/Build/Products/Release-iphoneos/Curator.app Payload/
           zip -qry "TheCurator-${{ steps.v.outputs.version }}.ipa" Payload
-          ls -la *.ipa
+          ls -la *.ipa; A=Payload/Curator.app
+          plutil -p $A/Info.plist | grep -E "Version|Identifier|MinimumOS|BackgroundModes|audio"; ls $A | head -40; ls $A/Frameworks | wc -l
+          lipo -archs $A/Curator $A/Frameworks/Python.framework/Python; find $A -name '*.so' | head -3; du -sh $A
           python3 ios/source.py "TheCurator-${{ steps.v.outputs.version }}.ipa" "${{ steps.v.outputs.version }}" "${{ steps.v.outputs.short }}" > altstore.json
 
       - uses: actions/upload-artifact@v4
