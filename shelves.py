@@ -61,6 +61,8 @@ def records(rows, kinds=("album",)):
 def first_year(firsts, title, year=""):
     """The year a record first came out. firsts: from MusicBrainz (first_records). Only ever earlier than the catalogue says."""
     y = ((firsts or {}).get(key(title)) or (None,))[0]
+    if str(year) == "1970" and y:                            # the catalogue's way of saying it doesn't know
+        return str(y)
     return str(y) if y and (not str(year).isdigit() or y < int(year)) else str(year or "")
 
 

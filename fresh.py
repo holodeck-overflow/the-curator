@@ -58,7 +58,7 @@ def new_record(albums, today=None, months=12, own=False, title=""):
     if not late or len(late) > 9:                            # more than nine in a year is a catalogue, not a band
         return None
     sure = [x for x in late if title and norm(tidy(x[1]["title"])) == norm(tidy(title))]
-    years = sorted(int(d[:4]) for d, a in rows if not reissue(a["title"]))
+    years = sorted(int(d[:4]) for d, a in rows if not reissue(a["title"]) and d != "1970-01-01")      # that one means "not known"
     while len(years) > 2 and years[1] - years[0] > 15:       # one early date far before the rest is a mistake
         years.pop(0)
     first = years[0] if years else today.year

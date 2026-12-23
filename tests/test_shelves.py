@@ -11,7 +11,7 @@ m = A.records([rec(1, "In Dreams", "2019-01-01"), rec(2, "In Dreams (Deluxe Edit
 ck("one of each, plainest edition, no best-ofs or live or Christmas", [(a["id"], a["fans"], a["release_date"]) for a in m.values()] == [(1, 99, "2007-01-01")], m)
 ck("a record that only exists as an anniversary edition still counts", [A.bare(a["title"]) for a in A.records([rec(1, "The Velvet Underground & Nico (45th Anniversary)", "2012-01-01"), rec(2, "Rumours - Super Deluxe", "2013-01-01")]).values()] == ["The Velvet Underground & Nico", "Rumours"])
 f = {A.key("Mystery Girl"): (1989, True), A.key("Later"): (2020, True)}
-ck("the first year, only ever earlier", A.first_year(f, "Mystery Girl (Expanded Edition)", "2007") == "1989" and A.first_year(f, "Later", "2001") == "2001" and A.first_year({}, "X", "2007") == "2007" and A.first_year(None, "X", "") == "")
+ck("the first year, only ever earlier", A.first_year(f, "Mystery Girl (Expanded Edition)", "2007") == "1989" and A.first_year(f, "Later", "2001") == "2001" and A.first_year({}, "X", "2007") == "2007" and A.first_year(None, "X", "") == "" and A.first_year(f, "Mystery Girl", "1970") == "1989")
 # MusicBrainz
 asked = []
 RG = {"release-group-count": 4, "release-groups": [{"title": "In Dreams", "primary-type": "Single", "first-release-date": "1962-02"}, {"title": "In Dreams", "primary-type": "Album", "first-release-date": "1963-07"},
