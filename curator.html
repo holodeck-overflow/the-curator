@@ -171,6 +171,7 @@
   .browse{display:none}body.wallview .browse{display:block}body.searching .browse{display:none!important}body.wallview .grid,body.wallview .liked,body.wallview .recent,body.wallview .albums,body.wallview .branches,body.wallview #delLink{display:none}
   .bh{margin:0 0 30px}.bp,.bo{display:flex;flex-wrap:wrap;gap:6px}.bp .gap{flex:1}.bo{margin-top:14px}
   .bh button{all:unset;cursor:pointer;padding:7px 13px;border-radius:999px;font-size:13px;white-space:nowrap;border:1px solid var(--faint);color:var(--mute)}.bh button:hover{color:var(--ink)}.bh .bp .open{color:var(--ink);border-color:rgba(244,241,236,.4)}.bh button.on{background:rgba(244,241,236,.17);color:var(--ink);border-color:transparent}.bh .bp .open.on{border-color:rgba(244,241,236,.4)}
+  .bo.two{max-width:max-content;display:grid;grid-auto-flow:column;grid-template-rows:auto auto;justify-content:start}.bo.two button{text-align:center}@media(max-width:900px){.bo.two{display:flex;max-width:none}}
   .bo button{border-color:transparent;background:rgba(255,255,255,.05)}.bh button:focus-visible,.wmore button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
   .browse .wbar{max-width:none}.first .wall .wp,.browse .wp{line-height:1.5}.wmore{display:flex;justify-content:center;margin:32px 0 8px}.wmore button{all:unset;cursor:pointer;padding:11px 22px;border-radius:999px;border:1px solid var(--faint);font-size:14px}.wmore button:hover{border-color:rgba(244,241,236,.4)}.wmore button:disabled{opacity:.5;cursor:default}
   .browse .frb button{white-space:nowrap}
@@ -2415,7 +2416,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-23.3';
+const PAGE_VERSION = '2026-12-23.4';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -3115,9 +3116,22 @@ function closeWall() { hush(); wall = null; $('wall').hidden = true; $('wall').i
 async function wallTiles(w, n) {
   const loved = w.picks.map(labelOf);
   if (w.kind === 'songs' && !loved.length) return nextStarters(n);
-  const r = await api('/api/wall', { ...w.ask, loved, history: w.kind === 'history', seen: [...w.seen], n });
+  const turn = Math.random().toString(36).slice(2), stop = w.news && !loved.length && w.waiting ? showFound(w, turn) : null; let r;
+  try { r = await api('/api/wall', { ...w.ask, loved, history: w.kind === 'history', seen: [...w.seen], n, turn }); } finally { stop?.(); }
   if (r.around && !loved.length) { w.around = r.around; w.yours = r.yours || []; }
   return r.tiles;
+}
+/* new releases take a while to look through: each cover takes its place as it's found */
+function showFound(w, turn) {
+  const mine = w.turn; let t, on = true;
+  const look = async () => {
+    let r; try { r = await api('/api/wall-found?turn=' + turn); } catch { r = { tiles: [] }; }
+    if (!on || !live(w) || w.turn !== mine) return;
+    const g = w.box.querySelector('.wg'), have = new Set(w.tiles.map(x => x.artist));
+    if (g) r.tiles.filter(x => !have.has(x.artist)).forEach(x => { const slot = g.querySelector('.fs.wait'); if (!slot) return; w.tiles.push(x); w.waiting--; slot.replaceWith(wallTile(w, x)); });
+    t = setTimeout(look, 700);
+  };
+  t = setTimeout(look, 900); return () => { on = false; clearTimeout(t); };
 }
 function openWall(kind) {
   wall = { kind, box: $('wall'), tiles: [], picks: [], seen: new Set(), reach: '', ask: kind === 'quiz' ? quizAsk() : {}, line: kind === 'quiz' ? quizLine() : '', called: kind === 'quiz' ? quizName() : '' };
@@ -3134,8 +3148,8 @@ async function fillWall(w, more) {
   else if (!t.length && !failed) toast(w.kind === 'browse' ? 'That’s everyone nearby. Change the filters, or tap a cover to look around it.' : 'That’s everyone nearby. Tap a cover to look around it.');
   t.forEach(x => w.seen.add(x.artist)); w.busy = false; w.waiting = 0;
   if (more) { w.tiles.push(...t); const g = w.box.querySelector('.wg'); if (g && !w.likes) { t.forEach(x => g.append(wallTile(w, x))); drawBar(w); return; } }
-  else if (t.length) w.tiles = [...w.picks, ...t];
-  drawWall(w);
+  else if (t.length) { const shown = new Set(w.tiles.map(x => x.artist)); w.tiles = w.news ? [...w.tiles, ...t.filter(x => !shown.has(x.artist))] : [...w.picks, ...t]; }     // what came early stays where it is
+  const playing = hearing && w.box.contains(hearing.b) && hearing; drawWall(w, playing);
 }
 function wallTile(w, x) {
   const b = coverTile(x, x.artist, x.out ? x.title : / plays?$/.test(x.why || '') ? x.why : x.title), on = w.picks.includes(x);
@@ -3162,13 +3176,13 @@ async function tapWall(w, x, b) {
     setTimeout(() => { if (!live(w) || !old.isConnected) return; const n = wallTile(w, w.tiles[k]); n.classList.add('out'); old.replaceWith(n); n.offsetWidth; n.classList.remove('out'); }, 300);
   });
 }
-function drawWall(w) {
-  const box = w.box, back = keepHead(w); if (hearing && box.contains(hearing.b)) hush(); box.innerHTML = ''; box.hidden = false; if (w === wall) $('first').classList.add('walled');
+function drawWall(w, playing) {
+  const box = w.box, back = keepHead(w), kept = playing && playing.b.closest('.fw'); if (hearing && box.contains(hearing.b) && !kept) hush(); box.innerHTML = ''; box.hidden = false; if (w === wall) $('first').classList.add('walled');
   const top = el('div', 'frh wt'), words = el('div'), acts = el('span', 'frb'), g = el('div', 'wg'), page = w.kind === 'browse';
   const said = w.line && w.line[0].toUpperCase() + w.line.slice(1) + '.';
   if (page && w.news && !w.likes) {
     const who = [...new Set(w.around.map(l => l.split(' — ')[0]))].slice(0, 4);
-    words.append(el('h2', null, 'New releases' + (w.line ? ', ' + w.line : '') + '.'), el('p', 'wp', w.waiting ? 'Looking through what came out in the last year. This can take a minute.' : `Out in the last twelve months${who.length ? ', near ' + andList(who) : ''}. ${w.fresh ? 'Artists you don’t have yet.' : 'Your own artists too.'} Tap up to four to generate from them.`));
+    words.append(el('h2', null, 'New releases' + (w.line ? ', ' + w.line : '') + '.'), el('p', 'wp', w.waiting ? 'Looking through what came out in the last year. Covers appear as they’re found.' : `Out in the last twelve months${who.length ? ', near ' + andList(who) : ''}. ${w.fresh ? 'Artists you don’t have yet.' : 'Your own artists too.'} Tap up to four to generate from them.`));
     if (!w.waiting && w.tiles.length > 3) { const k = textLink('', () => keepNews(w)); k.classList.add('keepn'); acts.append(k); }
     acts.append(textLink('Show others', () => { if (w.busy) return; w.ask = browseAsk(w); w.tiles = [...w.picks]; fillWall(w); }));
   } else if (page) {
@@ -3181,7 +3195,7 @@ function drawWall(w) {
     acts.append(textLink('Show others', () => { if (!w.busy) fillWall(w); }), textLink(w.kind === 'quiz' ? 'Start again' : 'Back', w.kind === 'history' ? () => showHistory() : quizAgain));
   }
   top.append(words, acts); g.setAttribute('aria-busy', !!w.waiting);
-  (w.likes ? w.liked = likedTiles().map(x => w.picks.find(p => labelOf(p) === labelOf(x)) || x) : w.waiting ? w.picks : w.tiles).forEach(x => g.append(wallTile(w, x)));
+  (w.likes ? w.liked = likedTiles().map(x => w.picks.find(p => labelOf(p) === labelOf(x)) || x) : w.waiting ? w.picks : w.tiles).forEach(x => { const f = wallTile(w, x); g.append(kept && playing.t === name(x) ? kept : f); });
   if (w.waiting && !w.likes) for (let i = 0; i < w.waiting; i++) { const f = el('span', 'fs wait'); f.append(el('span', 'c'), el('b', null, '\u00a0'), el('small', null, '\u00a0')); g.append(f); }
   if (page) box.append(browseHead(w));
   box.append(top, g); back(); if (page && !w.likes) { const m = el('div', 'wmore'); m.append(textLink('Show more', () => { if (w.busy) return; w.ask = browseAsk(w); fillWall(w, true); })); box.append(m); }
@@ -5073,7 +5087,7 @@ function browseHead(w) {
       box.oninput = fill; box.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); lookGenre(w, box.value); } else if (e.key === 'Escape' && box.value) { e.stopPropagation(); box.value = ''; fill(); } };
       box.disabled = !!genreWait; fill(); row.append(box, list);
     }
-    head.append(pills, row);
+    row.classList.toggle('two', w.row === 'Mood'); head.append(pills, row);
   } else head.append(pills);
   return head;
 }

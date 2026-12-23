@@ -10,7 +10,7 @@ rec = lambda i, t, d, fans=10, kind="album": {"id": i, "title": t, "release_date
 m = A.records([rec(1, "In Dreams", "2019-01-01"), rec(2, "In Dreams (Deluxe Edition)", "2007-01-01", 99), rec(3, "In Dreams: Greatest Hits", "1987-01-01"), rec(4, "Live at the Roxy", "1990-01-01"), rec(5, "Merry Christmas", "1990-01-01"), rec(6, "Oh", "1990-01-01", kind="single")])
 ck("one of each, plainest edition, no best-ofs or live or Christmas", [(a["id"], a["fans"], a["release_date"]) for a in m.values()] == [(1, 99, "2007-01-01")], m)
 ck("a record that only exists as an anniversary edition still counts", [A.bare(a["title"]) for a in A.records([rec(1, "The Velvet Underground & Nico (45th Anniversary)", "2012-01-01"), rec(2, "Rumours - Super Deluxe", "2013-01-01")]).values()] == ["The Velvet Underground & Nico", "Rumours"])
-f = {A.key("Mystery Girl"): 1989, A.key("Later"): 2020}
+f = {A.key("Mystery Girl"): (1989, True), A.key("Later"): (2020, True)}
 ck("the first year, only ever earlier", A.first_year(f, "Mystery Girl (Expanded Edition)", "2007") == "1989" and A.first_year(f, "Later", "2001") == "2001" and A.first_year({}, "X", "2007") == "2007" and A.first_year(None, "X", "") == "")
 # MusicBrainz
 asked = []
@@ -24,8 +24,8 @@ def fetch(url):
     return {"artists": [{"id": "orb", "name": "Roy Orbison"}]} if "Orbison" in url else {"artists": [{"id": "near", "name": "Near One"}]} if "Near" in url else {"artists": [{"id": "z", "name": "Someone Else"}]}
 T.MusicBrainz._fetch = lambda self, url: fetch(url); nap = time.sleep; time.sleep = lambda s: None
 mb = T.MusicBrainz(S.DATA / "cache" / "mbx")
-ck("albums before singles and demos of the same name", mb.first_years("Roy Orbison", A.key) == {A.key("In Dreams"): 1963, A.key("Mystery Girl"): 1989})
-ck("someone it doesn't know", mb.first_years("Nobody", A.key) == {})
+ck("albums before singles and demos of the same name", mb.first_records("Roy Orbison", A.key) == {A.key("In Dreams"): (1963, True), A.key("Mystery Girl"): (1989, True)})
+ck("someone it doesn't know", mb.first_records("Nobody", A.key) == {})
 # the catalogue
 NAMES = ["Roy Orbison", "Holy Motors", "Near One", "Near Two", "Got Already", "Relaxing Piano Music", "Turned Down", "Huge Box"]
 ALB = {0: [rec(10, "In Dreams", "2019-01-01", 50), rec(11, "Mystery Girl", "2007-01-01", 900), rec(12, "Crying", "2006-01-01", 700), rec(13, "Greatest Hits", "1990-01-01", 9999)],
@@ -63,6 +63,7 @@ d = S.albums_root() / "Roy Orbison" / "Mystery Girl (2007)"; d.mkdir(parents=Tru
 store.write_json(d / "album.json", {"deezer": 11, "artist": "Roy Orbison", "title": "Mystery Girl", "year": "2007", "added": "2026-12-20", "tracks": [{"n": 1, "title": "You Got It", "artist": "Roy Orbison", "id": "OOOOOOOOOO1", "feel": "love"}]}, keep=False)
 S._wall[:] = [W]; S._mb[:] = [(time.time(), mb)]; S.cover_ahead = lambda *a: None
 class F:
+    def mine(self, a, known): return []
     def build(self, **k): return [{"artist": "Brand New", "title": "Single One", "art": "https://cdn-images.dzcdn.net/images/cover/z/500x500-000000-80-0-0.jpg", "why": "Album: Hello, Oct 2026 · near Holy Motors", "album": "Hello", "out": "2026-10-16", "kind": "Album", "young": True, "record": 901}, 
                                    {"artist": "One Song", "title": "S", "art": "https://cdn-images.dzcdn.net/images/cover/y/500x500-000000-80-0-0.jpg", "why": "Single: S, Oct 2026", "album": "S", "out": "2026-10-16", "kind": "Single", "record": 902}]
 S.the_fresh = lambda: F()
@@ -78,7 +79,7 @@ ck("why a new one is there", next(x for x in R["new"] if x["title"] == "Hello")[
 n0 = len(asked); S.shelves_view(); ck("kept for the day", len(asked) == n0 and not S._shelving[S.profile_now()]["on"])
 S.shelf_no({"artist": "Near One", "album": "Classic", "on": True}); S.shelf_no({"artist": "Roy Orbison", "album": "Crying", "on": True}); R = S.shelves_view()["rows"]
 ck("not for me: gone, and in a note", "Classic" not in T_("evening") and "Crying" not in T_("deep") and "- Near One — Classic" in store.read(S.SIGNALS / S.PASSED_NOTE), R)
-k = S.read_json(S.shelves_file(), {}); k["at"] = 1; store.write_json(S.shelves_file(), k); S._shelving.clear(); v = S.shelves_view(); ck("yesterday's rows stay up while today's are found", not v["busy"] and v["rows"]["evening"], v)
+k = S.read_json(S.shelves_file(), {}); k["at"] = 1; assert k["v"] == 2; store.write_json(S.shelves_file(), k); S._shelving.clear(); v = S.shelves_view(); ck("yesterday's rows stay up while today's are found", not v["busy"] and v["rows"]["evening"], v)
 while S._shelving[S.profile_now()]["on"]: nap(.05)
 R = S.shelves_view()["rows"]; ck("an artist you turned down doesn't come back; one of yours can, with another album", not [x for x in R["evening"] if x["artist"] == "Near One"] and T_("deep").count("In Dreams") == 1, R)
 S.shelf_no({"artist": "Near One", "album": "Classic", "on": False}); ck("undo", "Classic" not in store.read(S.SIGNALS / S.PASSED_NOTE)); ck("the note isn't a playlist", len(S.all_signals()) == 1)

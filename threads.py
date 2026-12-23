@@ -80,17 +80,18 @@ class MusicBrainz:
     """MusicBrainz's public API, politely: about one request a second, backing off when it asks us to slow
     down, cached on disk for a month and kept in the knowledge base for 90 days."""
 
+    lock, last = threading.Lock(), 0.0
+
     def __init__(self, cache_dir, fetch=None, kb=None):
         self.cache = Path(cache_dir)
         self.cache.mkdir(parents=True, exist_ok=True)
         self.fetch = fetch or self._fetch
         self.kb = kb
-        self.lock = threading.Lock()
-        self.last = 0.0
         self.calls = 0
         self.failed = []                 # what couldn't be read this run, for the note
         self.misses = {}                 # 'search' / 'lookup' -> failures in a row
-        self.down = set()                # services that stopped answering this run: don't keep waiting on them
+        self.down = {}                   # services that stopped answering, and when: don't keep waiting on them
+        self.patience = None             # seconds until one that's down is tried again; None: not in this run
         self.mem = {}
 
     def _fetch(self, url):
@@ -111,14 +112,14 @@ class MusicBrainz:
         except (OSError, ValueError):
             pass
         kind = "search" if path.endswith("/") else "lookup"
-        if kind in self.down:
+        if kind in self.down and (self.patience is None or time.time() - self.down[kind] < self.patience):
             return None
         for attempt in range(3):
-            with self.lock:
-                wait = self.last + 1.2 - time.time()
+            with MusicBrainz.lock:                           # one a second for the whole app, not for each part of it
+                wait = MusicBrainz.last + 1.2 - time.time()
                 if wait > 0:
                     time.sleep(wait)
-                self.last = time.time()
+                MusicBrainz.last = time.time()
             self.calls += 1
             try:
                 data = self.fetch(url)
@@ -139,7 +140,7 @@ class MusicBrainz:
             return data
         self.misses[kind] = self.misses.get(kind, 0) + 1
         if self.misses[kind] >= 2:                         # busy or unreachable: go on with what's known
-            self.down.add(kind)
+            self.down[kind] = time.time()
         return None
 
     @staticmethod
@@ -173,19 +174,25 @@ class MusicBrainz:
         return sorted(out, key=lambda x: -x[1])
 
     def newly(self, tag, today=None):
-        """Artists with a record filed under a style in the last year, and bands that began lately and are filed under it."""
+        """[(artist, title)]: records filed under a style that first came out in the last year, and (with no title) bands that
+        began lately and are filed under it."""
         t = tag_name(tag) or norm(tag)
         forms = " OR ".join(f'tag:"{q(f)}"' for f in sorted({t, t.replace(" ", "-")}))
         day = today or date.today()
         week = day - timedelta(days=day.weekday())           # the same question all week, so its answer can be kept
         d = self.get("/release-group/", query=f"({forms}) AND firstreleasedate:[{week - timedelta(days=365)} TO {week + timedelta(days=7)}]", limit=60) or {}
-        out = [(c.get("name") or (c.get("artist") or {}).get("name")) for g in d.get("release-groups") or [] for c in (g.get("artist-credit") or [])[:1] if isinstance(c, dict)]
+        out = [(c.get("name") or (c.get("artist") or {}).get("name"), g.get("title") or "") for g in d.get("release-groups") or [] if not g.get("secondary-types")
+               for c in (g.get("artist-credit") or [])[:1] if isinstance(c, dict)]
         d = self.get("/artist/", query=f"({forms}) AND begin:[{day.year - 7} TO {day.year}]", limit=40) or {}
-        out += [a.get("name") for a in d.get("artists") or []]
-        return list(dict.fromkeys(n for n in out if n and norm(n) != "various artists"))
+        out += [(a.get("name"), "") for a in d.get("artists") or []]
+        seen = {}
+        for n, t in out:
+            if n and norm(n) != "various artists":
+                seen.setdefault(n, t)
+        return list(seen.items())
 
-    def first_years(self, name, key):
-        """{key(title): the year it first came out} for an artist's records, albums before singles of the same name.
+    def first_records(self, name, key):
+        """{key(title): (the year it first came out, is it a studio album)}, albums before singles of the same name.
         {} when they aren't known; None when MusicBrainz couldn't be reached."""
         d = self.get("/artist/", query=f'artist:"{q(name)}"', limit=8)
         if d is None:
@@ -197,7 +204,7 @@ class MusicBrainz:
         while at < 300:                                      # a hundred at a time; nearly everyone fits in one
             d = self.get("/release-group", artist=hits[0]["id"], limit=100, offset=at)
             if d is None:
-                return None if not out else {k: y for k, (_, y) in out.items()}
+                break
             rows = d.get("release-groups") or []
             for g in rows:
                 y, more = year(g.get("first-release-date")), g.get("secondary-types") or []
@@ -209,7 +216,7 @@ class MusicBrainz:
             at += 100
             if at >= (d.get("release-group-count") or 0) or not rows:
                 break
-        return {k: y for k, (_, y) in out.items()}
+        return {k: (y, not r[0] and not r[1]) for k, (r, y) in out.items()} if out or d is not None else None
 
     def artist_by_id(self, mbid, name=""):
         k = "artist:" + mbid

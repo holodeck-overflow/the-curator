@@ -13,11 +13,15 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from engine import COMPILATION, FILLER, LIVE, SEASONAL, norm, tidy
-from fresh import new_record, when
+from engine import FILLER, LIVE, norm, tidy
+from fresh import new_record, reissue, when
 
 EDITION = re.compile(r"\s*[\(\[][^)\]]*(deluxe|edition|remaster|expanded|version|anniversary|bonus|mono|stereo|legacy|reissue)[^)\]]*[\)\]]"
                      r"|\s+-\s+[^-]*(deluxe|remaster|anniversary|expanded)[^-]*$", re.I)
+
+
+# not albums in their own right, whatever the catalogue calls them
+NOT_ONE = re.compile(r"\blove songs\b|great songs|golden greats|& friends|and friends|philharmonic|symphony orchestra|\bmedley\b|instrumentals?\b|/", re.I)
 
 
 def bare(title):
@@ -26,7 +30,12 @@ def bare(title):
 
 
 def key(title):
-    return norm(bare(title)) or bare(title).lower()
+    t = bare(title).replace("²", " 2").replace("³", " 3")
+    return norm(t) or t.lower()
+
+
+def song_name(title):
+    return re.sub(r"\s*[\(\[][^)\]]*re-?record[^)\]]*[\)\]]", "", tidy(title), flags=re.I) or title
 
 
 def same(artist, title):
@@ -38,7 +47,7 @@ def records(rows, kinds=("album",)):
     out = {}
     for a in rows:
         t = bare(a.get("title"))
-        if a.get("record_type") not in kinds or not a.get("id") or COMPILATION.search(t) or LIVE.search(a["title"]) or SEASONAL.search(t):
+        if a.get("record_type") not in kinds or not a.get("id") or reissue(t) or LIVE.search(a["title"]) or NOT_ONE.search(t) or a.get("genre_id") == 98:
             continue
         k = key(t)
         was = out.get(k)
@@ -50,8 +59,8 @@ def records(rows, kinds=("album",)):
 
 
 def first_year(firsts, title, year=""):
-    """The year a record first came out. firsts: {key: year} from MusicBrainz. Only ever earlier than the catalogue says."""
-    y = (firsts or {}).get(key(title))
+    """The year a record first came out. firsts: from MusicBrainz (first_records). Only ever earlier than the catalogue says."""
+    y = ((firsts or {}).get(key(title)) or (None,))[0]
     return str(y) if y and (not str(year).isdigit() or y < int(year)) else str(year or "")
 
 
@@ -60,15 +69,23 @@ class Shelves:
         self.wall, self.dz, self.mb = wall, wall.dz, mb
 
     def firsts(self, artist):
-        """{key: the year each of their records first came out}"""
+        """{key: (the year it first came out, is it a studio album)} for each of their records; {} when it isn't known"""
         try:
-            return self.mb.first_years(artist, key) if self.mb else {}
+            return self.mb.first_records(artist, key) or {} if self.mb else {}
         except Exception as e:
             print("Album years:", e)
             return {}
 
-    def made(self, aid, kinds=("album",)):
-        return records(self.dz.data(f"/artist/{aid}/albums", limit=100), kinds)
+    def made(self, aid, artist, kinds=("album",)):
+        """What they made, with the year each first came out. Where MusicBrainz knows their albums, only the studio ones."""
+        out, firsts = records(self.dz.data(f"/artist/{aid}/albums", limit=100), kinds), self.firsts(artist)
+        real = {k for k, (_, studio) in firsts.items() if studio}
+        new = str(datetime.date.today().year - 1)
+        out = {k: a for k, a in out.items() if k in real or a["record_type"] == "ep"
+               or k not in firsts and (len(real) < 5 or (a["release_date"] or "9")[:4] >= new)}      # one it hasn't heard of is a repackaging, or very new
+        for a in out.values():
+            a["year"] = first_year(firsts, a["title"], (a.get("release_date") or "")[:4])
+        return out
 
     def card(self, a, artist, why, known=(), lengths=(7, 24)):
         """An album as the page shows it, with a song to hear it by: the most played one you don't have. None if it isn't
@@ -80,13 +97,8 @@ class Shelves:
         if not rows or not art or not lengths[0] <= n <= lengths[1]:
             return None
         song = max(rows, key=lambda t: (norm(f"{artist} {tidy(t['title'])}") not in known, not LIVE.search(t["title"]), (t.get("duration") or 0) >= 75, t.get("rank") or 0))
-        return {"id": a["id"], "artist": artist, "title": bare(a["title"]), "year": (a.get("release_date") or d.get("release_date") or "")[:4], "art": art,
+        return {"id": a["id"], "artist": artist, "title": bare(a["title"]), "year": a.get("year") or (a.get("release_date") or d.get("release_date") or "")[:4], "art": art,
                 "why": why, "song": tidy(song["title"]), "type": a.get("record_type") or "album", "preview": song.get("preview") or "", "dzid": song.get("id")}
-
-    def dated(self, cards):
-        for c in cards:
-            c["year"] = first_year(self.firsts(c["artist"]), c["title"], c["year"])
-        return cards
 
     # ---------------- go deeper
     def deep(self, loved, own=(), no=(), known=(), n=12, found=None):
@@ -100,7 +112,7 @@ class Shelves:
             hit = self.wall.find(artist)
             if not hit:
                 return None
-            made = self.made(hit["id"], ("album", "ep"))
+            made = self.made(hit["id"], artist, ("album", "ep"))
             left = {k: a for k, a in made.items() if same(artist, a["title"]) not in own and same(artist, a["title"]) not in no}
             on = {}
             for title, w, why in sorted(loved[artist], key=lambda x: -x[1])[:3]:
@@ -110,18 +122,18 @@ class Shelves:
                     if k in left:
                         on.setdefault(k, []).append((title, w, why))
             for k in sorted(on, key=lambda k: -sum(w for _, w, _ in on[k])):
-                songs = [f"“{tidy(t)}”" for t, _, _ in on[k][:2]]
+                songs = [f"“{song_name(t)}”" for t, _, _ in on[k][:2]]
                 c = self.card(left[k], artist, f"Has {' and '.join(songs)}, {on[k][0][2]}", known, (4, 24))
                 if c:
                     return c
             best = sorted((a for a in left.values() if a["record_type"] == "album"), key=lambda a: -(a.get("fans") or 0))
             title, _, why = max(loved[artist], key=lambda x: x[1])
             for a in best[:2]:
-                c = self.card(a, artist, f"By the artist of “{tidy(title)}”, {why}" if not have.get(norm(artist)) else f"More by {artist}, whose album you have", known)
+                c = self.card(a, artist, f"By the artist of “{song_name(title)}”, {why}" if not have.get(norm(artist)) else f"More by {artist}, whose album you have", known)
                 if c:
                     return c
             return None
-        return self.dated(self.gather(order[:n * 2], one, n, found))
+        return self.gather(order[:n * 2], one, n, found)
 
     # ---------------- worth a whole evening
     def evening(self, around, skip=(), own=(), no=(), known=(), n=12, found=None, today=None):
@@ -141,13 +153,13 @@ class Shelves:
         order = sorted(score, key=lambda k: -(score[k] + .5 * random.random()))
 
         def one(k):
-            made = [a for a in self.made(k).values() if same(who[k], a["title"]) not in own and same(who[k], a["title"]) not in no and (a.get("release_date") or "9")[:4] < since]
+            made = [a for a in self.made(k, who[k]).values() if same(who[k], a["title"]) not in own and same(who[k], a["title"]) not in no and (a["year"] or "9") < since]
             for a in sorted(made, key=lambda a: -(a.get("fans") or 0))[:2]:
                 c = self.card(a, who[k], "Near " + " and ".join(list(dict.fromkeys(via[k]))[:2]), known)
                 if c:
                     return c
             return None
-        return self.dated(self.gather(order[:n * 3], one, n, found))
+        return self.gather(order[:n * 3], one, n, found)
 
     # ---------------- new, by the artists you keep
     def lately(self, artists, own=(), no=(), known=(), n=8, today=None):
@@ -160,7 +172,7 @@ class Shelves:
                              name, f"{when(r['date'])} · by an artist you keep", known, (3, 30))
         return self.gather(artists, one, n)
 
-    def gather(self, keys, one, n, found=None, seconds=90):
+    def gather(self, keys, one, n, found=None, seconds=150):
         """The first n of them that turn out to have an album, in order, asking a few at a time."""
         out, keys, began = [], list(keys), time.time()
         with ThreadPoolExecutor(4) as ex:
