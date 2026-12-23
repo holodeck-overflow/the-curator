@@ -705,7 +705,7 @@
   .brn small{display:block;margin-top:2px;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
   .brn:focus-visible .bc,.brn[aria-pressed=true] .bc{outline:2px solid var(--ink);outline-offset:3px}
   .brtree.pick .brn:not(.lit),.brtree.pick path:not(.lit){opacity:.28}
-  .brinfo{position:sticky;bottom:34px;margin-top:20px;background:#141210;border:1px solid var(--faint);border-radius:12px;padding:16px 18px;max-width:680px}
+  .brinfo{position:sticky;bottom:calc(var(--base,0px) + 16px);margin-top:20px;background:#141210;border:1px solid var(--faint);border-radius:12px;padding:16px 18px;max-width:680px}
   .brinfo[hidden]{display:none}
   .brinfo p{margin:4px 0 0;color:var(--mute);font-size:13px;line-height:1.5}.brinfo p.trail{color:var(--ink);font-size:14px;margin:0;padding-right:28px}
   .brinfo .bracts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -995,7 +995,7 @@
       <button role="tab" id="vBranch" aria-selected="false">Constellations</button>
       <button role="tab" id="vRecent" aria-selected="false">Recent</button>
       <button role="tab" id="vAlbums" aria-selected="false">Albums</button>
-      <button role="tab" id="vWall" aria-selected="false">Starfield</button></div>
+      <button role="tab" id="vWall" aria-selected="false">Discover</button></div>
     <div class="first" id="first">
       <div class="fl">
         <button type="button" class="seekX" id="seekX">Back to your signals</button>
@@ -1005,7 +1005,7 @@
         <button type="button" class="fplay" id="firstPlay" hidden>Play these while you wait</button>
         <form id="firstForm"><span class="fa" id="firstArt" hidden></span><input id="firstIn" placeholder="Song and artist, or a link" aria-label="A song you love" autocomplete="off"><button type="submit" id="firstGo">Generate</button>
           <div class="finds" id="firstFinds" aria-live="polite"></div></form>
-        <div class="fmore"><span>Already have something?</span><button type="button" id="fHist">Bring your history</button><button type="button" id="fWall">Browse the starfield</button><button type="button" id="fCode">Add a share code</button><button type="button" id="fProf">Import a profile</button><button type="button" id="fSync">Sync another device</button><button type="button" id="fAlb">Download an album</button></div>
+        <div class="fmore"><span>Already have something?</span><button type="button" id="fHist">Bring your history</button><button type="button" id="fWall">Discover covers</button><button type="button" id="fCode">Add a share code</button><button type="button" id="fProf">Import a profile</button><button type="button" id="fSync">Sync another device</button><button type="button" id="fAlb">Download an album</button></div>
       </div>
       <div class="fr">
         <div id="firstQuiz"></div>
@@ -1018,7 +1018,7 @@
     <div class="branches" id="branches" role="tabpanel" aria-label="Where your signals came from"></div>
     <div class="liked" id="liked" role="tabpanel" aria-label="Liked songs"></div>
     <div class="recent" id="recent" role="tabpanel" aria-label="Recently played"></div>
-    <div class="browse wall" id="browse" role="tabpanel" aria-label="The starfield"></div>
+    <div class="browse wall" id="browse" role="tabpanel" aria-label="Discover"></div>
     <div class="albums" id="albums" role="tabpanel" aria-label="Albums">
       <form class="afind" id="afind"><input id="afindIn" type="search" placeholder="Find an artist to download their albums" autocomplete="off" aria-label="Find an artist">
         <button type="submit">Find</button></form>
@@ -2408,7 +2408,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-22.18';
+const PAGE_VERSION = '2026-12-23.1';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2840,11 +2840,13 @@ function layFloats() {
   const base = bars.length ? Math.round(H - Math.min(...bars.map(b => b.top))) : 0, g = seen(G), gh = g && G.childElementCount ? g.height : 0;
   const col = document.querySelector('.hwrap').getBoundingClientRect(), pad = parseFloat(getComputedStyle(document.querySelector('.hwrap')).paddingLeft);
   if (home) { R.setProperty('--cl', Math.round(col.left + pad) + 'px'); R.setProperty('--cr', Math.round(innerWidth - col.right + pad) + 'px'); }
-  document.body.classList.toggle('docked', !!base); R.setProperty('--dock', base + 10 + 'px');
+  // the page passes behind the play bar, as it always has; only where you generate from covers does it end above the panels
+  const docked = !!base && document.body.classList.contains('genbar');
+  document.body.classList.toggle('docked', docked); R.setProperty('--dock', base + 10 + 'px');
   let gb = 20; if (gh && home && bars.some(b => b.left < 20 + g.width + 12)) gb = base + 12;
   G.style.bottom = gb + 'px';
   const over = home && gh && col.left + pad < 20 + g.width;      // it reaches over the page itself
-  R.setProperty('--base', base + 'px'); R.setProperty('--end', (over ? Math.max(0, gb + gh - base) : 0) + 40 + 'px');
+  R.setProperty('--base', base + 'px'); R.setProperty('--end', Math.max(docked ? 0 : base, over ? gb + gh - (docked ? base : 0) : 0) + 40 + 'px');
   T.style.left = '';
   if (dialogOpen()) T.style.bottom = '16px';
   else if (home) {                                                                     // clear of the generating box: beside it if there's room, or above it
@@ -3199,8 +3201,8 @@ async function showHistory(h) {
   if (h.source) {
     const a = el('div', 'hin'), f = el('span', 'frh inl');
     f.append(textLink('Forget it', () => ask('Forget your history? Your signals stay as they are.', null, 'Forget it', async () => { showHistory(await api('/api/history', { action: 'forget' })); })));
-    a.append(btn('Show me the starfield', () => openWall('history'), true), f); box.append(a, el('p', null, 'Bringing in another replaces it.'));
-  } else box.append(el('p', null, 'The artists you’ve played most become a starfield to start from. They count as mild likes, and songs you already know won’t be suggested.'));
+    a.append(btn('Show me the covers', () => openWall('history'), true), f); box.append(a, el('p', null, 'Bringing in another replaces it.'));
+  } else box.append(el('p', null, 'The artists you’ve played most become covers to start from. They count as mild likes, and songs you already know won’t be suggested.'));
   const seg = el('div', 'hs'); [['lastfm', 'Last.fm'], ['listenbrainz', 'ListenBrainz']].forEach(([k, l]) => { const b = textLink(l, () => { histBy = k; showHistory(h); }); b.classList.toggle('on', histBy === k); b.setAttribute('aria-pressed', histBy === k); seg.append(b); });
   box.append(seg);
   if (histBy === 'lastfm' && !h.key) { const p = el('p', null, 'Last.fm needs a free key first. '), s = el('span', 'frh inl'); s.append(textLink('Add it in Settings', () => $('gear').click())); p.append(s); box.append(p); }
@@ -5036,7 +5038,7 @@ applyView = function () {
   if (!on) { if (hearing && $('browse').contains(hearing.b)) hush(); return; }
   document.body.classList.remove('likedview', 'recentview', 'albumview', 'branchview');
   ['vSig', 'vLiked', 'vRecent', 'vAlbums', 'vBranch'].forEach(id => { $(id).classList.remove('on'); $(id).setAttribute('aria-selected', false); });
-  $('htitle').textContent = 'The starfield'; openBrowse();
+  $('htitle').textContent = 'Discover'; openBrowse();
 };
 $('fWall').onclick = () => { browsing = true; renderHome(); setView('wall'); $('home').scrollTop = 0; };
 try { if (localStorage.getItem('curator-view') === 'wall') homeView = 'wall'; } catch {}

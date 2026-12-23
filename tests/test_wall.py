@@ -28,7 +28,7 @@ before = proof("Spain — I Lied"); like("Spain — I Lied"); ck("already hearte
 like("Bark — Woof"); like("Gone — Away"); ck("turned down or taken out in a playlist: that wins", state()["Bark — Woof"] == (0, "no") and state()["Gone — Away"] == (0, "no") and "Bark" not in taste(), state())
 like("Slowdive — Alison", False); ck("taken back", "Slowdive — Alison" not in state() and "Slowdive" not in taste())
 text = store.read(S.SIGNALS / S.WALL_NOTE); ck("a note you can read, that isn't a playlist", "- Codeine — D" in text and len(S.all_signals()) == 1 and S.profiles_list()["profiles"][0]["notes"] == 1, S.profiles_list())
-like("Low — Sunflower"); like("Grouper — Clearing"); r = S.wall_keep(); new = next(s for s in S.all_signals() if s["title"].startswith("From the starfield"))
+like("Low — Sunflower"); like("Grouper — Clearing"); r = S.wall_keep(); new = next(s for s in S.all_signals() if s["title"].startswith("From Discover"))
 ck("saved as a playlist: only those not in one, waiting to be found", [t["label"] for t in new["tracks"]] == ["Grouper — Clearing", "Low — Sunflower"] and all(t["pending"] for t in new["tracks"]) and len(new["mix"]) == 2 and r["songs"] == 2, new)
 ck("and now they count in full", state()["Low — Sunflower"] == (2, "sure"))
 try: S.wall_keep(); ck("nothing left to save", False)
