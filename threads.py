@@ -184,6 +184,33 @@ class MusicBrainz:
         out += [a.get("name") for a in d.get("artists") or []]
         return list(dict.fromkeys(n for n in out if n and norm(n) != "various artists"))
 
+    def first_years(self, name, key):
+        """{key(title): the year it first came out} for an artist's records, albums before singles of the same name.
+        {} when they aren't known; None when MusicBrainz couldn't be reached."""
+        d = self.get("/artist/", query=f'artist:"{q(name)}"', limit=8)
+        if d is None:
+            return None
+        hits = [a for a in d.get("artists") or [] if norm(a.get("name")) == norm(name) or norm(name) in {norm(x.get("name")) for x in a.get("aliases") or []}]
+        if not hits:
+            return {}
+        out, at = {}, 0
+        while at < 300:                                      # a hundred at a time; nearly everyone fits in one
+            d = self.get("/release-group", artist=hits[0]["id"], limit=100, offset=at)
+            if d is None:
+                return None if not out else {k: y for k, (_, y) in out.items()}
+            rows = d.get("release-groups") or []
+            for g in rows:
+                y, more = year(g.get("first-release-date")), g.get("secondary-types") or []
+                if y:
+                    rank = (g.get("primary-type") != "Album", bool(more), y)
+                    k = key(g.get("title"))
+                    if k not in out or rank < out[k][0]:
+                        out[k] = (rank, y)
+            at += 100
+            if at >= (d.get("release-group-count") or 0) or not rows:
+                break
+        return {k: y for k, (_, y) in out.items()}
+
     def artist_by_id(self, mbid, name=""):
         k = "artist:" + mbid
         if k in self.mem:

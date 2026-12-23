@@ -71,7 +71,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.23.2"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.23.3"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -1591,7 +1591,7 @@ def _get_album(aid, pid):
         man_path = dest / "album.json"
         old = read_json(man_path, {})
         known = {(t["n"]): t for t in old.get("tracks", []) if t.get("id")}
-        man = {"deezer": aid, "artist": artist, "title": a.get("title", ""), "year": year, "type": a.get("record_type", ""),
+        man = {"deezer": aid, "artist": artist, "title": a.get("title", ""), "year": year, **({"first": old["first"]} if "first" in old else {}), "type": a.get("record_type", ""),
                "cover": a.get("cover_xl") or a.get("cover_big") or "", "label": a.get("label", ""),
                "added": old.get("added") or datetime.now().isoformat(timespec="seconds"), "tracks": [],
                "owners": list(dict.fromkeys((album_owners(old) if old.get("tracks") else []) + [pid]))}
@@ -1617,6 +1617,7 @@ def _get_album(aid, pid):
             state(done=t["n"])
         missing = [t["title"] for t in man["tracks"] if not t["id"]]
         state(stage="Downloading", finished=True, error=("Couldn't find on YouTube: " + ", ".join(missing)) if missing else "")
+        threading.Thread(target=album_years, daemon=True).start()
     except Exception as e:
         state(stage="", finished=True, error=str(e) or "Something went wrong.")
 
@@ -1660,7 +1661,7 @@ def my_albums(everyone=False):
                           else "failed" if t.get("id") in bad else "missing" if t.get("id")
                           else "finding" if j and not j.get("finished") else "notfound")
         name_cover(m.get("cover"), m.get("artist", ""), m["tracks"][0]["title"], m.get("title", ""))
-        m.update(key=key, have=sum(1 for t in m["tracks"] if t["local"]), job=j,
+        m.update(key=key, year=m.get("first") or m.get("year", ""), have=sum(1 for t in m["tracks"] if t["local"]), job=j,
                  busy=bool(j and not j.get("finished")) or any(t["state"] in ("downloading", "queued") for t in m["tracks"]))
         out.append(m)
     out.sort(key=lambda m: m.get("added", ""), reverse=True)
@@ -3320,7 +3321,7 @@ def profiles_list():
     out = []
     for pid, p in d["profiles"].items():
         folder = Path(p["signals"])
-        n = sum(1 for f in folder.glob("*.md") if f.name not in (TASTE_NOTE, BLOCKED_NOTE, WALL_NOTE)) if folder.is_dir() else 0
+        n = sum(1 for f in folder.glob("*.md") if f.name not in (TASTE_NOTE, BLOCKED_NOTE, WALL_NOTE, PASSED_NOTE)) if folder.is_dir() else 0
         out.append({"id": pid, "name": p["name"], "signals": p["signals"], "inApp": str(DATA) in p["signals"], "notes": n})
     return {"active": d.get("active"), "profiles": out}
 
@@ -3381,6 +3382,7 @@ import extras as curator_extras          # noqa: E402  (extras.py: recent plays,
 import history as curator_history        # noqa: E402  (history.py: your listening from before the Curator)
 import wall as curator_wall              # noqa: E402  (wall.py: covers to start from, around your answers)
 import fresh as curator_fresh            # noqa: E402  (fresh.py: who near your taste just put something out)
+import shelves as curator_shelves
 GAINS = curator_extras.Gains(DATA / "gains.json")
 LASTFM = curator_extras.LastFM(settings, save_settings, DATA / "scrobble-queue.json")
 
@@ -3678,7 +3680,15 @@ def fresh_ready(skip, known, n):
     return {"tiles": tiles[:n], "around": kept["around"], "yours": kept["around"]} if len(tiles) >= min(n, 8) else None
 
 
+fresh_lock = threading.Lock()
+
+
 def gather_fresh():
+    with fresh_lock:                                     # the Albums page may be asking for the same thing
+        return _gather_fresh()
+
+
+def _gather_fresh():
     """Quietly, once a day: new releases near what this profile loves, the ones that sound most like it first."""
     sigs, at = all_signals(), fresh_file()
     around = wall_yours(sigs, [], None, 8)
@@ -3715,9 +3725,191 @@ def fresh_ahead():
             if old and quiet and time.time() - tried.get(f.name, 0) > 6 * 3600 and internet():
                 tried[f.name] = time.time()
                 gather_fresh()
+            f = shelves_file()
+            old = time.time() - (read_json(f, {}).get("at") or 0) > 20 * 3600
+            if old and time.time() - PLAYING[0] > 60 and not gen["running"] and time.time() - tried.get(f.name, 0) > 6 * 3600 and internet():
+                tried[f.name] = time.time()
+                gather_shelves(listen=True)
+            if internet():
+                album_years()
         except Exception as e:
             print("New releases:", e)
         time.sleep(120)
+
+
+# ---------------- albums to suggest, under your own on the Albums page (shelves.py)
+PASSED_NOTE = "Albums passed on.md"
+shelf_lock, gather_shelves_lock, _shelving, _mb, _years_tried = threading.Lock(), threading.Lock(), {}, [], {}
+
+
+def the_mb():
+    """One MusicBrainz between everything that asks about albums, so they share its one question a second. It starts
+    again after an hour, in case it had stopped answering."""
+    if not _mb or time.time() - _mb[0][0] > 3600:
+        _mb[:] = [(time.time(), curator_threads.MusicBrainz(DATA / "cache" / "musicbrainz"))]
+    return _mb[0][1]
+
+
+def the_shelves():
+    return curator_shelves.Shelves(the_wall(), the_mb())
+
+
+def shelves_file():
+    return DATA / "cache" / f"shelves-{profile_now()}.json"
+
+
+def passed_albums():
+    try:
+        return [l[2:].strip() for l in store.read(SIGNALS / PASSED_NOTE).splitlines() if l.startswith("- ") and " — " in l]
+    except OSError:
+        return []
+
+
+@store.locked
+def shelf_no(d):
+    """Not for me: {"artist", "album", "on"}. That album isn't suggested again, nor others by someone new to you."""
+    artist, album = clean(d.get("artist"), 120).replace("\n", " ").strip(), clean(d.get("album"), 200).replace("\n", " ").strip()
+    if not artist or not album:
+        raise ValueError("Which album?")
+    label = f"{artist} — {album}"
+    rows = [l for l in passed_albums() if l != label] + ([label] if d.get("on", True) else [])
+    SIGNALS.mkdir(parents=True, exist_ok=True)
+    store.write(SIGNALS / PASSED_NOTE,
+        "---\ntype: curator-passed-albums\ntags:\n  - music\n---\n\n# Albums passed on\n\n"
+        "Albums you said weren't for you. The Curator doesn't suggest them again, nor other albums by an artist you don't "
+        "have already. Delete a line to change your mind.\n\n" + "".join(f"- {l}\n" for l in rows))
+    return {"ok": True}
+
+
+def shelf_taste(sigs):
+    """What the rows start from: {artist: [(song, weight, why)]}, hearts on album songs included."""
+    loved = {}
+    for e in thread_evidence(sigs):
+        if e["weight"] >= 2 and " — " in e["label"]:
+            a, t = e["label"].split(" — ", 1)
+            loved.setdefault(a, []).append((t, e["weight"], e["why"] or "which you keep"))
+    for m in album_manifests():
+        for t in m["tracks"]:
+            if t["feel"] in ("love", "up"):
+                a, w = t.get("artist") or m["artist"], 3 if t["feel"] == "love" else 2
+                if song_key(f"{a} — {t['title']}") not in {song_key(f"{a} — {x[0]}") for x in loved.get(a, [])}:
+                    loved.setdefault(a, []).append((t["title"], w, "which you loved" if w == 3 else "which you gave a thumbs up"))
+    return loved
+
+
+def shelf_rows(rows):
+    """The rows without what has since been downloaded, passed on or blocked."""
+    same, n = curator_shelves.same, curator_engine.norm
+    mine, passed = album_manifests(), passed_albums()
+    have, ids = {same(m["artist"], m["title"]) for m in mine}, {m.get("deezer") for m in mine}
+    no, off = {same(*l.split(" — ", 1)) for l in passed}, {n(l.split(" — ")[0]) for l in passed}
+    blocked = {n(a) for a in blocked_artists()}
+    keep = lambda k, c: (c["id"] not in ids and same(c["artist"], c["title"]) not in have | no and n(c["artist"]) not in blocked
+                         and not (n(c["artist"]) in off and (k == "evening" or c.get("stranger"))))
+    return {k: [{x: c[x] for x in ("id", "artist", "title", "year", "art", "why", "song", "type") if x in c} for c in v if keep(k, c)]
+            for k, v in rows.items()}
+
+
+def shelves_view():
+    """GET /api/shelves: the three rows as they are, and whether they're still being gathered for the first time."""
+    pid, kept = profile_now(), read_json(shelves_file(), {})
+    old = time.time() - (kept.get("at") or 0) > 36 * 3600
+    with shelf_lock:
+        s = _shelving.setdefault(pid, {"on": False, "tried": 0})
+        if old and not s["on"] and time.time() - s["tried"] > 300 and not gen["running"]:
+            s.update(on=True, tried=time.time())
+
+            def run():
+                try:
+                    gather_shelves()
+                except Exception as e:
+                    print("Albums to suggest:", e)
+                finally:
+                    s["on"] = False
+            threading.Thread(target=run, daemon=True).start()
+        on = s["on"]
+    kept = read_json(shelves_file(), {})                     # read after "on", so "finished" always comes with all of it
+    return {"rows": shelf_rows(kept.get("rows") or {}), "busy": on and not kept.get("at")}
+
+
+def gather_shelves(listen=False):
+    """Find the three rows for this profile and keep them for the day. The first time, what's found shows as it comes."""
+    with gather_shelves_lock:
+        pid, f, sigs = profile_now(), shelves_file(), all_signals()
+        kept = read_json(f, {})
+        first_time = not kept.get("at")
+        if time.time() - (kept.get("at") or 0) < 3 * 3600:
+            return True
+        loved, mine, passed = shelf_taste(sigs), album_manifests(), passed_albums()
+        around = [l.split(" — ")[0] for l in wall_yours(sigs, [], None, 8)]
+        around += [m["artist"] for m in sorted(mine, key=lambda m: m.get("added") or "", reverse=True)[:3]]      # getting an album says something too
+        around = list(dict.fromkeys(around))
+        if not around:
+            return False                                     # nothing to go by yet
+        same = curator_shelves.same
+        no, own = {same(*l.split(" — ", 1)) for l in passed}, {same(m["artist"], m["title"]) for m in mine}
+        artists = {t["artist"] for s in sigs for t in s["tracks"] if t["artist"] and not t["removed"]} | {s["source"].split(" — ")[0] for s in sigs if s["sourceId"]}
+        artists |= {m["artist"] for m in mine} | {l.split(" — ")[0] for l in wall_liked()}
+        known = {song_key(t["label"]) for s in sigs for t in s["tracks"]} | {song_key(f"{t.get('artist') or m['artist']} — {t['title']}") for m in mine for t in m["tracks"]}
+        blocked = {curator_engine.norm(a) for a in blocked_artists()}
+        loved = {a: v for a, v in loved.items() if curator_engine.norm(a) not in blocked}
+        skip = sorted(artists) + blocked_artists() + [l.split(" — ")[0] for l in passed]
+        sh, rows, prof = the_shelves(), {}, EARS.profile(loved_ids(sigs)) if listen and not ANDROID else None
+
+        def put(k, cards, done=False):
+            rows[k] = list(cards)
+            for c in cards:
+                name_cover(c["art"], c["artist"], c["song"], c["title"])
+                cover_ahead(c["art"], -1)
+            if done or first_time:                           # yesterday's rows stay up until today's are whole
+                store.write_json(f, {"at": time.time() if done else 0, "rows": {r: [{x: y for x, y in c.items() if x not in ("preview", "dzid", "sound")} for c in v]
+                                                                                    for r, v in rows.items()}})
+        new = sh.lately(sorted(loved, key=lambda a: -sum(x[1] for x in loved[a]))[:40], own, no, known)
+        put("new", new)
+        there = {same(c["artist"], c["title"]) for c in new}     # an album is in one row only
+        put("deep", sh.deep(loved, own, no | there, known, found=lambda c: put("deep", c)))
+        ev = sh.evening(around, skip, own, no, known, n=18 if prof else 12, found=lambda c: put("evening", c))
+        if prof and len(ev) >= 6:                            # the ones that sound most like what you keep, first
+            EARS.score(ev, prof, limit=18, seconds=150)
+            place = {id(c): 1 - i / len(ev) + 1.2 * (c.get("sound") or 0) for i, c in enumerate(ev)}
+            ev.sort(key=lambda c: -place[id(c)])
+        put("evening", ev[:12])
+        if profile_now() == pid and time.time() - (read_json(fresh_file(), {}).get("at") or 0) > 36 * 3600:
+            gather_fresh()
+        for t in (read_json(fresh_file(), {}).get("tiles") or []) if profile_now() == pid else []:
+            if t.get("kind") in ("Album", "EP") and t.get("record") and same(t["artist"], t["album"]) not in own | no and curator_engine.norm(t["artist"]) not in blocked:
+                new.append({"id": t["record"], "artist": t["artist"], "title": curator_shelves.bare(t["album"]), "year": t["out"][:4], "art": t["art"], "song": t["title"],
+                            "type": t["kind"].lower(), "stranger": True,
+                            "why": " · ".join(["New band"] * bool(t.get("young")) + [curator_fresh.when(t["out"])] + t["why"].split(" · ")[1:])})
+        put("new", new[:18], True)
+        print(f"Albums to suggest: {', '.join(f'{len(v)} {k}' for k, v in rows.items())}.")
+        return True
+
+
+# ---------------- the year an album first came out: catalogues date many by their reissue
+@store.locked
+def set_first_year(path, first):
+    m = read_json(path, {})
+    if m.get("tracks"):
+        store.write_json(path, dict(m, first=first), keep=False)
+
+
+def album_years():
+    """Look up the first year of each album that hasn't got one yet."""
+    for m in album_manifests(True):
+        busy = album_jobs.get(m.get("deezer"))
+        if "first" in m or (busy and not busy.get("finished")) or time.time() - _years_tried.get(m["path"], 0) < 6 * 3600:
+            continue
+        _years_tried[m["path"]] = time.time()
+        firsts = the_mb().first_years(m["artist"], curator_shelves.key)
+        if firsts is not None:                               # it answered: an album it doesn't know keeps the catalogue's year
+            set_first_year(m["path"], curator_shelves.first_year(firsts, m["title"], m.get("year")))
+
+
+def disco_years(aid, name):
+    """{album id: year} for an artist's albums, where the catalogue gives a later one."""
+    firsts = the_mb().first_years(clean(name, 120), curator_shelves.key) or {}
+    return {str(a["id"]): y for a in album_list(aid) if (y := curator_shelves.first_year(firsts, a["title"], a["year"])) != a["year"]}
 
 
 def wall_genre(text):
@@ -5284,11 +5476,15 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(dict(gen))
         elif self.path.startswith("/api/seeds"):
             self.send_json(seed_suggestions(None if "all=1" in self.path else 6))
+        elif self.path.startswith("/api/shelves"):
+            self.send_json(shelves_view())
         elif self.path.startswith("/api/albums"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             try:
                 if "preview" in q:
                     self.send_json(album_preview(q["preview"][0]))
+                elif "years" in q:
+                    self.send_json(disco_years(q["years"][0], q.get("name", [""])[0]))
                 elif "artist" in q:
                     self.send_json(album_list(q["artist"][0]))
                 elif "q" in q:
@@ -5407,7 +5603,7 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/restore": restore_signal, "/api/generate-cancel": cancel_generate, "/api/relink": relink, "/api/song-options": song_options, "/api/right-song": right_song, "/api/find-records": find_records, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
                   "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action, "/api/feeling": read_feeling,
-                  "/api/album": get_album, "/api/album-retry": retry_album, "/api/art-set": set_art,
+                  "/api/album": get_album, "/api/shelf-no": shelf_no, "/api/album-retry": retry_album, "/api/art-set": set_art,
                   "/api/sync": sync_action, "/api/profile-export": export_profile,
                   "/api/profile-import": lambda d: import_profile_bytes(base64.b64decode(str(d.get("data") or "").split(",")[-1]))}
         fn = routes.get(self.path.split("?")[0])

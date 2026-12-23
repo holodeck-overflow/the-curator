@@ -472,6 +472,12 @@
   .acard .ab:hover,.acard .ab:focus-visible{border-color:rgba(244,241,236,.6)}
   .acard .ab[disabled]{cursor:default;color:var(--mute);border-color:transparent;padding-left:0}
   .aempty{color:var(--mute);font-size:13px;margin:0}
+  .shh{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin:46px 0 16px}.shh .ahead{margin:0}
+  .shh button,.shb .no{all:unset;cursor:pointer;color:var(--mute);font-size:12px;position:relative}.shh button:hover,.shb .no:hover{color:var(--ink)}
+  .shh button:focus-visible,.shb .no:focus-visible{outline:2px solid var(--ink);outline-offset:4px;border-radius:3px}
+  .srow .fw{display:flex}.srow .acard{flex:1}.srow .wy{font-size:12px;line-height:1.4;color:var(--mute);opacity:.8;margin-top:2px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  .shb{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;margin-top:auto;padding-top:4px}.shb .no{margin-top:6px;padding:6px 0}
+  @media(max-width:640px){.agrid.srow{display:flex;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none;margin:0 -16px;padding:2px 16px 4px;gap:14px}.srow::-webkit-scrollbar{display:none}.srow .fw{flex:none;width:min(44vw,180px);scroll-snap-align:center}}
   .rhead{color:var(--mute);font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin:22px 0 8px}
   .sthead{margin:14px 0 26px}.sthead b{display:block;font-size:34px;font-weight:300;letter-spacing:-.01em;margin-bottom:4px}.sthead span{display:block;color:var(--mute);font-size:13px;line-height:1.6}
   .stpair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:34px 48px;margin-bottom:34px}
@@ -838,8 +844,8 @@
   }
   /* fingers: everything you tap answers across at least 44 px, without looking any bigger */
   @media (pointer:coarse){
-    .ib,.crumb,.plname,.prof,.hviews button,.healthLink,.arlink,.toast button,.queue h4 button,.arMore,.arAct button,.ab,.apvGo,.gp .min,.gp .stop,.home .new,#newSig,#fxReset,.fx .fxdl button,.growbox .x,.coverbox button{position:relative!important}
-    .ib::after,.crumb::after,.plname::after,.prof::after,.hviews button::after,.healthLink::after,.arlink::after,.toast button::after,.queue h4 button::after,.arMore::after,.arAct button::after,.ab::after,.apvGo::after,.gp .min::after,.gp .stop::after,
+    .ib,.crumb,.plname,.prof,.hviews button,.healthLink,.arlink,.toast button,.queue h4 button,.arMore,.arAct button,.ab,.shh button,.shb .no,.apvGo,.gp .min,.gp .stop,.home .new,#newSig,#fxReset,.fx .fxdl button,.growbox .x,.coverbox button{position:relative!important}
+    .ib::after,.crumb::after,.plname::after,.prof::after,.hviews button::after,.healthLink::after,.arlink::after,.toast button::after,.queue h4 button::after,.arMore::after,.arAct button::after,.ab::after,.shh button::after,.shb .no::after,.apvGo::after,.gp .min::after,.gp .stop::after,
     #newSig::after,#fxReset::after,.fx .fxdl button::after,.growbox .x::after,.coverbox button::after,.gear::after,.apvX::after{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
     .profmenu button,.panel button,.menu button,.ctx button,.growbox .sug,.apvList button{min-height:44px;box-sizing:border-box}
     .profmenu button,.panel button,.ctx button{display:flex!important;align-items:center}
@@ -1026,6 +1032,7 @@
       <div id="adisco"></div>
       <div class="ahead" id="amineHead">Your albums</div>
       <div class="agrid" id="amine"></div>
+      <div id="shelves"></div>
     </div>
     <div class="results" id="results" aria-live="polite"></div>
   </div>
@@ -2408,7 +2415,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-23.2';
+const PAGE_VERSION = '2026-12-23.3';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -4492,7 +4499,7 @@ async function loadAlbums() {
   if (who !== profile.active) return;                    // you've moved to another profile since
   myAlbums = r;
   if (!signals.length && document.body.classList.contains('athome') && document.body.classList.contains('fresh') === !!myAlbums.length) renderHome();
-  renderMine();
+  renderMine(); shelfBtns();
   if (albumArtist) renderDisco();
   if (artistPage) artistPage.cards();
   clearTimeout(albumPoll);
@@ -4560,6 +4567,7 @@ async function pickArtist(a) {
   let r; try { r = await api('/api/albums?artist=' + a.id); } catch (e) { oops(e, () => pickArtist(a)); return; }
   if (albumArtist?.id !== a.id) return;
   albumArtist.list = Array.isArray(r) ? r : []; renderDisco();
+  firstYears(albumArtist.list, a.id, a.name).then(ch => { if (ch && albumArtist?.id === a.id) renderDisco(); });
 }
 function renderDisco() {
   const a = albumArtist; if (!a?.list) return;
@@ -4568,23 +4576,88 @@ function renderDisco() {
   if (!a.list.length) { const p = document.createElement('p'); p.className = 'aempty'; p.textContent = 'No albums or EPs listed for this artist.'; box.appendChild(p); return; }
   box.appendChild(discoGrid(a.list));
 }
+/* the catalogue dates many albums by their reissue: put in the year each first came out, once that's known */
+async function firstYears(rows, id, who) {
+  if (!rows.length) return false;
+  let y; try { y = await api('/api/albums?years=' + id + '&name=' + encodeURIComponent(who)); } catch { return false; }
+  const ch = rows.filter(x => y[x.id] && y[x.id] !== x.year); ch.forEach(x => { x.year = y[x.id]; });
+  if (ch.length) rows.sort((p, q) => (q.year || '').localeCompare(p.year || ''));
+  return !!ch.length;
+}
+/* Download album, or how that's going */
+function albumBtn(al, word = 'Download album') {
+  const mine = myAlbums.find(m => m.deezer === al.id);
+  const b = document.createElement('button'); b.className = 'ab';
+  if (mine && mine.have === mine.tracks.length) { b.textContent = 'In your albums'; b.disabled = true; }
+  else if (mine && mine.busy) { b.textContent = mine.job?.stage && !mine.job.finished ? 'Finding songs…' : `Downloading ${mine.have}/${mine.tracks.length}`; b.disabled = true; }
+  else { b.textContent = mine ? `Get the rest (${mine.tracks.length - mine.have})` : word;
+    b.onclick = async () => { b.disabled = true; b.textContent = 'Starting…';
+      try { await api('/api/album', { id: al.id }); toast(`Getting ${al.title}. It will appear in Your albums as it downloads.`, null, false, 'dlstack'); } catch (e) { oops(e, () => b.onclick()); b.disabled = false; b.textContent = word; return; }
+      setTimeout(loadAlbums, 800); }; }
+  return b;
+}
 function discoGrid(rows) {
   const g = document.createElement('div'); g.className = 'agrid';
   rows.forEach(al => {
-    const mine = myAlbums.find(m => m.deezer === al.id);
-    const b = document.createElement('button'); b.className = 'ab';
-    if (mine && mine.have === mine.tracks.length) { b.textContent = 'In your albums'; b.disabled = true; }
-    else if (mine && mine.busy) { b.textContent = mine.job?.stage && !mine.job.finished ? 'Finding songs…' : `Downloading ${mine.have}/${mine.tracks.length}`; b.disabled = true; }
-    else { b.textContent = mine ? `Get the rest (${mine.tracks.length - mine.have})` : 'Download album';
-      b.onclick = async () => { b.disabled = true; b.textContent = 'Starting…';
-        try { await api('/api/album', { id: al.id }); toast(`Getting ${al.title}. It will appear in Your albums as it downloads.`, null, false, 'dlstack'); } catch (e) { oops(e, () => b.onclick()); b.disabled = false; b.textContent = 'Download album'; return; }
-        setTimeout(loadAlbums, 800); }; }
+    const mine = myAlbums.find(m => m.deezer === al.id), b = albumBtn(al);
     const sub = [al.year, al.type === 'ep' ? 'EP' : ''].filter(Boolean).join(' · ');
     const { c } = albumCard(al.coverSmall || al.cover, al.title, sub, mine?.have ? () => openAlbumOrPeek(mine) : () => previewAlbum(al, b), b);
     g.appendChild(c);
   });
   return g;
 }
+/* ---------- albums to suggest, in three rows under your own. One line of each at a time */
+const SHELVES = [['new', 'New near your taste'], ['deep', 'Go deeper'], ['evening', 'Worth a whole evening']];
+let shelves = { who: null, rows: {}, at: {}, busy: false, asked: 0 }, shelfPoll = null, shelfBs = [];
+async function loadShelves(again) {
+  const who = profile.active; clearTimeout(shelfPoll);
+  if (shelves.who !== who) { shelves = { who, rows: {}, at: {}, busy: false, asked: 0 }; renderShelves(); }
+  if (!again && !shelves.busy && Date.now() - shelves.asked < 600000 && Object.values(shelves.rows).some(l => l.length)) return;
+  let r; try { r = await api('/api/shelves'); } catch { return; }
+  if (who !== profile.active || shelves.who !== who) return;
+  const first = !Object.values(shelves.rows).some(l => l.length), was = shelves.busy; shelves.busy = r.busy; shelves.asked = Date.now(); let ch = first || was !== r.busy;
+  SHELVES.forEach(([k]) => {                              // a row that's on screen only grows: nothing moves under your hand
+    const have = shelves.rows[k] || [], now = r.rows[k] || [];
+    if (!have.length || !(again || was)) { if (now.length || have.length) { shelves.rows[k] = now; ch = true; } }
+    else { const ids = new Set(have.map(x => x.id)), more = now.filter(x => !ids.has(x.id)); now.forEach(x => { const h = have.find(y => y.id === x.id); if (h && h.year !== x.year) { h.year = x.year; ch = true; } }); if (more.length) { have.push(...more); ch = true; } }
+  });
+  if (ch) renderShelves();
+  if (r.busy) shelfPoll = setTimeout(() => { if (homeView === 'albums' && !document.hidden) loadShelves(true); else shelves.asked = 0; }, 3000);
+}
+const shelfWide = () => { const g = el('div', 'agrid'); g.style.visibility = 'hidden'; $('shelves').append(g); const c = getComputedStyle(g).gridTemplateColumns.split(' ').length; g.remove(); return Math.max(2, c); };
+function renderShelves() {
+  const box = $('shelves'); if (!box.offsetParent) return;
+  if (hearing && box.contains(hearing.b)) hush();
+  const swipe = innerWidth <= 640, n = shelves.wide = shelfWide(), left = [...box.querySelectorAll('.srow')].map(g => [g.dataset.k, g.scrollLeft]);
+  box.innerHTML = ''; shelfBs = []; let any = false;
+  SHELVES.forEach(([k, title]) => {
+    const L = shelves.rows[k] || []; if (!L.length) return; any = true;
+    const h = el('div', 'shh'); h.append(el('div', 'ahead', title)); let at = shelves.at[k] || 0; if (at >= L.length) at = shelves.at[k] = 0;
+    if (!swipe && L.length > n) { const m = textLink('Show others', () => { shelves.at[k] = at + n >= L.length ? 0 : at + n; const f = box.contains(document.activeElement); renderShelves(); if (f) box.querySelector(`[data-more="${k}"]`)?.focus({ preventScroll: true }); }); m.dataset.more = k; m.setAttribute('aria-label', `Show others: ${title}`); h.append(m); }
+    const g = el('div', 'agrid srow'); g.dataset.k = k; (swipe ? L : L.slice(at, at + n)).forEach(x => g.append(shelfCard(x, k))); box.append(h, g);
+    g.scrollLeft = (left.find(z => z[0] === k) || [0, 0])[1];
+  });
+  if (shelves.busy) { const p = el('p', 'aempty', any ? 'Finding a few more…' : 'Finding albums near your taste. The first time takes a few minutes.'); p.style.marginTop = '40px'; box.append(p); }
+}
+function shelfCard(x, k) {
+  const f = el('div', 'shb'), slot = { x, b: albumBtn(x, 'Download') }; shelfBs.push(slot);
+  const no = textLink('Not for me', () => shelfNo(x, k)); no.className = 'no'; no.setAttribute('aria-label', `${x.title} isn’t for me`); f.append(slot.b, no);
+  const { c, cv } = albumCard(x.art, x.title, [x.artist, x.year, x.type === 'ep' ? 'EP' : ''].filter(Boolean).join(' · '), () => previewAlbum(x, slot.b), null);
+  cv.setAttribute('aria-label', `${x.title} by ${x.artist}: see its songs`); const w = el('div', 'wy', x.why); w.title = x.why; c.append(w, f);
+  onMenu(cv, () => ({ head: x.title, items: [{ label: 'See its songs', icon: '♪', act: () => previewAlbum(x, slot.b) }, { label: 'More by ' + x.artist, icon: '↗', act: () => openArtist(x.artist) }, '-', { label: 'Not for me', icon: '✕', act: () => shelfNo(x, k) }] }));
+  return withSound(c, { artist: x.artist, title: x.song });
+}
+/* only the buttons change as an album downloads, so a sample that's playing goes on */
+function shelfBtns() { shelfBs.forEach(s => { const b = albumBtn(s.x, 'Download'); if (b.textContent !== s.b.textContent || b.disabled !== s.b.disabled) { s.b.replaceWith(b); s.b = b; } }); }
+async function shelfNo(x, k) {
+  const L = shelves.rows[k], i = L.indexOf(x); if (i < 0) return;
+  L.splice(i, 1); renderShelves(); $('shelves').querySelector(`.srow[data-k="${k}"] .no`)?.focus({ preventScroll: true });
+  const say = on => api('/api/shelf-no', { artist: x.artist, album: x.title, on });
+  try { await say(true); } catch (e) { L.splice(i, 0, x); renderShelves(); oops(e, () => shelfNo(x, k)); return; }
+  undo = async () => { try { await say(false); } catch (e) { oops(e); return; } if (!L.includes(x)) L.splice(i, 0, x); renderShelves(); };
+  toast(`${x.title} won’t be suggested again`, 'Undo');
+}
+addEventListener('resize', () => { if (homeView === 'albums' && $('shelves').offsetParent && shelves.wide !== shelfWide()) renderShelves(); });
 /* Album preview: the songs, each with a 30-second sample, before you download */
 let pvAud = null, pvTurn = null;
 function pvStop() { pvTurn = null; if (pvAud) { pvAud.pause(); pvAud = null; } }
@@ -4676,7 +4749,7 @@ async function previewAlbum(al, dlBtn) {
   box.innerHTML = '';
   const top = document.createElement('div'); top.className = 'apvTop';
   const im = document.createElement('div'); im.className = 'apvCv'; if (r.cover) bgCover(im, r.cover);
-  const tt = document.createElement('div'); tt.innerHTML = '<b></b><small></small>'; tt.firstChild.textContent = r.title; tt.lastChild.textContent = [r.artist, r.year, r.tracks.length + ' songs'].filter(Boolean).join(' · ');
+  const tt = document.createElement('div'); tt.innerHTML = '<b></b><small></small>'; tt.firstChild.textContent = r.title; tt.lastChild.textContent = [r.artist, al.year || r.year, r.tracks.length + ' songs'].filter(Boolean).join(' · ');
   top.append(im, tt); box.appendChild(top);
   const ol = document.createElement('div'); ol.className = 'apvList'; box.appendChild(ol);
   const rows = [];
@@ -4733,7 +4806,7 @@ applyView = function () {
   document.body.classList.toggle('albumview', al);
   $('vAlbums').classList.toggle('on', al); $('vAlbums').setAttribute('aria-selected', al);
   if (al) { document.body.classList.remove('likedview', 'recentview'); ['vSig', 'vLiked', 'vRecent'].forEach(id => { $(id).classList.remove('on'); $(id).setAttribute('aria-selected', false); });
-    $('htitle').textContent = 'Albums'; loadAlbums(); }
+    $('htitle').textContent = 'Albums'; loadAlbums(); loadShelves(); }
 };
 try { if (localStorage.getItem('curator-view') === 'albums') homeView = 'albums'; } catch {}
 
@@ -5669,6 +5742,7 @@ async function openArtist(who) {
   let r; try { r = await api('/api/by-artist?' + new URLSearchParams({ name: who })); } catch (e) { if (artistPage === page) { alBox.innerHTML = ''; const w = el('p', 'aempty', 'The music catalogue can’t be reached right now.'); leoInto(w, 'unplugged', true); alBox.appendChild(w); } return; }
   if (artistPage !== page) return;                   // closed, or on to another artist, meanwhile
   page.top = r.top; page.albums = r.albums; page.name = r.id ? r.name : '';
+  if (r.id) firstYears(r.albums, r.id, r.name).then(ch => { if (ch && artistPage === page) page.cards(); });
   if (r.id && !r.others.length) h.textContent = r.name;
   if (r.picture) bgCover(pic, r.picture); else pic.hidden = true;
   mine();
