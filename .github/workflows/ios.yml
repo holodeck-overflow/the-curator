@@ -4,7 +4,7 @@ name: iPhone app
 
 on:
   push:
-    branches: [main, ios]
+    branches: [main, ios, ios-intel]
     paths: ["ios/**", ".github/workflows/ios.yml", "*.py", "curator.html"]
   release:
     types: [published]
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   ipa:
-    runs-on: ${{ vars.IOS_RUNNER || 'macos-15' }}
+    runs-on: ${{ vars.IOS_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
