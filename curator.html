@@ -702,18 +702,25 @@
   body.branchview .branches{display:block}
   body.branchview .grid,body.branchview .liked,body.branchview .recent,body.branchview .albums{display:none}
   body.searching .branches{display:none!important}
-  .brscroll{overflow-x:auto;margin:0 -40px;padding:0 40px 8px;scrollbar-width:thin;scrollbar-color:rgba(244,241,236,.15) transparent}
-  .brtree{position:relative}
-  .brtree svg{position:absolute;inset:0;overflow:visible;pointer-events:none}
-  .brtree path{fill:none;stroke-linecap:round;transition:opacity .25s}
-  .brn{all:unset;position:absolute;box-sizing:border-box;cursor:pointer;display:flex;gap:12px;align-items:center;transition:opacity .25s}
-  .brn .bc{flex:none;width:var(--bs);height:var(--bs);border-radius:4px;background:#1f1b19 center/cover;display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:13px}
-  .brn .bx{min-width:0;flex:1}
-  .brn b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:400;font-size:14px;line-height:1.25}
-  .brn small{display:block;margin-top:2px;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .brn:focus-visible .bc,.brn[aria-pressed=true] .bc{outline:2px solid var(--ink);outline-offset:3px}
-  .brtree.pick .brn:not(.lit),.brtree.pick path:not(.lit){opacity:.28}
-  .brinfo{position:sticky;bottom:calc(var(--base,0px) + 16px);margin-top:20px;background:#141210;border:1px solid var(--faint);border-radius:12px;padding:16px 18px;max-width:680px}
+  body.branchview .hwrap{padding-bottom:0!important}
+  .sky{position:relative;overflow:clip;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;outline-offset:-3px;-webkit-mask-image:linear-gradient(transparent,#000 26px);mask-image:linear-gradient(transparent,#000 26px)}
+  .sky.drag{cursor:grabbing}.sky svg.skl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .skl line{stroke:rgba(244,241,236,.34);stroke-width:1;transition:opacity .25s,stroke .25s}.skl line.lit{stroke:rgba(244,241,236,.85);stroke-width:1.4}.skl line.far{stroke:rgba(244,241,236,.3);stroke-dasharray:1 6;stroke-linecap:round;stroke-width:1.6}.skl line.far.lit{stroke:rgba(244,241,236,.85);stroke-dasharray:none;stroke-width:1.4}
+  /* a star: a point of light in its cover's colour, brighter the more you liked. Close to, it opens into the cover */
+  .st{all:unset;position:absolute;left:0;top:0;width:0;height:0;cursor:pointer;--c:244,241,236;--r:4px;transition:opacity .25s}
+  .st::before{content:"";position:absolute;left:-22px;top:-22px;width:44px;height:44px;border-radius:50%}
+  .st .glo{position:absolute;left:calc(var(--r)*var(--zs,1)*-7);top:calc(var(--r)*var(--zs,1)*-7);width:calc(var(--r)*var(--zs,1)*14);height:calc(var(--r)*var(--zs,1)*14);pointer-events:none;background:radial-gradient(closest-side,rgba(255,253,248,1) 0 11%,rgba(var(--c),.75) 17%,rgba(var(--c),.26) 34%,rgba(var(--c),.08) 62%,transparent)}
+  .st.big .glo::before,.st.big .glo::after{content:"";position:absolute;left:4%;right:4%;top:calc(50% - .5px);height:1px;background:linear-gradient(90deg,transparent,rgba(255,253,248,.7),transparent)}.st.big .glo::after{transform:rotate(90deg)}
+  .st .bc{position:absolute;left:calc(var(--o)*-1);top:calc(var(--o)*-1);width:calc(var(--o)*2);height:calc(var(--o)*2);--o:20px;border-radius:50%;background:#1f1b19 center/cover;display:grid;place-items:center;color:var(--mute);font-size:12px;opacity:0;transform:scale(.2);transition:opacity .25s,transform .25s;box-shadow:0 0 0 1.5px rgba(var(--c),.85),0 0 22px rgba(var(--c),.45)}
+  .st.open .bc,.sky.close .st:not(.dim) .bc{opacity:1;transform:none}.st.sel .bc{--o:32px}.st.song .bc{--o:23px}.st.song.sel .bc{--o:30px}@media(hover:hover){.st:hover .bc{opacity:1;transform:none}}
+  .st .lb{position:absolute;width:max-content;max-width:170px;line-height:1.25;opacity:0;transition:opacity .2s;pointer-events:none;text-shadow:0 0 6px #000,0 1px 2px #000}.st .lb.on{opacity:1;pointer-events:auto}
+  .st .lb b,.st .lb small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.st .lb b{font-weight:400;font-size:13.5px}.st .lb small{color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
+  .st.dim{opacity:.32}.st:focus-visible{opacity:1;z-index:4}@media(hover:hover){.st:hover{opacity:1;z-index:4}.st:hover .lb{opacity:1}}.st.sel{z-index:3}.st:focus-visible .lb{opacity:1}.st:focus-visible::before{outline:2px solid var(--ink)}
+  @media (prefers-reduced-motion:no-preference){.st.born{animation:born .5s ease-out both}@keyframes born{from{opacity:0}}}
+  .skz{position:absolute;right:20px;top:34px;display:flex;flex-direction:column;gap:6px;z-index:5}.skz button{all:unset;box-sizing:border-box;cursor:pointer;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--faint);background:rgba(12,10,9,.6);color:var(--ink);font-size:16px;position:relative}.skz button:hover{background:#25211e}.skz button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+  .brinfo{position:absolute;z-index:6;left:var(--skl,40px);bottom:calc(var(--base,0px) + 16px);width:min(400px,calc(100% - 32px));box-sizing:border-box;max-height:calc(100% - var(--base,0px) - 40px);overflow-y:auto;background:rgba(20,18,16,.94);border:1px solid var(--faint);border-radius:12px;padding:16px 18px;cursor:auto;touch-action:pan-y;user-select:text;-webkit-user-select:text}
+  .brinfo .skh{display:flex;gap:14px;align-items:center;padding-right:24px}.brinfo .skh .fw{flex:none;width:84px;height:84px}.brinfo .skc{display:block;width:84px;height:84px;border-radius:6px;background:#1f1b19 center/cover}.brinfo .skh .hear{right:5px;top:auto;bottom:5px;width:32px;height:32px}.brinfo .skh .lik{left:5px;top:auto;bottom:5px;width:32px;height:32px;opacity:1}.brinfo .skh b{display:block;font-weight:400;font-size:16px;line-height:1.3}.brinfo .skh .arl{all:unset;cursor:pointer;color:var(--mute);font-size:13.5px}.brinfo .skh .arl:hover{color:var(--ink);text-decoration:underline}.brinfo .skh .arl:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+  .brinfo .bracts button.main{background:var(--ink);color:#111;border-color:var(--ink)}.brinfo .bracts button.main:hover{background:#fff}
   .brinfo[hidden]{display:none}
   .brinfo p{margin:4px 0 0;color:var(--mute);font-size:13px;line-height:1.5}.brinfo p.trail{color:var(--ink);font-size:14px;margin:0;padding-right:28px}
   .brinfo .bracts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -721,13 +728,10 @@
   .brinfo .bracts button:hover{background:rgba(255,255,255,.08)}
   .brinfo .brx{position:absolute;top:10px;right:10px;border:0;padding:4px 9px;color:var(--mute)}
   .brinfo button:focus-visible{outline:2px solid var(--ink)}
-  .brnote{color:var(--mute);font-size:13px;max-width:62ch;margin:0 0 22px;line-height:1.5}
-  .brsolo{margin:34px 0 14px;font-size:14px;color:var(--mute)}
-  .brsolos{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px 20px}.brsolos .brn{position:static}
-  @media (prefers-reduced-motion:no-preference){.brtree.grow path{stroke-dasharray:1;stroke-dashoffset:1;animation:brgrow .5s ease-out forwards;animation-delay:var(--d)}
-    .brtree.grow .brn{opacity:0;animation:brshow .35s ease-out forwards;animation-delay:var(--d)}
-    @keyframes brgrow{to{stroke-dashoffset:0}}@keyframes brshow{to{opacity:1}}}
-  @media (max-width:640px){.brscroll{margin:0 -18px;padding:0 18px 8px}.brn{gap:9px}.brn b{font-size:13px}.brinfo{bottom:96px}}
+  .brnote{color:var(--mute);font-size:13px;max-width:62ch;margin:0;line-height:1.5}
+  body.skyfull .hwrap>*:not(.branches),body.skyfull .brnote{visibility:hidden}body.skyfull .sky{position:fixed;inset:0;z-index:3;-webkit-mask-image:none;mask-image:none}body.skyfull .skz{top:76px}
+  @media (max-width:640px){body.branchview .hsum{display:none}.skz button:not(:last-child){display:none}
+  .brinfo{left:8px;width:calc(100% - 16px);padding:12px 14px;max-height:52%}.brinfo p{font-size:12.5px}.skz{right:12px;top:30px}.st .lb{max-width:120px}.st .lb b{font-size:12.5px}.st .lb small{font-size:11px}}
   /* ---------- the share page's preview, and finding songs by sound */
   .shprev{position:relative;height:300px;overflow:hidden;border:1px solid var(--faint);border-radius:10px;background:#0a0908;margin:10px 0 4px}
   .shprev iframe{position:absolute;left:0;top:0;width:1000px;border:0;transform-origin:0 0}
@@ -1023,7 +1027,7 @@
     </div>
     <div class="growing" id="growing" role="status" aria-live="polite"></div>
     <div class="grid" id="grid"></div>
-    <div class="branches" id="branches" role="tabpanel" aria-label="Where your signals came from"></div>
+    <div class="branches" id="branches" role="tabpanel" aria-label="Constellations"></div>
     <div class="liked" id="liked" role="tabpanel" aria-label="Liked songs"></div>
     <div class="recent" id="recent" role="tabpanel" aria-label="Recently played"></div>
     <div class="browse wall" id="browse" role="tabpanel" aria-label="Discover"></div>
@@ -2417,7 +2421,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-23.5';
+const PAGE_VERSION = '2026-12-24.1';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -4825,8 +4829,7 @@ applyView = function () {
 };
 try { if (localStorage.getItem('curator-view') === 'albums') homeView = 'albums'; } catch {}
 
-/* ================= branches: which signal grew from which ================= */
-let brOpen = null, brSeen = false;
+/* ================= constellations: playlists as stars, joined to the ones they came from, with songs nearby to go on to ================= */
 const stemOf = f => String(f || '').split('/').pop().replace(/\.md$/, '');
 function branchData() {
   const by = new Map(signals.map(s => [stemOf(s.file), { s, kids: [], up: null }]));
@@ -4841,75 +4844,211 @@ function branchData() {
     const tr = n.s.tracks.filter(t => !t.removed); n.likes = tr.filter(t => t.feel === 'love' || t.feel === 'up').length; });
   return nodes;
 }
-function branchNode(n, small) {
-  const s = n.s, b = el('button', 'brn'); b.type = 'button'; b.setAttribute('aria-pressed', 'false');
-  const c = el('span', 'bc', initials(sourceTrack(s))), x = el('span', 'bx');
-  x.append(el('b', null, bare(s.title)), el('small', null, pad3(s.signal) + (n.likes ? ` · ${n.likes} liked` : '')));
-  b.append(c, x); b.setAttribute('aria-label', `${s.title}, ${n.up ? 'generated from ' + n.up.s.title : 'a starting point'}, ${n.likes} songs liked`);
-  artFor(sourceTrack(s)).then(u => { if (!u) return; const src = proxied(sized(u, 250)) + '&soon=1', im = new Image();
-    im.onload = () => { c.textContent = ''; c.style.backgroundImage = `url("${src}")`;
-      if (!n.path) return; try { const k = document.createElement('canvas'); k.width = k.height = 12; const g = k.getContext('2d'); g.drawImage(im, 0, 0, 12, 12);
-        const d = g.getImageData(0, 0, 12, 12).data; let R = 0, G = 0, B = 0, w = 0;      // the branch takes the colour of the cover it leads to
-        for (let i = 0; i < d.length; i += 4) { const m = Math.max(d[i], d[i + 1], d[i + 2]), q = .05 + (m ? (m - Math.min(d[i], d[i + 1], d[i + 2])) / m : 0) * m / 255; R += d[i] * q; G += d[i + 1] * q; B += d[i + 2] * q; w += q; }
-        const m = Math.max(R, G, B) / w || 1, f = Math.max(1, 190 / m); n.path.style.stroke = `rgb(${[R, G, B].map(v => Math.min(255, Math.round(v / w * f))).join(',')})`; } catch {} };
-    loadCover(proxied(sized(u, 250)), c, x => { im.src = x; }); });
-  onMenu(b, () => playlistMenu(s));
-  return b;
+const sk = { stars: new Map(), near: new Map(), sel: null, sig: '', x: 0, y: 0, z: 1, W: 0, H: 0, box: null, who: null };
+const skRand = seed => { let h = 2166136261; for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h = Math.imul(h ^ h >>> 15, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; }; };
+const skPhone = () => innerWidth <= 640, skSmall = () => skPhone() || innerHeight <= 500;
+/* does a line pass through a box? */
+function crosses(x1, y1, x2, y2, l, t, r, b) {
+  let a = 0, z = 1; const dx = x2 - x1, dy = y2 - y1;
+  for (const [p, q] of [[-dx, x1 - l], [dx, r - x1], [-dy, y1 - t], [dy, b - y1]]) { if (!p) { if (q < 0) return false; continue; } const u = q / p; if (p < 0) { if (u > z) return false; a = Math.max(a, u); } else { if (u < a) return false; z = Math.min(z, u); } }
+  return a < z;
+}
+/* where each playlist stands: every family fans out from its first, then the families settle beside each other. The same
+   playlists always make the same sky */
+function skyPlaces(nodes, asp) {
+  const size = n => n.many ??= 1 + n.kids.reduce((k, c) => k + size(c), 0), wide = Math.min(1.5, Math.max(.8, asp * .85)), groups = [];
+  nodes.forEach(n => { n.many = undefined; });
+  nodes.filter(n => !n.up).sort((a, b) => size(b) - size(a)).forEach(root => {
+    const all = [], put = (n, x, y, dir, arc) => {
+      const R = skRand(n.s.uid || n.s.file); n.x = x; n.y = y; all.push(n); const sum = n.kids.reduce((k, c) => k + size(c), 0); let at = dir - arc / 2;
+      n.kids.forEach(c => { const share = arc * size(c) / sum, a = at + share / 2 + (R() - .5) * (n.kids.length > 1 ? .35 : 1.1), d = 118 + R() * 60; at += share;
+        put(c, x + Math.cos(a) * d * wide, y + Math.sin(a) * d / wide, a, Math.min(2.3, share * 1.15 + .3)); }); };
+    put(root, 0, 0, skRand(root.s.uid || root.s.file)() * .9 - .45, root.kids.length > 1 ? Math.PI * 1.25 : 1);
+    for (let it = 0; it < 160; it++) {
+      for (let i = 0; i < all.length; i++) for (let j = 0; j < i; j++) { const p = all[i], q = all[j], dx = (p.x - q.x) / 1.7, dy = p.y - q.y, d = Math.hypot(dx, dy) || 1; if (d < 92) { const f = (92 - d) / d * .22; p.x += dx * 1.7 * f; q.x -= dx * 1.7 * f; p.y += dy * f; q.y -= dy * f; } }
+      all.forEach(p => { if (!p.up) return; const q = p.up, dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy) || 1, f = d > 230 ? (d - 230) / d * .1 : 0; p.x -= dx * f; p.y -= dy * f; q.x += dx * f; q.y += dy * f; });
+    }
+    groups.push(all);
+  });
+  const done = [], lines = [], clear = (all, ox, oy) => all.every(p => done.every(q => Math.abs(p.x + ox - q.x) > 175 || Math.abs(p.y + oy - q.y) > 74)
+      && lines.every(l => !crosses(...l, p.x + ox - 40, p.y + oy - 34, p.x + ox + 130, p.y + oy + 34)))
+      && all.every(p => !p.up || done.every(q => !crosses(p.up.x + ox, p.up.y + oy, p.x + ox, p.y + oy, q.x - 40, q.y - 34, q.x + 130, q.y + 34)) && lines.every(l => !meet(p.up.x + ox, p.up.y + oy, p.x + ox, p.y + oy, ...l)));
+  const side = (ax, ay, bx, by, cx, cy) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax), meet = (a, b, c, d, e, f, g, h) => side(a, b, c, d, e, f) * side(a, b, c, d, g, h) < 0 && side(e, f, g, h, a, b) * side(e, f, g, h, c, d) < 0;
+  groups.forEach(all => {
+    const mx = (Math.min(...all.map(p => p.x)) + Math.max(...all.map(p => p.x))) / 2, my = (Math.min(...all.map(p => p.y)) + Math.max(...all.map(p => p.y))) / 2, R = skRand(all[0].s.uid || all[0].s.file); let ox = -mx, oy = -my;
+    for (let r = 0, hit = !done.length; !hit && r < 6000; r += 26) { const s0 = R() * 6.3, n = 10 + Math.round(r / 40); for (let k = 0; k < n && !hit; k++) { const a = s0 + k / n * 6.2832, x = -mx + Math.cos(a) * r * Math.sqrt(asp), y = -my + Math.sin(a) * r / Math.sqrt(asp); if (clear(all, x, y)) { ox = x; oy = y; hit = true; } } }
+    all.forEach(p => { p.x += ox; p.y += oy; }); all.forEach(p => { done.push(p); if (p.up) lines.push([p.up.x, p.up.y, p.x, p.y]); });
+  });
+}
+const skP = st => [(st.x - sk.x) * sk.z + sk.cx, (st.y - sk.y) * sk.z + sk.cy];
+function skyDraw() {
+  sk.box.style.setProperty('--zs', Math.min(1, .42 + .62 * sk.z).toFixed(2));      // from far off, smaller points
+  sk.stars.forEach(st => { const [x, y] = st.at = skP(st); st.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; });
+  sk.stars.forEach(st => { if (!st.line) return; const [a, b] = st.up.at, [c, d] = st.at, L = Math.hypot(c - a, d - b) || 1, g = q => q.el.classList.contains('sel') ? (q.song ? 36 : 38) : q.el.classList.contains('open') ? (q.song ? 29 : 26) : 13, p = Math.min(g(st.up), L / 2) / L, q = 1 - Math.min(g(st), L / 2) / L;
+    [['x1', a + (c - a) * p], ['y1', b + (d - b) * p], ['x2', a + (c - a) * q], ['y2', b + (d - b) * q]].forEach(([k, v]) => st.line.setAttribute(k, v.toFixed(1))); });
+}
+/* names, where there's room for them: beside the star, or over or under it, off other stars and lines */
+function skyNames() {
+  const all = [...sk.stars.values()], rank = st => (st === sk.sel ? st.song ? 990 : 1e4 : 0) + (st.el.classList.contains('open') ? 1e3 : 0) + (st.el.classList.contains('dim') ? -1e3 : 0) + (st.song ? 5 : st.n.likes + (st.n.kids.length ? 3 : 0));
+  const rad = st => st.el.classList.contains('sel') ? 33 : st.el.classList.contains('open') || sk.box.classList.contains('close') && !st.el.classList.contains('dim') ? 24 : 9, taken = [], info = sk.box.querySelector('.brinfo'); if (!info.hidden) taken.push([info.offsetLeft, info.offsetTop, info.offsetLeft + info.offsetWidth, info.offsetTop + info.offsetHeight]);
+  all.sort((a, b) => rank(b) - rank(a)).forEach(st => {
+    const lb = st.lb, w = st.w ??= lb.offsetWidth, h = st.h ??= lb.offsetHeight, r = rad(st) + 7, [x, y] = st.at, dim = st.el.classList.contains('dim'); let best = null;
+    if (!dim) [[r, -h / 2, 'left'], [-r - w, -h / 2, 'right'], [-w / 2, r - 2, 'center'], [-w / 2, -r - h + 2, 'center']].forEach(([dx, dy, al], i) => {
+      const l = x + dx, t = y + dy, R = l + w, B = t + h; let cost = i * .4; if (x > 0 && x < sk.W && (l < -8 || R > sk.W + 8)) return;
+      if (taken.some(q => l < q[2] + 4 && R > q[0] - 4 && t < q[3] + 1 && B > q[1] - 1)) return;
+      if (st.line && crosses(...st.up.at, ...st.at, l, t + 3, R, B - 3)) cost += 2; for (const q of all) { if (q === st) continue; const s = rad(q) + 2; if (q.at[0] + s > l && q.at[0] - s < R && q.at[1] + s > t && q.at[1] - s < B) { if (!q.el.classList.contains('dim')) return; cost += 1; } if (q.line && crosses(...q.up.at, ...q.at, l, t + 3, R, B - 3)) cost += 2; }
+      if (x > 0 && x < sk.W && (l < 6 || R > sk.W - 6)) cost += 6;
+      if (!best || cost < best[0]) best = [cost, dx, dy, al, l, t, R, B];
+    });
+    lb.classList.toggle('on', !!best); const [, dx, dy, al] = best || [0, r, -h / 2, 'left']; lb.style.left = dx + 'px'; lb.style.top = dy + 'px'; lb.style.textAlign = al; if (best) taken.push(best.slice(4));
+  });
+}
+function skyShow() { sk.box.classList.toggle('close', sk.z >= 1.45); skyDraw(); skyNames(); }
+/* go to a place, gently */
+let skMove = 0;
+function skyTo(x, y, z) {
+  const f = [sk.x, sk.y, sk.z], t0 = performance.now(), me = ++skMove, end = () => { sk.x = x; sk.y = y; sk.z = z; skyShow(); };
+  if (STILL.matches || !sk.box.offsetParent) return end();
+  const step = t => { if (me !== skMove) return; const p = Math.min(1, (t - t0) / 420), e = 1 - (1 - p) ** 3; if (p >= 1) return end(); sk.x = f[0] + (x - f[0]) * e; sk.y = f[1] + (y - f[1]) * e; sk.z = f[2] * (z / f[2]) ** e; skyDraw(); requestAnimationFrame(step); }; requestAnimationFrame(step);
+}
+function skyZoom(k, px = sk.cx, py = sk.cy) {
+  skMove++; const z = Math.min(2.4, Math.max(Math.min(.35, sk.fit), sk.z * k)), wx = sk.x + (px - sk.cx) / sk.z, wy = sk.y + (py - sk.cy) / sk.z; sk.x = wx - (px - sk.cx) / z; sk.y = wy - (py - sk.cy) / z; sk.z = z; skyShow();
+}
+function skyFit(quick) {
+  const p = [...sk.stars.values()]; if (!p.length) return; const base = parseFloat(document.documentElement.style.getPropertyValue('--base')) || 0, ph = skPhone(), side = ph ? 44 : Math.max(60, sk.left - 30), top = ph ? 40 : 56, foot = base + 44, lab = ph ? 20 : 120;
+  const l = Math.min(...p.map(q => q.x)), r = Math.max(...p.map(q => q.x)), t = Math.min(...p.map(q => q.y)), b = Math.max(...p.map(q => q.y));
+  const z = sk.fit = Math.max(.3, Math.min(1.25, (sk.W - side * 2 - lab) / Math.max(1, r - l), (sk.H - top - foot) / Math.max(1, b - t))), x = (l + r) / 2 + lab / 2 / z, y = (t + b) / 2 + (foot - top) / 2 / z;
+  if (quick) { skMove++; sk.x = x; sk.y = y; sk.z = z; skyShow(); } else skyTo(x, y, z);
+}
+/* the chosen star goes to the middle of what the panel leaves free */
+function skyCentre(st) {
+  const info = sk.box.querySelector('.brinfo'), ph = skPhone(), foot = sk.H - info.offsetTop, z = Math.min(1.4, Math.max(ph ? .95 : 1, sk.z));
+  sk.free = ph ? [0, 30, sk.W, sk.H - foot] : [info.offsetLeft + info.offsetWidth, 30, sk.W, sk.H - (parseFloat(document.documentElement.style.getPropertyValue('--base')) || 0)];
+  const [l, t, r, b] = sk.free; skyTo(st.x - ((l + r) / 2 - sk.cx) / z, st.y - ((t + b) / 2 - sk.cy) / z, z); return z;
+}
+function skyColour(st, im) {
+  try { const k = document.createElement('canvas'); k.width = k.height = 12; const g = k.getContext('2d'); g.drawImage(im, 0, 0, 12, 12);
+    const d = g.getImageData(0, 0, 12, 12).data; let R = 0, G = 0, B = 0, w = 0;
+    for (let i = 0; i < d.length; i += 4) { const m = Math.max(d[i], d[i + 1], d[i + 2]), q = .05 + (m ? (m - Math.min(d[i], d[i + 1], d[i + 2])) / m : 0) * m / 255; R += d[i] * q; G += d[i + 1] * q; B += d[i + 2] * q; w += q; }
+    const m = Math.max(R, G, B) / w || 1; st.el.style.setProperty('--c', [R, G, B].map(v => Math.round(Math.min(255, v / w / m * 255) * .75 + 62)).join(',')); } catch {}
+}
+function addStar(st) {
+  const b = st.el = el('button', 'st' + (st.song ? ' song' : '')), c = el('span', 'bc', initials(st.song || sourceTrack(st.n.s))), lb = st.lb = el('span', 'lb'); b.type = 'button'; b.setAttribute('aria-pressed', 'false');
+  if (st.song) { lb.append(el('b', null, st.song.artist), el('small', null, st.song.title)); b.setAttribute('aria-label', `${name(st.song)}, a song nearby`); }
+  else { const s = st.n.s, k = st.n.likes; lb.append(el('b', null, bare(s.title)), el('small', null, [pad3(s.signal), k ? `${k} liked` : ''].filter(Boolean).join(' · '))); b.setAttribute('aria-label', `${s.title}, ${st.up ? 'generated from ' + st.up.n.s.title : 'a starting point'}, ${k} songs liked`); }
+  b.style.setProperty('--r', (st.song ? 3 : 3.4 + Math.min(6, st.n.likes) * .75) + 'px'); b.classList.toggle('big', !st.song && st.n.likes > 0); b.append(el('i', 'glo'), c, lb);
+  (st.song ? Promise.resolve(st.song.art) : artFor(sourceTrack(st.n.s))).then(u => { if (!u) return; const src = proxied(sized(u, 250)), im = new Image(); im.onload = () => { c.textContent = ''; c.style.backgroundImage = `url("${im.src}")`; skyColour(st, im); }; loadCover(src, b, x => { im.src = x; }); });
+  b.onclick = e => { e.stopPropagation(); if (sk.moved) return; skyPick(sk.sel === st ? null : st); };
+  b.onfocus = () => { if (!b.matches(':focus-visible') || !st.at) return; const [x, y] = st.at; if (x < 30 || y < 40 || x > sk.W - 30 || y > sk.H - 60) skyTo(st.x, st.y, sk.z); };
+  onMenu(b, () => st.song ? { head: name(st.song), items: [{ label: 'Generate a new signal from it', icon: '✦', act: () => skyGrow([st], st) }, { label: 'Add to a playlist…', icon: '+', act: () => addToPlaylist(st.song) }, { label: 'Go to ' + st.song.artist, icon: '', act: () => openArtist(st.song.artist) }, '-', { label: 'Never play ' + st.song.artist + '…', icon: '⊘', act: () => blockArtist(st.song.artist) }] } : playlistMenu(st.n.s));
+  if (st.up) { st.line = document.createElementNS('http://www.w3.org/2000/svg', 'line'); if (st.song) st.line.classList.add('far'); sk.box.querySelector('.skl').append(st.line); }
+  sk.box.querySelector('.skw').append(b); sk.stars.set(st.key, st); return st;
+}
+function dropStar(st) { if (hearing && st === sk.sel) hush(); st.el.remove(); st.line?.remove(); sk.stars.delete(st.key); }
+const skyTrail = st => { const t = []; for (let x = st; x; x = x.up) t.unshift(x); return t; }, skyHome = st => { while (st.song) st = st.up; return st; };
+const skyLabels = st => { if (st.song) return [labelOf(st.song)]; const s = st.n.s, tr = s.tracks.filter(t => !t.removed && t.artist), on = f => tr.filter(t => t.feel === f).map(t => `${t.artist} — ${t.title}`);
+  return [...new Set([...(isMix(s) ? s.mix : [s.source]), ...on('love'), ...on('up'), ...tr.map(t => `${t.artist} — ${t.title}`)])].filter(l => l.includes(' — ')).slice(0, Math.max(isMix(s) ? s.mix.length : 0, Math.min(4, 1 + on('love').length + on('up').length))); };
+function skyPick(st, quiet) {
+  const prev = sk.sel; if (st !== prev) hush(); sk.sel = st; const info = sk.box.querySelector('.brinfo'), trail = st ? skyTrail(st) : [], ways = st ? new Set([...trail, ...[...sk.stars.values()].filter(x => x.up === st)]) : null;
+  // stars found on the way stay as points of light; those you passed by without a look go
+  [...sk.stars.values()].forEach(x => { if (x.song && !(st && (x.up === st || trail.includes(x) || trail.includes(x.up)))) dropStar(x); });
+  sk.box.classList.toggle('pick', !!st);
+  sk.stars.forEach(x => { const lit = !st || ways.has(x); x.el.classList.toggle('sel', x === st); x.el.classList.toggle('open', !!st && lit); x.el.classList.toggle('dim', !lit); x.el.setAttribute('aria-pressed', x === st); x.line?.classList.toggle('lit', !!st && trail.includes(x)); if (x.line) x.line.style.opacity = lit ? '' : .3; });
+  const full = !!st && skSmall(), was = document.body.classList.contains('skyfull'); if (full !== was) { document.body.classList.toggle('skyfull', full); skySize(); }      // on a phone, the sky takes the whole screen while you explore
+  if (!st) { info.hidden = true; if (was) skyFit(true); else if (prev) skyFit(); else skyShow(); return; }
+  info.hidden = false; skyInfo(); skyCentre(st); if (!quiet) skyNear(st);
+}
+/* songs near a star: each takes its place as it's found */
+async function skyNear(st, others) {
+  let e = sk.near.get(st.key); if (e && !others && (e.busy || e.songs.length)) { e.songs.forEach(x => skySong(st, e, x)); skyLit(st); return; }
+  const before = e ? e.songs : [];
+  [...sk.stars.values()].forEach(x => { if (x.song && x.up === st) dropStar(x); });
+  e = { songs: [], places: [], busy: true, err: '', seen: [...(e?.seen || []), ...before.map(x => x.artist)] }; sk.near.set(st.key, e); skyInfo(); let on = true;
+  const n = skPhone() ? 5 : 7, turn = Math.random().toString(36).slice(2), here = () => sk.near.get(st.key) === e, put = x => { if (e.songs.length >= n || e.songs.some(y => y.artist === x.artist)) return; e.songs.push(x); if (sk.sel === st) { skySong(st, e, x, true); skyLit(st); } };
+  const look = async () => { try { const r = await api('/api/wall-found?turn=' + turn); if (on && here()) r.tiles.forEach(put); } catch {} if (on && here()) setTimeout(look, 600); }; setTimeout(look, 700);
+  const seen = [...new Set([...e.seen, ...[...sk.near.values()].flatMap(q => q.songs.map(x => x.artist))])];
+  try { const r = await api('/api/wall', { browse: true, near: true, fresh: true, answers: skyLabels(st), seen, n, turn }); on = false; if (here()) r.tiles.forEach(put); } catch (err) { e.err = err.message || 'Something went wrong'; }
+  on = false; e.busy = false; if (here() && sk.sel === st) skyInfo();
+}
+const skyLit = st => { sk.stars.forEach(x => { if (x.up === st && x.song) { x.el.classList.add('open'); x.el.classList.remove('dim'); if (x.line) x.line.style.opacity = ''; } }); skyShow(); };
+function skySong(st, e, x, born) {
+  const key = st.key + '>' + x.artist; if (sk.stars.has(key)) return; const i = e.songs.indexOf(x), at = e.places[i] ??= skyPlace(st, e), s = addStar({ key, song: x, up: st, dx: at[0], dy: at[1], x: st.x + at[0], y: st.y + at[1] });
+  if (born) s.el.classList.add('born'); s.at = skP(s);
+}
+/* a free place around a star, away from the others and inside what's on screen */
+function skyPlace(st, e) {
+  const z = Math.max(skPhone() ? .95 : 1, Math.min(1.4, sk.z)), ph = skPhone(), [l, t, r, b] = sk.free, hw = Math.max(70, (r - l) / 2 / z - (ph ? 34 : 70)), hh = Math.max(70, (b - t) / 2 / z - 40), kin = [...sk.stars.values()].filter(q => q !== st), mine = e.places.filter(Boolean).map(p => [st.x + p[0], st.y + p[1]]), R = skRand(st.key + e.places.length); let best = null;
+  const lines = kin.filter(q => q.up).map(q => [q.up.x, q.up.y, q.x, q.y]), bw = ph ? 96 : 128, bh = ph ? 82 : 62;
+  for (let k = 0; k < 40; k++) for (const d of ph ? [96, 124, 156, 190, 225] : [118, 150, 185, 225, 270, 320]) {
+    const a = k / 40 * 6.2832 + R() * .1, dx = Math.cos(a) * d * (ph ? .95 : 1.25), dy = Math.sin(a) * d * (ph ? 1.05 : .85), x = st.x + dx, y = st.y + dy; let c = d * .006 + R() * .3;
+    if (Math.abs(dx) > hw || Math.abs(dy) > hh) c += 9; if (Math.abs(dx) < 60 && Math.abs(dy) < 66) c += 9;
+    mine.forEach(q => { const u = Math.abs(q[0] - x) / bw, v = Math.abs(q[1] - y) / bh; if (u < 1 && v < 1) c += 14 - 5 * Math.max(u, v); let g = Math.abs(Math.atan2(q[1] - st.y, q[0] - st.x) - Math.atan2(dy, dx)); g = Math.min(g, 6.2832 - g); if (g < .8) c += (.8 - g) * 2; });
+    kin.forEach(q => { if (Math.abs(q.x - x) < (q.el.classList.contains('dim') ? 34 : bw) && Math.abs(q.y - y) < (q.el.classList.contains('dim') ? 34 : bh)) c += 5; });
+    lines.forEach(q => { if (crosses(...q, x - 26, y - 26, x + 26, y + 26)) c += 2.5; });
+    if (!best || c < best[0]) best = [c, dx, dy];
+  }
+  return [best[1], best[2]];
+}
+function skyInfo() {
+  const st = sk.sel, info = sk.box.querySelector('.brinfo'); if (!st) return; const e = sk.near.get(st.key), acts = el('div', 'bracts'), btn = (t, f, main) => { const b = el('button', main ? 'main' : null, t); b.type = 'button'; b.onclick = f; acts.append(b); return b; }, held = info.contains(document.activeElement) && document.activeElement.textContent, playing = hearing && info.contains(hearing.b) && info.querySelector('.fw');
+  const x = el('button', 'brx', '✕'); x.setAttribute('aria-label', 'Close'); x.onclick = () => { skyPick(null); st.el.isConnected && st.el.focus({ preventScroll: true }); }; const out = [];
+  if (st.song) {
+    const s = st.song, h = el('div', 'skh'), c = el('span', 'skc'), w = el('div'), ar = el('button', 'arl', s.artist), path = skyTrail(st).filter(q => q.song).slice(-4);
+    if (s.art) loadCover(proxied(sized(s.art, 250)), c, u => { c.style.backgroundImage = `url("${u}")`; }); ar.type = 'button'; ar.onclick = () => openArtist(s.artist);
+    w.append(el('b', null, s.title), ar, el('p', null, s.why || '')); h.append(playing || withLike(withSound(c, s), s), w); out.push(h);
+    btn('Generate from this', () => skyGrow([st], st), true); if (path.length > 1) btn(`Generate from these ${path.length}`, () => skyGrow(path, st)).title = path.map(q => q.song.artist).join(', ');
+  } else {
+    const n = st.n, s = n.s, trail = skyTrail(st), some = n.fresh.slice(0, 5).join(', '); out.push(el('p', 'trail', trail.map(q => bare(q.n.s.title)).join('  →  ')));
+    if (n.up) { const lab = s.source.toLowerCase(), at = n.up.s.tracks.findIndex(t => t.id === s.sourceId || t.label.toLowerCase() === lab), t = n.up.s.tracks[at];
+      out.push(el('p', null, t ? `Generated from song ${at + 1} in ${bare(n.up.s.title)}: ${t.label}.` : `Generated from ${isMix(s) ? 'a mix of ' + andList(s.mix) : s.source}, close to ${bare(n.up.s.title)}.`)); }
+    else out.push(el('p', null, `${isMix(s) ? `A starting point: a mix of ${andList(s.mix)}.` : `A starting point: you chose ${s.source} yourself.`}${s.from ? ` It was generated from ${s.from}, which has since been deleted or renamed.` : ''}`));
+    out.push(el('p', null, (n.fresh.length ? `It brought ${n.fresh.length} new artist${n.fresh.length > 1 ? 's' : ''}: ${some}${n.fresh.length > 5 ? ' and more' : ''}.` : 'Every artist in it was already in an earlier playlist.')));
+    btn('Open', () => openPlaylist(s), true); btn('Generate another', () => grow({ playlist: s.file }));
+  }
+  const say = !e || e.busy ? 'Looking for songs nearby…' : e.err ? e.err : e.songs.length ? '' : 'Nothing new to you near this one. Try another star.';
+  if (say) { const p = el('p', 'sks', say); p.setAttribute('role', 'status'); out.push(p); }
+  if (e && !e.busy) btn(e.err ? 'Try again' : 'Other stars', () => skyNear(st, true)); info.replaceChildren(...out, acts, x); if (held) [...info.querySelectorAll('button')].find(b => b.textContent === held)?.focus({ preventScroll: true });
+}
+/* the new playlist joins on where the trail began */
+function skyGrow(path, st) {
+  const start = path.map(q => labelOf(q.song)), who = path.map(q => q.song.artist), mix = path.length > 1 ? andList(who) : ''; lean = { tags: [], text: '', by: '' };
+  grow({ query: start[0], seeds: start.map(label => ({ label })), from: skyHome(st).n.s.file, ...(mix ? { mix, name: mix } : {}) });
+}
+function skySize() {
+  const v = sk.box, home = $('home'), lw = $('branches').getBoundingClientRect().left - home.getBoundingClientRect().left, full = document.body.classList.contains('skyfull'); sk.left = lw; sk.W = home.clientWidth;
+  v.style.marginLeft = full ? 0 : -lw + 'px'; v.style.width = sk.W + 'px'; v.style.setProperty('--skl', Math.max(16, lw) + 'px'); if (full) home.scrollTop = 0;
+  const top = full ? 0 : v.getBoundingClientRect().top - home.getBoundingClientRect().top + home.scrollTop; sk.H = full ? home.clientHeight : Math.max(320, Math.floor(home.clientHeight - top)); v.style.height = sk.H + 'px'; sk.cx = sk.W / 2; sk.cy = sk.H / 2;
 }
 function renderBranches() {
-  const box = $('branches'); const keep = brOpen; box.innerHTML = ''; brOpen = null;
-  const nodes = branchData(), roots = nodes.filter(n => !n.up), trees = roots.filter(n => n.kids.length), solo = roots.filter(n => !n.kids.length);
-  box.appendChild(el('p', 'brnote', trees.length ? 'Each line leads from a playlist to one you generated from it. The more songs you liked in it, the thicker the line. Pick one to see how you got there.'
-    : 'When you generate a new signal from a song in one of your playlists, it joins up here. Open a playlist, right-click or hold a song, and choose Generate a new signal from it.'));
-  const tree = el('div', 'brtree'), info = el('div', 'brinfo'); info.hidden = true; info.setAttribute('aria-live', 'polite');
-  const pick = n => {
-    const same = !n || brOpen === n.s.file; brOpen = same ? null : n.s.file;
-    tree.classList.toggle('pick', !same && !!(n.up || n.kids.length)); info.hidden = same;
-    nodes.forEach(x => { x.el.classList.remove('lit'); x.path?.classList.remove('lit'); x.el.setAttribute('aria-pressed', String(!same && x === n)); });
-    if (same) return;
-    const trail = []; for (let x = n; x; x = x.up) trail.unshift(x);
-    trail.forEach(x => { x.el.classList.add('lit'); x.path?.classList.add('lit'); });
-    n.kids.forEach(k => { k.el.classList.add('lit'); k.path.classList.add('lit'); });
-    const s = n.s; info.innerHTML = '';
-    info.appendChild(el('p', 'trail', trail.map(x => bare(x.s.title)).join('  →  ')));
-    if (n.up) { const lab = s.source.toLowerCase(), at = n.up.s.tracks.findIndex(t => t.id === s.sourceId || t.label.toLowerCase() === lab), t = n.up.s.tracks[at];
-      info.appendChild(el('p', null, t ? `It was generated from song ${at + 1} in ${bare(n.up.s.title)}: ${t.label}.${t.why ? ' That song was there because: ' + t.why : ''}` : `It was generated from ${s.source}, a song close to ${bare(n.up.s.title)}.`)); }
-    else info.appendChild(el('p', null, `${isMix(s) ? `A starting point: a mix of ${andList(s.mix)}.` : `A starting point: you chose ${s.source} yourself.`}${s.from ? ` It was generated from ${s.from}, which has since been deleted or renamed.` : ''}`));
-    const some = n.fresh.slice(0, 5).join(', ');
-    info.appendChild(el('p', null, (n.fresh.length ? `It brought ${n.fresh.length} artist${n.fresh.length > 1 ? 's' : ''} your earlier playlists didn’t have: ${some}${n.fresh.length > 5 ? ' and more' : ''}.` : 'Every artist in it was already in an earlier playlist.')
-      + (n.likes ? ` You liked ${n.likes} of its ${s.tracks.filter(t => !t.removed).length} songs.` : '')));
-    const acts = el('div', 'bracts'), op = el('button', null, 'Open'), gr = el('button', null, 'Generate another from it'), x = el('button', 'brx', '✕');
-    op.onclick = () => openPlaylist(s); gr.onclick = () => grow({ playlist: s.file }); x.setAttribute('aria-label', 'Close'); x.onclick = () => pick(null);
-    acts.append(op, gr); info.append(acts, x);
-    const hid = n.el.getBoundingClientRect().bottom + 16 - (innerHeight - parseFloat(getComputedStyle(info).bottom) - info.offsetHeight);      // the one you picked stays in view above it
-    if (hid > 0) $('home').scrollBy({ top: hid, behavior: 'smooth' });
-  };
-  const phone = innerWidth <= 640, size = phone ? 52 : 68, colW = phone ? 176 : 250, rowH = phone ? 76 : 94, nodeW = phone ? 142 : 196;
-  let row = 0, deep = 0;
-  const place = (n, d) => { n.d = d; deep = Math.max(deep, d); if (!n.kids.length) { n.row = row++; return; }
-    n.kids.forEach(k => place(k, d + 1)); n.row = (n.kids[0].row + n.kids[n.kids.length - 1].row) / 2; };
-  trees.forEach((r, i) => { if (i) row += .45; place(r, 0); });
-  if (trees.length) {
-    const W = deep * colW + nodeW, H = Math.max(1, row) * rowH; tree.style.width = W + 'px'; tree.style.height = H + 'px'; tree.style.setProperty('--bs', size + 'px');
-    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'); svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('aria-hidden', 'true'); tree.appendChild(svg);
-    const y = n => n.row * rowH + rowH / 2, inTree = nodes.filter(n => n.up || n.kids.length);
-    inTree.forEach((n, i) => { const d = (i * .07).toFixed(2) + 's';
-      if (n.up) { const p = document.createElementNS(NS, 'path'), x1 = n.up.d * colW + size, x2 = n.d * colW, a = y(n.up) + size / 2 - 8, b = y(n), sx = n.up.d * colW + size / 2;
-        // level with its parent: straight on, under the title; otherwise out of the bottom or top of the cover and round
-        const up = b < y(n.up) - 4, lvl = Math.abs(b - y(n.up)) <= 4, y0 = lvl ? b : up ? y(n.up) - size / 2 : y(n.up) + size / 2;
-        p.setAttribute('d', lvl ? `M${n.up.d * colW + nodeW + 4} ${b}H${x2 - 6}` : `M${sx} ${y0}C${sx} ${b} ${sx + (x2 - sx) * .35} ${b} ${x2 - 6} ${b}`);
-        p.setAttribute('pathLength', '1'); p.style.stroke = 'rgba(244,241,236,.5)'; p.style.strokeWidth = 1.5 + Math.min(5, n.likes) * .8; p.style.setProperty('--d', d); svg.appendChild(p); n.path = p; }
-      n.el = branchNode(n); n.el.style.cssText = `left:${n.d * colW}px;top:${y(n) - size / 2}px;width:${nodeW}px;height:${size}px;--d:${d}`; n.el.onclick = () => pick(n); tree.appendChild(n.el); });
-    if (!brSeen) { brSeen = true; tree.classList.add('grow'); setTimeout(() => tree.classList.remove('grow'), inTree.length * 70 + 700); }
-    const sc = el('div', 'brscroll'); sc.appendChild(tree); box.appendChild(sc);
+  const box = $('branches'), nodes = branchData(), home = $('home'), old = sk.sel?.key, same = sk.who === profile.active && sk.box?.isConnected; if (!box.offsetParent) return;
+  if (!same) { box.innerHTML = ''; sk.stars.clear(); sk.near.clear(); sk.sel = null; sk.sig = ''; sk.who = profile.active;
+    box.append(el('p', 'brnote', 'Each star is a playlist, brighter the more you liked. Tap one to find songs nearby, then follow them further out.'));
+    const v = sk.box = el('div', 'sky'); v.setAttribute('role', 'group'); v.setAttribute('aria-label', 'Your playlists as stars. Drag to look around'); v.tabIndex = -1; const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'skl'); svg.setAttribute('aria-hidden', 'true');
+    const zs = el('div', 'skz'), info = el('div', 'brinfo'); info.hidden = true; info.onclick = e => e.stopPropagation(); [['+', 'Zoom in', () => skyZoom(1.35)], ['−', 'Zoom out', () => skyZoom(1 / 1.35)], ['⤢', 'See all of it', () => { skyPick(null); skyFit(); }]].forEach(([t, l, f]) => { const b = el('button', null, t); b.type = 'button'; b.title = l; b.setAttribute('aria-label', l); b.onclick = f; zs.append(b); });
+    v.append(svg, el('div', 'skw'), zs, info); box.append(v); skyHands(v);
   }
-  if (solo.length) {
-    if (trees.length) box.appendChild(el('p', 'brsolo', 'Nothing generated from these yet'));
-    const g = el('div', 'brsolos'); g.style.setProperty('--bs', (phone ? 48 : 56) + 'px');
-    solo.forEach(n => { n.el = branchNode(n); n.el.onclick = () => pick(n); g.appendChild(n.el); }); box.appendChild(g);
-  }
-  box.appendChild(info);
-  const again = keep && nodes.find(n => n.s.file === keep); if (again) pick(again);
+  if (!sk.sel || !skSmall()) document.body.classList.remove('skyfull');
+  const was = [sk.W, sk.H]; skySize();
+  const sig = JSON.stringify([nodes.map(n => [n.s.file, n.s.title, n.up?.s.file, n.likes]), skPhone()]), moved = was[0] !== sk.W || was[1] !== sk.H;
+  if (sig === sk.sig) { if (moved) { sk.stars.forEach(st => { st.w = st.h = undefined; }); if (sk.sel) skyPick(sk.sel, true); else skyFit(true); } return; }
+  const first = !sk.sig; sk.sig = sig; skyPlaces(nodes, Math.min(2.6, Math.max(.55, sk.W / sk.H)));
+  sk.stars.forEach(st => { st.el.remove(); st.line?.remove(); }); const songs = [...sk.stars.values()].filter(st => st.song); sk.stars.clear();
+  nodes.forEach(n => addStar({ key: n.s.file, n, x: n.x, y: n.y, up: n.up ? sk.stars.get(n.up.s.file) : null }));      // the older one is always there first
+  songs.forEach(o => { const up = sk.stars.get(o.up.key); if (up) addStar({ key: o.key, song: o.song, up, dx: o.dx, dy: o.dy, x: up.x + o.dx, y: up.y + o.dy }); });
+  sk.sel = null; const again = old && sk.stars.get(old); if (again) skyPick(again, true); else { skyPick(null); if (first || moved || old) skyFit(true); else skyFit(); }
+}
+/* drag to look around, pinch or turn the wheel to come closer */
+function skyHands(v) {
+  const on = new Map(); let from = null;
+  v.onpointerdown = e => { if (e.button || e.target.closest('.brinfo,.skz')) return; on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 1) { from = [e.clientX, e.clientY]; sk.moved = false; } };
+  v.onpointermove = e => { const p = on.get(e.pointerId); if (!p) return; const q = [e.clientX, e.clientY];
+    if (on.size === 2) { const o = [...on].find(([id]) => id !== e.pointerId)[1], a = Math.hypot(p[0] - o[0], p[1] - o[1]), b = Math.hypot(q[0] - o[0], q[1] - o[1]), r = v.getBoundingClientRect(); sk.moved = true; if (a > 10 && b > 10) skyZoom(b / a, (q[0] + o[0]) / 2 - r.left, (q[1] + o[1]) / 2 - r.top); on.set(e.pointerId, q); return; }
+    if (!sk.moved && Math.hypot(q[0] - from[0], q[1] - from[1]) < 6) return; if (!sk.moved) { sk.moved = true; skMove++; v.classList.add('drag'); try { v.setPointerCapture(e.pointerId); } catch {} p[0] = from[0]; p[1] = from[1]; }
+    sk.x -= (q[0] - p[0]) / sk.z; sk.y -= (q[1] - p[1]) / sk.z; on.set(e.pointerId, q); skyDraw(); };
+  v.onpointerup = v.onpointercancel = e => { on.delete(e.pointerId); if (!on.size) { v.classList.remove('drag'); if (sk.moved) skyNames(); if (sk.moved) setTimeout(() => { sk.moved = false; }); } };
+  v.onclick = e => { if (sk.moved || e.target.closest('.st,.brinfo,.skz')) return; if (sk.sel) skyPick(null); };
+  v.addEventListener('wheel', e => { if (e.target.closest('.brinfo')) return; const h = $('home'); if (!e.ctrlKey && h.scrollHeight > h.clientHeight + 2) return; e.preventDefault(); const r = v.getBoundingClientRect(); skyZoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * (e.ctrlKey ? .012 : .0035)), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+  v.onkeydown = e => { const d = { ArrowLeft: [-70, 0], ArrowRight: [70, 0], ArrowUp: [0, -70], ArrowDown: [0, 70] }[e.key]; if (e.target.closest('.brinfo')) return; if (d) { e.preventDefault(); e.stopPropagation(); skyTo(sk.x + d[0] / sk.z, sk.y + d[1] / sk.z, sk.z); } else if (e.key === '+' || e.key === '=') skyZoom(1.25); else if (e.key === '-') skyZoom(.8); };
 }
 $('vBranch').onclick = () => setView('branches');
 const _applyView3 = applyView;
@@ -4918,13 +5057,12 @@ applyView = function () {
   const br = homeView === 'branches' && signals.length > 0;
   document.body.classList.toggle('branchview', br);
   $('vBranch').classList.toggle('on', br); $('vBranch').setAttribute('aria-selected', br);
-  if (!br) return;
+  if (!br) { document.body.classList.remove('skyfull'); return; }
   document.body.classList.remove('likedview', 'recentview', 'albumview');
   ['vSig', 'vLiked', 'vRecent', 'vAlbums'].forEach(id => { $(id).classList.remove('on'); $(id).setAttribute('aria-selected', false); });
-  $('htitle').textContent = 'Where your signals came from'; renderBranches();
+  $('htitle').textContent = 'Constellations'; renderBranches();
 };
-let brW = innerWidth;
-addEventListener('resize', () => { if ((innerWidth <= 640) !== (brW <= 640) && document.body.classList.contains('branchview')) renderBranches(); brW = innerWidth; });
+{ const again = () => { if (document.body.classList.contains('branchview')) renderBranches(); }; addEventListener('resize', again); new ResizeObserver(() => requestAnimationFrame(again)).observe(document.querySelector('.hwrap')); }      // the page above it can grow or shrink
 try { if (localStorage.getItem('curator-view') === 'branches') homeView = 'branches'; } catch {}
 
 /* ================= the wall: a page for browsing covers ================= */

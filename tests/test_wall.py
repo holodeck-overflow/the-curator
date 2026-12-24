@@ -47,5 +47,12 @@ ck("new to me: none of your artists", {"Spain", "Codeine", "Low", "Grouper"} <= 
 S.wall_view({"browse": True, "fresh": False, "answers": ["Beach House — Space Song"], "tags": ["dreamy"], "years": [1990, 1999]}); k = asked[-1]
 ck("filters reach the engine's map", k["answers"][0] == "Beach House — Space Song" and k["tags"] == ["dreamy"] and k["years"] == (1990, 1999) and "Codeine" not in k["skip"], k)
 S.wall_view({"browse": True, "loved": ["New — Song"], "n": 3}); ck("a tap leads", asked[-1]["loved"] == ["New — Song"] and asked[-1]["answers"] == [], asked[-1])
+# a star on Constellations: only around that one, each found song told as it comes
+class N(W):
+    def build(self, found=None, **k): r = super().build(**k); found and [found(dict(t, album="A")) for t in r]; return r
+S._wall[:] = [N()]
+v = S.wall_view({"browse": True, "near": True, "fresh": True, "answers": ["Holy Motors — Honeymooning"], "seen": ["Shown Before"], "n": 7, "turn": "s1"}); k = asked[-1]
+ck("near a star: around it alone, new to you, nothing shown before", k["answers"] == ["Holy Motors — Honeymooning"] and v["yours"] == [] and {"Spain", "Shown Before"} <= set(k["skip"]) and k["n"] == 7, k)
+ck("and told as they're found", [t["artist"] for t in S._found_now["s1"]] == ["New"], S._found_now)
 S.profile_action({"action": "new", "name": "Empty"}); ck("a new profile: nothing to go by yet, and none of the other's likes", S.wall_view({"browse": True}) == {"tiles": [], "around": []} and S.wall_like({}) == {"likes": []})
 print("\nAll passed" if not bad else f"\n{len(bad)} failed"); sys.exit(bool(bad))

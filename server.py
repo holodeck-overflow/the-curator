@@ -71,7 +71,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.23.5"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.24.1"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -3999,7 +3999,7 @@ def wall_view(d):
     around, known = [], ()
     if d.get("browse"):                                  # the wall as a page of its own: some songs of yours to look around too
         sigs = all_signals()
-        if not loved:
+        if not loved and not d.get("near"):              # near: only around the star that was tapped, on Constellations
             around = wall_yours(sigs, d.get("tags") or [], years, 2 if answers else 8 if d.get("new") else 4, of_now if d.get("new") else None)
         artists = {t["artist"] for s in sigs for t in s["tracks"] if t["artist"] and not t["removed"]} | {s["source"].split(" — ")[0] for s in sigs if s["sourceId"]}
         known = {song_key(t["label"]) for s in sigs for t in s["tracks"]} | {song_key(s["source"]) for s in sigs} | {song_key(l) for l in wall_liked()}
@@ -4013,9 +4013,12 @@ def wall_view(d):
     kw = dict(answers=answers + around, loved=loved, years=years, tags=[clean(t, 60) for t in (d.get("tags") or [])[:8]], skip=skip, n=n)
     if d.get("browse"):
         kw.update(known=known, vary=True)
+    stars = finding(clean(d.get("turn"), 40)) if d.get("near") else None
     def found(t):                                        # its cover starts coming while the rest of the wall is still being gathered
         name_cover(t["art"], t["artist"], t["title"], t.get("album", ""))
         cover_ahead(t["art"])
+        if stars is not None:                            # and a star shows as soon as it's found
+            stars.append(shown(t))
     if d.get("new"):                                     # only what came out in the last year
         if not answers and not loved and not d.get("tags") and (kept := fresh_ready(skip, known, n, not d.get("fresh"))):
             return kept
