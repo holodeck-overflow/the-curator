@@ -4,6 +4,7 @@ Serves the signal screen, reads signal notes from the vault (Music/Signals) and 
 reshaped wave back into the note. Listens on this computer only (127.0.0.1).
 Run "Start curator.bat" or:  python server.py
 """
+import _thread
 import base64
 import hashlib
 import random
@@ -11,6 +12,7 @@ import secrets
 import json
 from collections import Counter
 import shutil
+import signal
 import subprocess
 import tempfile
 import mimetypes
@@ -72,7 +74,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.24.4"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.24.5"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -5727,6 +5729,13 @@ def page_version():
 class QuietServer(ThreadingHTTPServer):
     """Don't fill the log with requests the page simply abandoned (a reload, a skipped track)."""
     request_queue_size = 64                            # covers and marks can arrive in a burst
+    allow_reuse_address = os.name != "nt"              # on Windows that lets two copies share the port, and a stuck one takes the calls
+
+    def process_request(self, request, client_address):
+        """A thread for each request, started without waiting for it. threading.Thread.start() waits for ever when the PC
+        is out of memory at that moment, and then nothing is answered again."""
+        _thread.start_new_thread(self.process_request_thread, (request, client_address))
+
     def handle_error(self, request, client_address):
         import sys as _s
         if isinstance(_s.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
@@ -5823,6 +5832,67 @@ def open_server():
     return s
 
 
+def answering(timeout=2):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/version", timeout=timeout) as r:
+            return bool(json.loads(r.read()).get("version"))
+    except Exception:
+        return False
+
+
+def end_stuck():
+    """Windows: stop a Curator left over from before that holds the port but answers nothing. Only ever a Python running
+    a server.py. True if one was stopped."""
+    ended = False
+    try:
+        hide = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        rows = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, errors="replace",
+                              timeout=30, creationflags=hide).stdout.splitlines()
+        rows = [r.split() for r in rows]
+        pids = {int(r[-1]) for r in rows if len(r) >= 5 and r[1] == f"127.0.0.1:{PORT}" and r[2] == "0.0.0.0:0" and r[-1].isdigit()}
+        for pid in pids - {0, os.getpid()}:
+            cmd = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                                  f"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine"],
+                                 capture_output=True, text=True, errors="replace", timeout=60, creationflags=hide).stdout.lower()
+            if "python" in cmd and "server.py" in cmd:
+                os.kill(pid, signal.SIGTERM)                   # on Windows this ends it at once
+                print(f"Stopped a stuck copy from before (process {pid}).")
+                ended = True
+            else:
+                print(f"Port {PORT} is taken by something else: {cmd.strip()[:160] or pid}")
+    except Exception as e:
+        print("Couldn't look for a stuck copy:", e)
+    return ended
+
+
+def take_port():
+    """The page's server; None if another copy is running and answering, or the port can't be had."""
+    def attempt(seconds):
+        until = time.time() + seconds
+        while True:
+            try:
+                return open_server()
+            except OSError:
+                if answering() or time.time() > until:
+                    return None
+                time.sleep(.3)
+    server = attempt(8)                                # one that's just closing lets go within a moment
+    if not server and os.name == "nt" and not answering(4) and end_stuck():
+        server = attempt(10)
+    return server
+
+
+def stay_answering():
+    """If this copy goes deaf for over a minute, let the app start a fresh one."""
+    missed = 0
+    while True:
+        time.sleep(15)
+        missed = 0 if answering(15) else missed + 1
+        if missed >= 4:
+            print("Not answering any more: starting again.")
+            os._exit(4)
+
+
 def listen_again():
     """iOS closes a sleeping app's listening connections. Asked when the app is back in front: if the page's server
     doesn't answer, open it again (and Wi-Fi sync's with it)."""
@@ -5909,9 +5979,11 @@ def get_ready():
 
 def main():
     url = f"http://127.0.0.1:{PORT}/"
-    try:
-        server = open_server()
-    except OSError:
+    server = take_port()
+    if not server:
+        if not answering(4):
+            print(f"Port {PORT} is taken, and whatever has it doesn't answer.")
+            sys.exit(1)
         print("The Curator is already running.")
         if not os.environ.get("CURATOR_APP"):
             open_browser(url)
@@ -5923,6 +5995,8 @@ def main():
         threading.Thread(target=restart_on_change, args=(server,), daemon=True).start()
     if os.name == "nt" and os.environ.get("CURATOR_WINDOW", "").isdigit():
         threading.Thread(target=leave_with, args=(int(os.environ["CURATOR_WINDOW"]),), daemon=True).start()
+    if os.environ.get("CURATOR_APP") and not ANDROID and not IOS:      # the app's window starts it again
+        threading.Thread(target=stay_answering, daemon=True).start()
     READY.clear()
 
     def begin():

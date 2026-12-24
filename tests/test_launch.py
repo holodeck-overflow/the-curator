@@ -60,6 +60,29 @@ code = textwrap.dedent(f"""
 p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True); ck("starts for real", p.stdout.readline().strip() == "True" and up()); p.kill(); p.wait()
 if os.name == "nt": ck("the window crashed: the server goes too", wait(lambda: not up(), 25))
 else: subprocess.run(["pkill", "-f", str(home / "server.py")]); print("skip  a crashed window (Windows only)")
+# 4b. out of memory for a moment while a request comes in: that one may fail, the next is answered
+deaf = textwrap.dedent(f"""
+    import sys, threading, urllib.request; sys.path.insert(0, {str(home)!r}); import server
+    s = server.open_server(); go = threading.Thread(target=s.serve_forever, daemon=True); go.start()
+    real = threading.Thread._bootstrap
+    def broke(self): raise MemoryError
+    threading.Thread._bootstrap = broke
+    server.answering(2); threading.Thread._bootstrap = real
+    print('answers', server.answering(3))""")
+r = subprocess.run([sys.executable, "-c", deaf], capture_output=True, text=True, timeout=60); ck("short of memory for a moment: still answers after", "answers True" in r.stdout, (r.stdout, r.stderr[-600:]))
+# 4c. a second copy leaves the first alone
+env = dict(os.environ, CURATOR_APP="1"); one = subprocess.Popen([sys.executable, str(home / "server.py")], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); ck("one copy", wait(up, 30))
+two = subprocess.run([sys.executable, str(home / "server.py")], env=env, capture_output=True, text=True, timeout=60); ck("a second one stands aside", two.returncode == 0 and "already running" in two.stdout and up() and one.poll() is None, (two.returncode, two.stdout, two.stderr[-400:])); one.kill(); one.wait(); wait(lambda: not up(), 8)
+# 4d. a copy from before that holds the port and answers nothing, bound the way versions up to .24.4 did it
+stuck = home / "old"; stuck.mkdir(); (stuck / "server.py").write_text("import socket, time\ns = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', 8778)); s.listen(64); print('held', flush=True); time.sleep(600)\n", encoding="utf-8")
+p = subprocess.Popen([sys.executable, str(stuck / "server.py")], stdout=subprocess.PIPE, text=True); p.stdout.readline()
+if os.name == "nt":
+    m = launcher(); w, s = run(m, lambda w: got.update(cleared=up())); ck("a stuck copy is cleared, and it opens", w.seen[-1] == m.URL and got["cleared"] and p.poll() is not None, (w.seen[-1][:300], s, (home / "app/logs/server.log").read_text(errors="replace")[-600:])); print("     took", round(s), "s")
+    # and something that isn't the Curator is never touched
+    wait(lambda: not up(), 8); (stuck / "other.py").write_text((stuck / "server.py").read_text()); p2 = subprocess.Popen([sys.executable, str(stuck / "other.py")], stdout=subprocess.PIPE, text=True); p2.stdout.readline()
+    r = subprocess.run([sys.executable, str(home / "server.py")], env=env, capture_output=True, text=True, timeout=120); ck("another program on the port is left alone", r.returncode == 1 and p2.poll() is None and "taken by something else" in r.stdout, (r.returncode, r.stdout, r.stderr[-300:])); p2.kill(); p2.wait()
+else: print("skip  a stuck copy (Windows only)")
+p.kill(); p.wait(); time.sleep(1)
 # 5. the real window, on Windows: opened by a slow start, it ends up on the page, and the page asks for its data
 sys.modules.pop("webview", None)
 if os.name == "nt" and importlib.util.find_spec("webview"):
