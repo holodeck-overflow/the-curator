@@ -717,7 +717,7 @@
   .st .lb b,.st .lb small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.st .lb b{font-weight:400;font-size:13.5px}.st .lb small{color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
   .st.dim{opacity:.32}.st:focus-visible{opacity:1;z-index:4}@media(hover:hover){.st:hover{opacity:1;z-index:4}.st:hover .lb{opacity:1}}.st.sel{z-index:3}.st:focus-visible .lb{opacity:1}.st:focus-visible::before{outline:2px solid var(--ink)}
   @media (prefers-reduced-motion:no-preference){.st.born{animation:born .5s ease-out both}@keyframes born{from{opacity:0}}}
-  .skz{position:absolute;right:20px;top:34px;display:flex;flex-direction:column;gap:6px;z-index:5}.skz button{all:unset;box-sizing:border-box;cursor:pointer;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--faint);background:rgba(12,10,9,.6);color:var(--ink);font-size:16px;position:relative}.skz button:hover{background:#25211e}.skz button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+  .skz{position:absolute;right:20px;top:20px;display:flex;flex-direction:column;gap:6px;z-index:5}.skz button{all:unset;box-sizing:border-box;cursor:pointer;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--faint);background:rgba(12,10,9,.6);color:var(--ink);font-size:16px;position:relative}.skz button:hover{background:#25211e}.skz button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
   .brinfo{position:absolute;z-index:6;left:var(--skl,40px);bottom:calc(var(--base,0px) + 16px);width:min(400px,calc(100% - 32px));box-sizing:border-box;max-height:calc(100% - var(--base,0px) - 40px);overflow-y:auto;background:rgba(20,18,16,.94);border:1px solid var(--faint);border-radius:12px;padding:16px 18px;cursor:auto;touch-action:pan-y;user-select:text;-webkit-user-select:text}
   .brinfo .skh{display:flex;gap:14px;align-items:center;padding-right:24px}.brinfo .skh .fw{flex:none;width:84px;height:84px}.brinfo .skc{display:block;width:84px;height:84px;border-radius:6px;background:#1f1b19 center/cover}.brinfo .skh .hear{right:5px;top:auto;bottom:5px;width:32px;height:32px}.brinfo .skh .lik{left:5px;top:auto;bottom:5px;width:32px;height:32px;opacity:1}.brinfo .skh b{display:block;font-weight:400;font-size:16px;line-height:1.3}.brinfo .skh .arl{all:unset;cursor:pointer;color:var(--mute);font-size:13.5px}.brinfo .skh .arl:hover{color:var(--ink);text-decoration:underline}.brinfo .skh .arl:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
   .brinfo .bracts button.main{background:var(--ink);color:#111;border-color:var(--ink)}.brinfo .bracts button.main:hover{background:#fff}
@@ -728,7 +728,7 @@
   .brinfo .bracts button:hover{background:rgba(255,255,255,.08)}
   .brinfo .brx{position:absolute;top:10px;right:10px;border:0;padding:4px 9px;color:var(--mute)}
   .brinfo button:focus-visible{outline:2px solid var(--ink)}
-  .brnote{color:var(--mute);font-size:13px;max-width:62ch;margin:0;line-height:1.5}
+  .brnote{color:var(--mute);font-size:13px;max-width:62ch;margin:0;line-height:1.5;position:absolute;z-index:1;pointer-events:none;transition:opacity .25s}.brnote:has(+.sky.pick){opacity:0}
   body.skyfull .hwrap>*:not(.branches),body.skyfull .brnote{visibility:hidden}body.skyfull .sky{position:fixed;inset:0;z-index:3;-webkit-mask-image:none;mask-image:none}body.skyfull .skz{top:76px}
   @media (max-width:640px){body.branchview .hsum{display:none}.skz button:not(:last-child){display:none}
   .brinfo{left:8px;width:calc(100% - 16px);padding:12px 14px;max-height:52%}.brinfo p{font-size:12.5px}.skz{right:12px;top:30px}.st .lb{max-width:120px}.st .lb b{font-size:12.5px}.st .lb small{font-size:11px}}
@@ -2421,7 +2421,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-24.1';
+const PAGE_VERSION = '2026-12-24.2';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -4890,7 +4890,7 @@ function skyDraw() {
 /* names, where there's room for them: beside the star, or over or under it, off other stars and lines */
 function skyNames() {
   const all = [...sk.stars.values()], rank = st => (st === sk.sel ? st.song ? 990 : 1e4 : 0) + (st.el.classList.contains('open') ? 1e3 : 0) + (st.el.classList.contains('dim') ? -1e3 : 0) + (st.song ? 5 : st.n.likes + (st.n.kids.length ? 3 : 0));
-  const rad = st => st.el.classList.contains('sel') ? 33 : st.el.classList.contains('open') || sk.box.classList.contains('close') && !st.el.classList.contains('dim') ? 24 : 9, taken = [], info = sk.box.querySelector('.brinfo'); if (!info.hidden) taken.push([info.offsetLeft, info.offsetTop, info.offsetLeft + info.offsetWidth, info.offsetTop + info.offsetHeight]);
+  const rad = st => st.el.classList.contains('sel') ? 33 : st.el.classList.contains('open') || sk.box.classList.contains('close') && !st.el.classList.contains('dim') ? 24 : 9, taken = [], info = sk.box.querySelector('.brinfo'); if (!info.hidden) taken.push([info.offsetLeft, info.offsetTop, info.offsetLeft + info.offsetWidth, info.offsetTop + info.offsetHeight]); { const k = sk.box.querySelector('.skz'); taken.push([k.offsetLeft, k.offsetTop, k.offsetLeft + k.offsetWidth, k.offsetTop + k.offsetHeight]); }
   all.sort((a, b) => rank(b) - rank(a)).forEach(st => {
     const lb = st.lb, w = st.w ??= lb.offsetWidth, h = st.h ??= lb.offsetHeight, r = rad(st) + 7, [x, y] = st.at, dim = st.el.classList.contains('dim'); let best = null;
     if (!dim) [[r, -h / 2, 'left'], [-r - w, -h / 2, 'right'], [-w / 2, r - 2, 'center'], [-w / 2, -r - h + 2, 'center']].forEach(([dx, dy, al], i) => {
@@ -4915,16 +4915,21 @@ function skyZoom(k, px = sk.cx, py = sk.cy) {
   skMove++; const z = Math.min(2.4, Math.max(Math.min(.35, sk.fit), sk.z * k)), wx = sk.x + (px - sk.cx) / sk.z, wy = sk.y + (py - sk.cy) / sk.z; sk.x = wx - (px - sk.cx) / z; sk.y = wy - (py - sk.cy) / z; sk.z = z; skyShow();
 }
 function skyFit(quick) {
-  const p = [...sk.stars.values()]; if (!p.length) return; const base = parseFloat(document.documentElement.style.getPropertyValue('--base')) || 0, ph = skPhone(), side = ph ? 44 : Math.max(60, sk.left - 30), top = ph ? 40 : 56, foot = base + 44, lab = ph ? 20 : 120;
+  const p = [...sk.stars.values()]; if (!p.length) return; const base = parseFloat(document.documentElement.style.getPropertyValue('--base')) || 0, ph = skPhone(), side = ph ? 44 : Math.max(60, sk.left - 30), top = ph ? 84 : 78, foot = base + 44, lab = ph ? 20 : 120;
   const l = Math.min(...p.map(q => q.x)), r = Math.max(...p.map(q => q.x)), t = Math.min(...p.map(q => q.y)), b = Math.max(...p.map(q => q.y));
   const z = sk.fit = Math.max(.3, Math.min(1.25, (sk.W - side * 2 - lab) / Math.max(1, r - l), (sk.H - top - foot) / Math.max(1, b - t))), x = (l + r) / 2 + lab / 2 / z, y = (t + b) / 2 + (foot - top) / 2 / z;
   if (quick) { skMove++; sk.x = x; sk.y = y; sk.z = z; skyShow(); } else skyTo(x, y, z);
 }
-/* the chosen star goes to the middle of what the panel leaves free */
+/* the chosen star goes to the middle of the sky, or of what's above the panel on a phone. sk.goal: where everything ends up */
 function skyCentre(st) {
-  const info = sk.box.querySelector('.brinfo'), ph = skPhone(), foot = sk.H - info.offsetTop, z = Math.min(1.4, Math.max(ph ? .95 : 1, sk.z));
-  sk.free = ph ? [0, 30, sk.W, sk.H - foot] : [info.offsetLeft + info.offsetWidth, 30, sk.W, sk.H - (parseFloat(document.documentElement.style.getPropertyValue('--base')) || 0)];
-  const [l, t, r, b] = sk.free; skyTo(st.x - ((l + r) / 2 - sk.cx) / z, st.y - ((t + b) / 2 - sk.cy) / z, z); return z;
+  const info = sk.box.querySelector('.brinfo'), ph = skPhone(), base = parseFloat(document.documentElement.style.getPropertyValue('--base')) || 0, z = Math.min(1.25, Math.max(ph ? .95 : 1, sk.z)), right = info.offsetLeft + info.offsetWidth;
+  const b = ph ? info.offsetTop : sk.H - base; let px = sk.cx, py = (24 + b) / 2;
+  if (!ph) {      // a little further over if the star you came from would be behind the panel
+    const least = Math.max(sk.W * .53, right + 150), most = Math.max(least, sk.W - 170), hid = x => { const u = st.up, X = u && x + (u.x - st.x) * z, Y = u && py + (u.y - st.y) * z; return u && X < right + 34 && X > info.offsetLeft - 34 && Y > info.offsetTop - 34; };
+    px = Math.min(least, sk.W - 170); for (let x = least; x <= most; x += 30) if (!hid(x)) { px = x; break; }
+  }
+  sk.goal = { x: st.x - (px - sk.cx) / z, y: st.y - (py - sk.cy) / z, z, box: [0, ph ? 40 : 24, sk.W, b], off: ph ? null : [info.offsetLeft, info.offsetTop, right, sk.H] };
+  skyTo(sk.goal.x, sk.goal.y, z); return z;
 }
 function skyColour(st, im) {
   try { const k = document.createElement('canvas'); k.width = k.height = 12; const g = k.getContext('2d'); g.drawImage(im, 0, 0, 12, 12);
@@ -4960,14 +4965,16 @@ function skyPick(st, quiet) {
 }
 /* songs near a star: each takes its place as it's found */
 async function skyNear(st, others) {
-  let e = sk.near.get(st.key); if (e && !others && (e.busy || e.songs.length)) { e.songs.forEach(x => skySong(st, e, x)); skyLit(st); return; }
+  let e = sk.near.get(st.key); const size = [sk.W, sk.H].join(); if (e && e.size !== size) { e.size = size; e.places = []; [...sk.stars.values()].forEach(x => { if (x.song && x.up === st && !skyTrail(sk.sel).includes(x)) dropStar(x); }); } if (e && !others && (e.busy || e.songs.length)) { e.songs.forEach(x => skySong(st, e, x)); skyLit(st); return; }
   const before = e ? e.songs : [];
   [...sk.stars.values()].forEach(x => { if (x.song && x.up === st) dropStar(x); });
-  e = { songs: [], places: [], busy: true, err: '', seen: [...(e?.seen || []), ...before.map(x => x.artist)] }; sk.near.set(st.key, e); skyInfo(); let on = true;
-  const n = skPhone() ? 5 : 7, turn = Math.random().toString(36).slice(2), here = () => sk.near.get(st.key) === e, put = x => { if (e.songs.length >= n || e.songs.some(y => y.artist === x.artist)) return; e.songs.push(x); if (sk.sel === st) { skySong(st, e, x, true); skyLit(st); } };
+  e = { size, songs: [], places: [], busy: true, err: '', seen: [...(e?.seen || []), ...before.map(x => x.artist)] }; sk.near.set(st.key, e); skyInfo(); let on = true;
+  const n = skyRoom(), turn = Math.random().toString(36).slice(2), here = () => sk.near.get(st.key) === e, put = x => { if (e.songs.length >= n || e.songs.some(y => y.artist === x.artist)) return; e.songs.push(x); if (sk.sel === st) { skySong(st, e, x, true); skyLit(st); } };
   const look = async () => { try { const r = await api('/api/wall-found?turn=' + turn); if (on && here()) r.tiles.forEach(put); } catch {} if (on && here()) setTimeout(look, 600); }; setTimeout(look, 700);
   const seen = [...new Set([...e.seen, ...[...sk.near.values()].flatMap(q => q.songs.map(x => x.artist))])];
-  try { const r = await api('/api/wall', { browse: true, near: true, fresh: true, answers: skyLabels(st), seen, n, turn }); on = false; if (here()) r.tiles.forEach(put); } catch (err) { e.err = err.message || 'Something went wrong'; }
+  const find = async no => { const r = await api('/api/wall', { browse: true, near: true, fresh: true, answers: skyLabels(st), seen: no, n, turn }); if (here()) r.tiles.forEach(put); };
+  try { await find(seen); on = false;
+    if (here() && e.songs.length < n / 2 && seen.length) await find([...sk.stars.values()].filter(x => x.song).map(x => x.song.artist)); }      // been nearly everywhere: those passed a while ago may come back catch (err) { e.err = err.message || 'Something went wrong'; }
   on = false; e.busy = false; if (here() && sk.sel === st) skyInfo();
 }
 const skyLit = st => { sk.stars.forEach(x => { if (x.up === st && x.song) { x.el.classList.add('open'); x.el.classList.remove('dim'); if (x.line) x.line.style.opacity = ''; } }); skyShow(); };
@@ -4975,19 +4982,21 @@ function skySong(st, e, x, born) {
   const key = st.key + '>' + x.artist; if (sk.stars.has(key)) return; const i = e.songs.indexOf(x), at = e.places[i] ??= skyPlace(st, e), s = addStar({ key, song: x, up: st, dx: at[0], dy: at[1], x: st.x + at[0], y: st.y + at[1] });
   if (born) s.el.classList.add('born'); s.at = skP(s);
 }
-/* a free place around a star, away from the others and inside what's on screen */
+/* how many songs there's room for */
+const skyRoom = () => skPhone() ? 6 : Math.max(6, Math.min(12, Math.round(sk.W * sk.H / 62000)));
+/* a free place in the sky around a star: as far from the others as there's room for, clear of the panel, its name still on screen */
 function skyPlace(st, e) {
-  const z = Math.max(skPhone() ? .95 : 1, Math.min(1.4, sk.z)), ph = skPhone(), [l, t, r, b] = sk.free, hw = Math.max(70, (r - l) / 2 / z - (ph ? 34 : 70)), hh = Math.max(70, (b - t) / 2 / z - 40), kin = [...sk.stars.values()].filter(q => q !== st), mine = e.places.filter(Boolean).map(p => [st.x + p[0], st.y + p[1]]), R = skRand(st.key + e.places.length); let best = null;
-  const lines = kin.filter(q => q.up).map(q => [q.up.x, q.up.y, q.x, q.y]), bw = ph ? 96 : 128, bh = ph ? 82 : 62;
-  for (let k = 0; k < 40; k++) for (const d of ph ? [96, 124, 156, 190, 225] : [118, 150, 185, 225, 270, 320]) {
-    const a = k / 40 * 6.2832 + R() * .1, dx = Math.cos(a) * d * (ph ? .95 : 1.25), dy = Math.sin(a) * d * (ph ? 1.05 : .85), x = st.x + dx, y = st.y + dy; let c = d * .006 + R() * .3;
-    if (Math.abs(dx) > hw || Math.abs(dy) > hh) c += 9; if (Math.abs(dx) < 60 && Math.abs(dy) < 66) c += 9;
-    mine.forEach(q => { const u = Math.abs(q[0] - x) / bw, v = Math.abs(q[1] - y) / bh; if (u < 1 && v < 1) c += 14 - 5 * Math.max(u, v); let g = Math.abs(Math.atan2(q[1] - st.y, q[0] - st.x) - Math.atan2(dy, dx)); g = Math.min(g, 6.2832 - g); if (g < .8) c += (.8 - g) * 2; });
-    kin.forEach(q => { if (Math.abs(q.x - x) < (q.el.classList.contains('dim') ? 34 : bw) && Math.abs(q.y - y) < (q.el.classList.contains('dim') ? 34 : bh)) c += 5; });
-    lines.forEach(q => { if (crosses(...q, x - 26, y - 26, x + 26, y + 26)) c += 2.5; });
-    if (!best || c < best[0]) best = [c, dx, dy];
+  const G = sk.goal, z = G.z, ph = skPhone(), [l, t, r, b] = G.box, at = q => [(q.x - G.x) * z + sk.cx, (q.y - G.y) * z + sk.cy], [sx, sy] = at(st), R = skRand(st.key + e.places.length), wide = ph ? 1.05 : 1.5; let best = null;
+  const mine = e.places.filter(Boolean).map(p => [sx + p[0] * z, sy + p[1] * z]), kin = [...sk.stars.values()].filter(q => q !== st && !(q.song && q.up === st)).map(q => ({ p: at(q), dim: q.el.classList.contains('dim'), l: q.up && [...at(q.up), ...at(q)] })), gap = ph ? 118 : 205;
+  for (let k = 0; k < 420; k++) {
+    const x = l + (ph ? 46 : 92) + R() * (r - l - (ph ? 92 : 184)), y = t + 34 + R() * (b - t - 88), d = Math.hypot((x - sx) / wide, y - sy); let c = Math.max(0, d - (ph ? 170 : 250)) * .02;
+    if (d < (ph ? 88 : 104)) continue; if (G.off && x > G.off[0] - 40 && x < G.off[2] + 100 && y > G.off[1] - 56 || x > r - 92 && y < 170) continue;
+    c += Math.max(0, gap - Math.min(...mine.map(q => Math.hypot((q[0] - x) / (ph ? 1 : 1.25), q[1] - y)), gap)) * .06;
+    kin.forEach(q => { const u = Math.abs(q.p[0] - x), v = Math.abs(q.p[1] - y); if (q.dim ? u < 32 && v < 32 : u < (ph ? 84 : 135) && v < 62) c += q.dim ? 2.5 : 8; if (q.l && crosses(...q.l, x - 25, y - 25, x + 25, y + 25)) c += q.dim ? .8 : 3; if (!q.dim && crosses(sx, sy, x, y, q.p[0] - 26, q.p[1] - 26, q.p[0] + 26, q.p[1] + 26)) c += 4; });
+    mine.forEach(q => { if (crosses(sx, sy, x, y, q[0] - 28, q[1] - 28, q[0] + 28, q[1] + 28) || crosses(sx, sy, ...q, x - 28, y - 28, x + 28, y + 28)) c += 4; });
+    if (!best || c < best[0]) best = [c, (x - sx) / z, (y - sy) / z];
   }
-  return [best[1], best[2]];
+  return best ? best.slice(1) : [(R() - .5) * 320 / z, (R() < .5 ? -1 : 1) * 110 / z];
 }
 function skyInfo() {
   const st = sk.sel, info = sk.box.querySelector('.brinfo'); if (!st) return; const e = sk.near.get(st.key), acts = el('div', 'bracts'), btn = (t, f, main) => { const b = el('button', main ? 'main' : null, t); b.type = 'button'; b.onclick = f; acts.append(b); return b; }, held = info.contains(document.activeElement) && document.activeElement.textContent, playing = hearing && info.contains(hearing.b) && info.querySelector('.fw');
