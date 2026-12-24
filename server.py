@@ -17,6 +17,7 @@ import mimetypes
 import os
 import re
 import threading
+import traceback
 import time
 import urllib.error
 import urllib.parse
@@ -71,7 +72,7 @@ SOURCE_NOTES = "**Your notes on the source:**"
 NEEDS_SHELL = 2              # the phone app this code needs (android_main.SHELL); higher means a new APK first
 SHELL = int(os.environ.get("CURATOR_SHELL") or 1)
 PHONE_UPDATE = {"ready": "", "needs_app": "", "error": "", "checked": ""}
-VERSION = "2026.12.24.3"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
+VERSION = "2026.12.24.4"   # this release; GitHub releases are tagged v<VERSION>, and newer numbers are updates
 TABLE_HEAD = ["| # | Track | Curator | You | Feel | Why |", "|---|---|---|---|---|---|"]
 FEELS = ("love", "up", "down")
 
@@ -5384,6 +5385,8 @@ class Handler(SimpleHTTPRequestHandler):
     def ours(self):
         """Only pages served by this app may ask it for anything: not other websites open in a browser here, and
         not a web address pointed at this computer."""
+        if not READY.is_set() and self.path != "/" and not self.path.startswith(("/api/version", "/curator.html")):
+            READY.wait(120)
         ok = {f"{h}:{PORT}" for h in ("127.0.0.1", "localhost", "[::1]")}
         host = (self.headers.get("Host") or "").strip().lower()
         origin = self.headers.get("Origin")
@@ -5792,6 +5795,27 @@ PAGE_SEEN = {"ua": "", "errors": []}
 SERVING = []                                           # the page's own server, so it can be opened again
 
 
+# set once the start-up work is done. The version is answered before that, so the window can tell "starting" from "not there"
+READY = threading.Event()
+READY.set()
+
+
+def leave_with(pid):
+    """Stop when the app's window is gone, even if it crashed and couldn't say so: a server left behind keeps its memory,
+    and gets in the way of the next one."""
+    try:
+        import ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype, k.OpenProcess.argtypes = ctypes.c_void_p, [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        k.WaitForSingleObject.restype, k.WaitForSingleObject.argtypes = ctypes.c_uint32, [ctypes.c_void_p, ctypes.c_uint32]
+        h = k.OpenProcess(0x00100000, 0, pid)                # only the right to wait for it
+        if h and k.WaitForSingleObject(h, 0xFFFFFFFF) == 0:
+            time.sleep(6)                                    # closing normally, it stops this one itself
+            os._exit(0)
+    except Exception as e:
+        print("Can't watch the app's window:", e)
+
+
 def open_server():
     s = QuietServer(("127.0.0.1", PORT), partial(Handler, directory=str(HERE)))
     s.daemon_threads = True                            # never wait on a connection (a song streaming) to stop
@@ -5828,20 +5852,8 @@ def listen_again():
     return True
 
 
-def main():
-    url = f"http://127.0.0.1:{PORT}/"
-    try:
-        server = open_server()
-    except OSError:
-        print("The Curator is already running.")
-        if not os.environ.get("CURATOR_APP"):
-            open_browser(url)
-        return
-    print(f"The Curator is running at {url}\nClose this window to stop it.")
-    if not os.environ.get("CURATOR_RESTARTED") and not os.environ.get("CURATOR_APP"):
-        open_browser(url)   # the desktop app shows its own window instead
-    if not ANDROID:                                    # on a phone, new code comes as a new app
-        threading.Thread(target=restart_on_change, args=(server,), daemon=True).start()
+def get_ready():
+    """Everything the page needs in place, then the quiet work in the background."""
     activate()
     keep_backup("at start", 6 * 3600)           # before anything is tidied or numbered
     renumber()                                  # uids, duplicates folded, numbers by when made: before any sync
@@ -5893,6 +5905,36 @@ def main():
             except Exception as e:
                 print("Couldn't confirm this code runs:", e)
         threading.Thread(target=confirm, daemon=True).start()
+
+
+def main():
+    url = f"http://127.0.0.1:{PORT}/"
+    try:
+        server = open_server()
+    except OSError:
+        print("The Curator is already running.")
+        if not os.environ.get("CURATOR_APP"):
+            open_browser(url)
+        return
+    print(f"The Curator is running at {url}\nClose this window to stop it.")
+    if not os.environ.get("CURATOR_RESTARTED") and not os.environ.get("CURATOR_APP"):
+        open_browser(url)   # the desktop app shows its own window instead
+    if not ANDROID:                                    # on a phone, new code comes as a new app
+        threading.Thread(target=restart_on_change, args=(server,), daemon=True).start()
+    if os.name == "nt" and os.environ.get("CURATOR_WINDOW", "").isdigit():
+        threading.Thread(target=leave_with, args=(int(os.environ["CURATOR_WINDOW"]),), daemon=True).start()
+    READY.clear()
+
+    def begin():
+        t0 = time.time()
+        try:
+            get_ready()
+        except Exception:                              # better a page that says what's wrong than no page
+            traceback.print_exc()
+        READY.set()
+        if time.time() - t0 > 8:
+            print(f"Starting took {time.time() - t0:.0f} seconds.")
+    threading.Thread(target=begin, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

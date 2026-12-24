@@ -57,20 +57,27 @@ class Server:
         self.ours = False
         self.stopping = False
 
-    def start(self):
+    def start(self, wait=60):
+        """Start it and wait up to `wait` seconds for it to answer. Call it again to go on waiting for the same one."""
         if alive():                      # already running (e.g. from Start curator.bat): just use it
             return True
+        if self.proc and self.proc.poll() is None:
+            return self.answers(wait)
         cmd = python_cmd()
         if not cmd:
             return False
         LOGS.mkdir(parents=True, exist_ok=True)
         log = open(LOGS / "server.log", "a", encoding="utf-8")
-        env = dict(os.environ, CURATOR_APP="1", PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+        env = dict(os.environ, CURATOR_APP="1", CURATOR_WINDOW=str(os.getpid()), PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
         self.proc = subprocess.Popen(cmd + [str(CURATOR / "server.py")], cwd=str(CURATOR), env=env,
                                      stdout=log, stderr=log, creationflags=NO_WINDOW)
         self.ours = True
         threading.Thread(target=self.watch, daemon=True).start()
-        for _ in range(100):             # up to 10 s for it to answer
+        return self.answers(wait)
+
+    def answers(self, wait):
+        until = time.time() + wait
+        while time.time() < until:
             if alive():
                 return True
             if self.proc.poll() is not None and self.proc.returncode != 3:
@@ -96,7 +103,7 @@ class Server:
                 if alive():              # another copy is already serving (Start curator.bat): use that
                     return
             try:
-                env = dict(os.environ, CURATOR_APP="1", CURATOR_RESTARTED="1", PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+                env = dict(os.environ, CURATOR_APP="1", CURATOR_RESTARTED="1", CURATOR_WINDOW=str(os.getpid()), PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
                 log = open(LOGS / "server.log", "a", encoding="utf-8")
                 self.proc = subprocess.Popen(python_cmd() + [str(CURATOR / "server.py")], cwd=str(CURATOR), env=env,
                                              stdout=log, stderr=log, creationflags=NO_WINDOW)
@@ -154,10 +161,29 @@ class WindowApi:
             w.resize(width, height)
 
 
-PROBLEM = """<!doctype html><meta charset=utf-8><body style="margin:0;height:100vh;display:grid;place-items:center;
-background:#050404;color:#e9e2d6;font:15px/1.5 'Segoe UI',sans-serif"><div style="max-width:460px">
-<h2 style="font-weight:400">The Curator couldn't start</h2><p>{msg}</p>
-<p style="color:#8a837a;font-size:13px">Details are in {log}</p></div>"""
+PAGE = """<!doctype html><meta charset=utf-8><body style="margin:0;height:100vh;display:grid;place-items:center;
+background:#050404;color:#e9e2d6;font:15px/1.5 'Segoe UI',sans-serif"><div class="pywebview-drag-region" style="position:fixed;top:0;left:0;right:0;height:60px"></div><div style="max-width:460px">
+<h2 style="font-weight:400">{title}</h2><p>{msg}</p>
+<p style="color:#8a837a;font-size:13px">{small}</p>
+<button onclick="pywebview.api.close()" style="font:inherit;color:inherit;background:none;border:1px solid #3a3531;border-radius:999px;padding:6px 18px;cursor:pointer">Close</button></div>"""
+STARTING = PAGE.format(title="Starting the Curator", msg="This is taking longer than usual. The PC may be busy, or short of memory.", small="")
+
+
+def problem():
+    """What went wrong, as far as can be told from here."""
+    if not python_cmd():
+        why = "Python wasn't found on this PC."
+    elif not (CURATOR / "server.py").is_file():
+        why = f"Its files aren't at {CURATOR}."
+    else:
+        why = "Its engine didn't start. Restarting the PC often clears this."
+    try:
+        free = shutil.disk_usage(CURATOR).free / 1e9
+        if free < 6:
+            why += f" The drive it's on has only {free:.1f} GB free, and Windows needs room there when memory runs short, so making some space may help."
+    except OSError:
+        pass
+    return PAGE.format(title="The Curator couldn't start", msg=why, small=f"Details are in {LOGS / 'server.log'}")
 
 
 def taskbar_minimise(window):
@@ -201,6 +227,10 @@ def edge_window(server):
     server.stop()
 
 
+LOOK = dict(width=1440, height=900, min_size=(900, 640), background_color="#050404", text_select=True, frameless=True,
+            easy_drag=False, shadow=True, resizable=True)
+
+
 def main():
     server = Server()
     if "--server-only" in sys.argv:      # for testing: start the server and wait
@@ -217,25 +247,29 @@ def main():
         import webview                    # pywebview: WebView2 on Windows
     except Exception:
         return edge_window(server)
-    ok = server.start()
-    api = WindowApi()
+    began, ok = time.time(), server.start(8)
+    api, later = WindowApi(), None
     if ok:
         # No Windows frame: the page draws its own minimise / maximise / close buttons and drag bar
-        window = webview.create_window("The Curator", URL, width=1440, height=900, min_size=(900, 640),
-                                       background_color="#050404", text_select=True, js_api=api,
-                                       frameless=True, easy_drag=False, shadow=True, resizable=True)
-        window.events.shown += lambda: taskbar_minimise(window)
-    else:
-        msg = ("Python wasn't found on this PC." if not python_cmd()
-               else f"server.py didn't answer. Is the Curator folder at {CURATOR}?")
-        window = webview.create_window("The Curator", html=PROBLEM.format(msg=msg, log=LOGS / "server.log"),
-                                       width=720, height=420, background_color="#050404")
+        window = webview.create_window("The Curator", URL, **LOOK, js_api=api)
+    else:                                # slow, or not there: a window straight away, and the page as soon as it answers
+        waiting = server.proc is not None and server.proc.poll() is None
+        window = webview.create_window("The Curator", html=STARTING if waiting else problem(), **LOOK, js_api=api)
+
+        def later():
+            if waiting and server.start(180):
+                note(f"slow start: it answered after {time.time() - began:.0f} s")
+                window.load_url(URL)
+            elif waiting:
+                note("it didn't answer")
+                window.load_html(problem())
+    window.events.shown += lambda: taskbar_minimise(window)
     api._win = window
     window.events.closed += server.stop
     DATA.mkdir(parents=True, exist_ok=True)
     # private_mode off + a fixed storage folder: your settings (sliders, etc.) survive restarts
     try:
-        webview.start(private_mode=False, storage_path=str(DATA / "webview"))
+        webview.start(later, private_mode=False, storage_path=str(DATA / "webview"))
     except Exception:
         import traceback
         note("window failed, using Edge instead:\n" + traceback.format_exc())
