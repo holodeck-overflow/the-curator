@@ -66,7 +66,7 @@ if os.name == "nt" and importlib.util.find_spec("webview"):
     asked = home / "asked.txt"
     (home / "server.py").write_text("import time\ntime.sleep(12)\n" + real.replace("    def ours(self):", f"    def ours(self):\n        open({str(asked)!r}, 'a').write(self.path + chr(10))\n        return self.ours_()\n\n    def ours_(self):", 1), encoding="utf-8")
     p = subprocess.Popen([sys.executable, str(home / "app" / "launcher.py")]); seen = lambda: asked.read_text() if asked.exists() else ""
-    ck("a real window goes from Starting to the page", wait(lambda: "/curator.html" in seen() and "/api/profiles" in seen(), 90), (seen()[:300], (home / "app/logs/launcher.log").read_text()[-600:]))
+    ck("a real window goes from Starting to the page", wait(lambda: "/curator.html" in seen() and "/api/signals" in seen(), 90), (seen()[:300], (home / "app/logs/launcher.log").read_text()[-600:]))
     log = (home / "app/logs/launcher.log").read_text(encoding="utf-8"); ck("and says why it was slow", "slow start" in log and "using Edge" not in log, log[-800:]); p.kill(); p.wait(); ck("and nothing is left behind", wait(lambda: not up(), 25))
 else: print("skip  a real window (Windows with pywebview only)")
 print("\nAll passed" if not bad else f"\n{len(bad)} failed"); sys.exit(bool(bad))
