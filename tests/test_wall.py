@@ -54,5 +54,18 @@ S._wall[:] = [N()]
 v = S.wall_view({"browse": True, "near": True, "fresh": True, "answers": ["Holy Motors — Honeymooning"], "seen": ["Shown Before"], "n": 7, "turn": "s1"}); k = asked[-1]
 ck("near a star: around it alone, new to you, nothing shown before", k["answers"] == ["Holy Motors — Honeymooning"] and v["yours"] == [] and {"Spain", "Shown Before"} <= set(k["skip"]) and k["n"] == 7, k)
 ck("and told as they're found", [t["artist"] for t in S._found_now["s1"]] == ["New"], S._found_now)
+# how it was found, and what an artist shares with yours
+class D2:
+    def data(self, p, **q):
+        n = ["Holy Motors", "Low", "Nearest", "Next"]
+        if p == "/search/artist": return [{"id": n.index(q["q"]), "name": q["q"]}] if q["q"] in n else []
+        if p.endswith("/related"): return [{"id": 2, "name": "Nearest"}, {"id": 1, "name": "Low"}, {"id": 3, "name": "Next"}]
+        if p.endswith("/albums"): return [{"release_date": "1994-01-01", "record_type": "album", "title": "A", "genre_id": 1}]
+        return [{"title": "Song", "artist": {"name": n[int(p.split("/")[2])]}, "album": {"title": "A", "cover_big": "http://c"}}]
+T3 = {"Nearest": {"dream pop": 1.0, "rock": .9, "slowcore": .5}, "Holy Motors": {"dream pop": .8, "rock": 1.0}}
+S._wall[:] = [curator_wall.Wall(D2(), lambda n: T3.get(n, {}))] if "curator_wall" in globals() else [S.curator_wall.Wall(D2(), lambda n: T3.get(n, {}))]
+v = S.wall_view({"browse": True, "near": True, "fresh": True, "answers": ["Holy Motors — Honeymooning"], "n": 7, "turn": "s2"}); by = {x["artist"]: x for x in v["tiles"]}
+ck("it says how many were near, and how many you have", v["info"] == {"near": 3, "had": 1}, v); ck("and where each came, with its decade and styles", by["Nearest"]["rank"] == 1 and by["Next"]["rank"] == 2 and by["Nearest"]["era"] == 1994 and by["Nearest"]["tags"][0] == "dream pop", by)
+ck("what they share: telling styles only", S.about_artist({"artist": "Nearest", "from": ["Holy Motors"]}) == {"tags": ["dream pop", "slowcore", "rock"], "shared": ["dream pop"]}, S.about_artist({"artist": "Nearest", "from": ["Holy Motors"]}))
 S.profile_action({"action": "new", "name": "Empty"}); ck("a new profile: nothing to go by yet, and none of the other's likes", S.wall_view({"browse": True}) == {"tiles": [], "around": []} and S.wall_like({}) == {"likes": []})
 print("\nAll passed" if not bad else f"\n{len(bad)} failed"); sys.exit(bool(bad))

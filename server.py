@@ -3679,7 +3679,7 @@ def fresh_file():
 
 def shown(t):
     """A new-release tile as the page gets it."""
-    return {k: t[k] for k in ("artist", "title", "art", "why", "album", "out", "kind", "young", "first", "record") if k in t}
+    return {k: t[k] for k in ("artist", "title", "art", "why", "album", "out", "kind", "young", "first", "record", "rank", "era", "tags") if k in t}
 
 
 def fresh_kept():
@@ -4039,12 +4039,40 @@ def wall_view(d):
         the_wall().warm(**kw)
         return {"ok": True}
     try:
+        info = {}
+        if d.get("near"):
+            kw["info"] = info
         tiles = the_wall().build(**kw, found=found)
         for t in tiles:                                  # whose cover it is, in case it has to come from elsewhere
             name_cover(t["art"], t["artist"], t["title"], t.pop("album", ""))
-        return {"tiles": tiles, "around": loved or answers + around, "yours": around}
+        return {"tiles": tiles, "around": loved or answers + around, "yours": around, **({"info": info} if info else {})}
     except OSError:
         raise ValueError("Couldn't reach the music catalogue. Check the internet and try again.")
+
+
+def about_artist(d):
+    """What an artist's music is called and when it began, and which of that they share with others: asked for one at a
+    time, when you look at a song on Constellations. {"artist", "from": [artists]}"""
+    name = clean(d.get("artist"), 120)
+    if not name:
+        raise ValueError("Which artist?")
+    known = the_wall().tags_of
+
+    def read(a):
+        tags, rec = dict(known(a)), knowledge().get("artist:" + curator_threads.norm(a), fresh=False) or {}
+        tags = tags or rec.get("tags") or {}
+        if not tags:
+            rec = the_mb().artist(a) or {}
+            tags = rec.get("tags") or {}
+        return tags, rec
+    tags, rec = read(name)
+    say = lambda t: [x for x, _ in sorted(t.items(), key=lambda x: (x[0] in curator_threads.GENERIC, -x[1]))]
+    mine = {}
+    for a in [clean(a, 120) for a in (d.get("from") or [])[:4] if isinstance(a, str)]:
+        for t in read(a)[0]:
+            mine.setdefault(t, a)
+    both = [t for t in say(tags) if t in mine and t not in curator_threads.GENERIC]
+    return {"tags": say(tags)[:5], "shared": both[:3]}
 
 
 def history_action(d):
@@ -5661,7 +5689,7 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/restore": restore_signal, "/api/generate-cancel": cancel_generate, "/api/relink": relink, "/api/song-options": song_options, "/api/right-song": right_song, "/api/find-records": find_records, "/api/retry": retry, "/api/comment": comment, "/api/resolve": resolve_pending, "/api/listen": listen,
                   "/api/tools/update": lambda d: update_ytdlp(force=True),
                   "/api/profiles": profile_action, "/api/generate": generate, "/api/ai": ai_action, "/api/feeling": read_feeling,
-                  "/api/album": get_album, "/api/shelf-no": shelf_no, "/api/album-retry": retry_album, "/api/art-set": set_art,
+                  "/api/album": get_album, "/api/shelf-no": shelf_no, "/api/about-artist": about_artist, "/api/album-retry": retry_album, "/api/art-set": set_art,
                   "/api/sync": sync_action, "/api/profile-export": export_profile,
                   "/api/profile-import": lambda d: import_profile_bytes(base64.b64decode(str(d.get("data") or "").split(",")[-1]))}
         fn = routes.get(self.path.split("?")[0])

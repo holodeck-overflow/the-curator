@@ -47,8 +47,9 @@ class Wall:
             songs = [t for t in ex.map(lambda x: self.tile(x[0]["id"], x[0]["name"], ""), best) if t]
         return [f"{t['artist']} — {t['title']}" for t in songs][:6]
 
-    def build(self, answers=(), loved=(), years=None, tags=(), skip=(), n=18, known=(), vary=False, found=None):
-        """answers, loved: 'Artist — Title'. years: (first, last). skip: artists already seen or not wanted."""
+    def build(self, answers=(), loved=(), years=None, tags=(), skip=(), n=18, known=(), vary=False, found=None, info=None):
+        """answers, loved: 'Artist — Title'. years: (first, last). skip: artists already seen or not wanted.
+        info: a dict that is told how many artists were near, and how many of them were left out."""
         pulls = [(l, 1.0) for l in answers] + [(l, LOVED) for l in loved]
         names = [l.split(" — ")[0] for l, _ in pulls]
         no = {norm(s) for s in skip} | {norm(x) for x in names}
@@ -56,6 +57,9 @@ class Wall:
             known_as = list(ex.map(self.find, names))
             near = list(ex.map(lambda a: self.dz.data(f"/artist/{a['id']}/related", limit=20) if a else [], known_as))
             score, who, via = {}, {}, {}
+            if info is not None:
+                around = {norm(a["name"]) for rel in near for a in rel} - {norm(x) for x in names}
+                info.update(near=len(around), had=len(around & no))
             for (_, pull), name, rel in zip(pulls, names, near):
                 for pos, a in enumerate(rel):
                     if norm(a["name"]) in no:
@@ -76,14 +80,17 @@ class Wall:
             if vary:                                     # not the same wall twice
                 for k in first:
                     score[k] += random.random() * .3
+            place = {k: i + 1 for i, k in enumerate(sorted(score, key=lambda k: -score[k]))}
             order = [k for k in sorted(first, key=lambda k: -score[k]) if not facts[k].get("filler")]
             out = []
             while order and len(out) < n:                    # a few artists have no usable song: go on to the next
                 batch, order = order[:n - len(out)], order[n - len(out):]
                 def one(k):
                     t = self.tile(k, who[k], "Near " + " and ".join(via[k][:2]), known, vary)
-                    if t and found:
-                        found(t)
+                    if t:
+                        t.update(rank=place[k], era=facts[k]["era"], tags=[x for x, _ in sorted(self.tags_of(who[k]).items(), key=lambda x: -x[1])[:4]])
+                        if found:
+                            found(t)
                     return t
                 out += [t for t in ex.map(one, batch) if t]
         return out
