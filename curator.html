@@ -98,6 +98,17 @@
   .card:hover .sleeve,.card:focus-visible .sleeve{transform:translateY(-4px)}
   .card:hover .cv,.card:focus-visible .cv{box-shadow:0 26px 50px -20px rgba(0,0,0,.95)}
   .card:focus-visible .cv{outline:1px solid var(--ink);outline-offset:4px}
+  /* playlists from the same song: one pile, and the pile's own page */
+  .card .under{position:absolute;inset:0;border-radius:3px;overflow:hidden;background:#14110f center/cover;box-shadow:0 0 0 1px rgba(10,9,8,.85);transition:transform .35s ease;--k:8px;transform:translate(var(--k),calc(var(--k)*-1))}
+  .card .under::after{content:"";position:absolute;inset:0;border-radius:3px;background:rgba(10,9,8,.45);box-shadow:inset 0 0 0 1px rgba(244,241,236,.16)}
+  .card .under.two{transform:translate(calc(var(--k)*2),calc(var(--k)*-2))}.card .under.two::after{background:rgba(10,9,8,.7)}
+  .card.pile .cv{box-shadow:0 0 0 1px rgba(10,9,8,.85),0 18px 40px -18px rgba(0,0,0,.9)}
+  .card.pile:hover .under,.card.pile:focus-visible .under{--k:11px}
+  .pilehead{grid-column:1/-1;display:flex;align-items:center;gap:14px 18px;flex-wrap:wrap;margin-bottom:-14px;min-width:0}
+  .pilehead .pt{flex:1 1 220px;min-width:0}.pilehead .pt b{display:block;font-weight:500;font-size:18px;overflow-wrap:anywhere}.pilehead .pt span{font-size:12px;color:var(--mute)}
+  .pilehead button{all:unset;cursor:pointer;position:relative;padding:8px 14px;border-radius:999px;font-size:13px;color:var(--mute);border:1px solid var(--faint);white-space:nowrap}
+  .pilehead button.main{background:var(--ink);color:#111;border-color:transparent}.pilehead button:not(.main):hover{color:var(--ink)}
+  .pilehead button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
   .card .strip{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:6px}
   .card .strip span{aspect-ratio:1;background:#14110f center/cover;border-radius:2px;opacity:.7}
   .card .tag{position:absolute;top:10px;left:10px;font-size:10px;letter-spacing:.14em;text-transform:uppercase;
@@ -905,6 +916,8 @@
     .dist,.gp .kick,.fx h3,.revbars span,.panel .label{font-size:11px}
     .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 14px}
     .card .ini{font-size:20px}
+    .card .under{--k:4px}.card.pile:hover .under{--k:4px}
+    .pilehead{margin-bottom:0;gap:10px 12px}.pilehead .pt{flex-basis:110px}.pilehead button{padding:12px 14px}
     .afind{max-width:none}.afind input{min-width:0}
     .fx{left:10px;right:10px;width:auto;top:52px;max-height:calc(100dvh - 120px)}
     body.app .fx{top:88px}
@@ -2424,7 +2437,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-25.1';
+const PAGE_VERSION = '2026-12-25.2';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -3572,11 +3585,15 @@ function showPlayer(push = true) {
 function goHome(push = true) {
   closeMenus(); closePop();
   document.body.classList.add('athome');
+  if (pileOpen && sig && !sig.virtual && !pileOf(pileOpen)?.some(s => s.file === sig.file)) pileOpen = '';      // back to the pile it was opened from, not to some other one
   renderHome(); syncMini();
-  if (push) history.pushState({}, '', location.pathname);
+  if (push) history.pushState({}, '', pileHash());
 }
 addEventListener('popstate', () => {
   const f = decodeURIComponent(location.hash.slice(1));
+  if (!f || f.startsWith('from:')) {
+    const was = pileOpen; closeMenus(); closePop(); pileOpen = f.slice(5); document.body.classList.add('athome'); renderHome(); if (was && !pileOpen) $('home').scrollTop = pileTop; return;
+  }
   if (f === 'liked') { if (!sig?.virtual || sig.album) openLiked(null, false, true); showPlayer(false); return; }
   if (f.startsWith('album:')) { const a = myAlbums.find(x => x.key === f.slice(6)); if (a) { if (sig?.album !== a.key) openAlbum(a, null, true); showPlayer(false); return; } }
   const s = f && signals.find(x => x.file === f);
@@ -3596,6 +3613,7 @@ function closeTop() {
     if (on(id)) { if (id === 'queue') toggleQueue(false); $(id).classList.remove('on'); if (id === 'fx') $('gear').setAttribute('aria-expanded', 'false'); return true; }
   const brx = document.body.classList.contains('branchview') && document.querySelector('.brinfo:not([hidden]) .brx'); if (brx) { brx.click(); return true; }
   if ($('hdr').classList.contains('open') || $('more').classList.contains('open')) { closeMenus(); return true; }
+  if (pileOpen && homeView === 'signals' && document.body.classList.contains('athome') && !$('hsearch').value) { closePile(); return true; }
   return false;
 }
 // iOS puts the app to sleep and wakes it: catch up with what changed
@@ -3609,6 +3627,69 @@ window.curatorBack = () => {
   if (search && search.value) { search.value = ''; runSearch(); return true; }
   return false;
 };
+/* playlists generated from the same song (or the same mix) sit in one pile; opening the pile shows them all */
+let pileOpen = '', pileTop = 0;               // which pile is open (one of its seeds()), and where the page was before
+const seeds = s => isMix(s) ? ['mix:' + s.mix.map(bkey).sort().join('|')]
+  : s.source ? [s.sourceId && 'id:' + s.sourceId, s.source.includes(' — ') && 'song:' + songKey(sourceTrack(s))].filter(Boolean) : [];
+function piles() {
+  const out = [], at = new Map();
+  signals.forEach(s => {
+    const k = seeds(s), into = k.map(x => at.get(x)).find(Boolean) || out[out.push([]) - 1];
+    into.push(s); k.forEach(x => { if (!at.has(x)) at.set(x, into); });
+  });
+  return out;
+}
+const pileOf = key => key && piles().find(g => g.length > 1 && g.some(s => seeds(s).includes(key))) || null;
+const pileName = g => { const s = g[0]; return isMix(s) || s.source.includes(' — ') ? (isMix(s) ? bare(s.title) : sourceTrack(s).title) : g.map(x => bare(x.title)).sort((a, b) => a.length - b.length)[0]; };
+const pileKept = (g, f) => new Set([...g.flatMap(s => s.tracks.filter(t => !t.removed && t.feel === f)).map(t => t.id || songKey(t)), ...g.filter(s => s.sourceFeel === f).map(s => s.sourceId)]).size;
+function pileTracks(g) {                      // their songs, once each, the song they came from first
+  const mine = new Set(g.map(s => s.file)), seen = new Set(), out = [];
+  g.forEach(s => { const [a, b] = s.source.split(' — ');
+    [...(isMix(s) || !s.sourceId ? [] : [{ id: s.sourceId, title: b || s.source, artist: b ? a : '', local: s.sourceLocal, isSource: true, label: s.source, feel: s.sourceFeel || '' }]), ...s.tracks.filter(t => !t.removed)].forEach(t => {
+      const ks = [t.id, t.artist && songKey(t)].filter(Boolean); if (!ks.length || ks.some(k => seen.has(k))) return; ks.forEach(k => seen.add(k)); out.push({ ...t, file: s.file, from: s.title }); }); });
+  return out;
+}
+const pileAgain = g => { const s = g[0]; return isMix(s) ? grow({ seeds: s.mix.map(label => ({ label })), mix: s.source, name: bare(s.title) }) : grow({ id: s.sourceId, label: s.source, from: g[g.length - 1].file }); };
+const pilePlay = g => openSongs(pileName(g), pileTracks(g), null, false, false, 'pile:' + seeds(g[0])[0]);
+const pileHash = () => pileOpen ? '#from:' + encodeURIComponent(pileOpen) : location.pathname;
+function openPile(g) { pileTop = $('home').scrollTop; pileOpen = seeds(g[0])[0]; history.pushState({}, '', pileHash()); renderHome(); $('home').scrollTop = 0; $('grid').querySelector('.card')?.focus({ preventScroll: true }); }
+function closePile(push = true) {
+  const key = pileOpen; pileOpen = ''; if (push) history.pushState({}, '', location.pathname); renderHome(); $('home').scrollTop = pileTop;
+  [...document.querySelectorAll('#grid .card.pile')].find(c => pileOf(key)?.some(s => s.file === c.files[0]))?.focus({ preventScroll: true });
+}
+function pileTag(g) {
+  const live = g.flatMap(s => s.tracks.filter(t => !t.removed)), pending = live.filter(t => t.pending).length, total = live.length + g.filter(s => !isMix(s)).length;
+  const have = live.filter(t => t.local).length + g.filter(s => s.sourceLocal).length, fresh = g.filter(s => !s.stats?.plays).length;
+  return pending ? `${pending} song${pending > 1 ? 's' : ''} to find` : have < total ? `${have} of ${total} downloaded` : fresh === g.length ? 'New' : fresh ? `${fresh} new` : '';
+}
+function pileCard(g) {
+  const c = card(g[g.length - 1]), s = g[0], n = g.length, plays = g.reduce((m, x) => m + (x.stats?.plays || 0), 0), old = c.querySelector('.tag');
+  const fresh = c.cloneNode(true); fresh.classList.add('pile'); delete fresh.dataset.file; fresh.files = g.map(x => x.file); fresh.querySelector('.tag')?.remove();      // a copy, so none of the single card's clicks come along
+  const tag = pileTag(g); if (tag) fresh.querySelector('.cv').append(el('span', 'tag', tag));
+  const under = g.slice(0, 2).map((x, i) => i < n - 1 ? el('span', 'under' + (i ? ' two' : '')) : null).filter(Boolean).reverse(); fresh.querySelector('.sleeve').prepend(...under);
+  if (isMix(s) && s.mix.length > 1) { const m = c.querySelector('.mixart'), into = fresh.querySelector('.mixart'); if (m && into) into.replaceWith(m); }
+  else artFor(sourceTrack(s)).then(u => { if (!u) return; const img = fresh.querySelector('img'); img.onload = () => img.classList.add('on'); imgCover(img, u, 500); under.forEach(x => bgCover(x, u, 250)); });
+  fresh.querySelector('.ct').textContent = pileName(g);
+  const no = g.map(x => pad3(x.signal)).filter(Boolean); fresh.querySelector('.cn').textContent = no.length > 2 ? `${no[0]} +${no.length - 1}` : no.join(' · ');
+  fresh.querySelector('.cl').textContent = `${n} playlists from ${isMix(s) ? 'this mix' : 'this song'}`;
+  const meta = [`${pileTracks(g).length} songs`], loves = pileKept(g, 'love'), ups = pileKept(g, 'up');
+  if (loves) meta.push('♥ ' + loves); if (ups) meta.push('👍 ' + ups); meta.push(plays ? (plays === 1 ? 'played once' : `played ${plays} times`) : 'not played yet');
+  fresh.querySelector('.cm').textContent = meta.join(' · '); fresh.title = `${n} playlists: ${g.map(x => x.title).join(', ')}`;
+  fresh.setAttribute('aria-label', `${pileName(g)}: ${n} playlists from ${isMix(s) ? 'this mix' : 'this song'}`);
+  const strip = fresh.querySelector('.strip'); strip.innerHTML = '';                                        // a cover from each in turn
+  const rows = g.map(x => x.tracks.filter(t => !t.removed)), mixd = [], seen = new Set();
+  for (let i = 0; mixd.length < 6 && i < 40; i++) rows.forEach(r => { const t = r[i]; if (t && mixd.length < 6 && !seen.has(t.id || songKey(t))) { seen.add(t.id || songKey(t)); mixd.push(t); } });
+  mixd.forEach(t => { const sp = el('span'); strip.append(sp); artFor(t).then(u => { if (u) bgCover(sp, u, 100); }); });
+  fresh.onclick = () => openPile(g);
+  onMenu(fresh, () => ({ head: `${pileName(g)} · ${n} playlists`, items: [{ label: 'Open', icon: '', act: () => openPile(g) }, { label: 'Play all', icon: '▶', act: () => pilePlay(g) }, '-',
+    { label: isMix(s) ? 'Generate another from the same mix' : 'Generate a new signal from its song', icon: '✦', act: () => pileAgain(g) }] }));
+  return fresh;
+}
+function pileHead(g) {
+  const s = g[0], h = el('div', 'pilehead'), back = el('button', null, '‹ All signals'), t = el('div', 'pt'), all = el('button', 'main', 'Play all'), who = isMix(s) ? '' : sourceTrack(s).artist;
+  back.onclick = () => closePile(); all.onclick = () => pilePlay(g);
+  t.append(el('b', null, pileName(g)), el('span', null, `${who ? who + ' · ' : ''}${g.length} playlists from ${isMix(s) ? 'this mix' : 'this song'}`)); h.append(back, t, all); return h;
+}
 let browsing = false;                         // looking for an album before there's anything else
 function renderHome() {
   const all = signals.flatMap(s => s.tracks.filter(t => !t.removed));
@@ -3628,8 +3709,12 @@ function renderHome() {
   $('htitle').textContent = empty ? 'Your music' : 'Your signals';
   if (empty) $('hsum').textContent = myAlbums.length ? `${myAlbums.length} album${myAlbums.length > 1 ? 's' : ''}, and no signals yet` : '';
   document.body.classList.toggle('fresh', fresh); document.body.classList.toggle('nolists', empty);
-  signals.forEach(s => grid.appendChild(card(s)));
-  if (!empty) grid.appendChild(growCard());          // the new-playlist tile comes last
+  const pile = pileOf(pileOpen); if (!pile) pileOpen = '';
+  if (pile) {                                        // one pile's own page: what each follows tells them apart, as they share a song
+    grid.append(pileHead(pile), ...pile.map(s => { const c = card(s); if (s.carrier) c.querySelector('.cs').textContent = s.carrier[0].toUpperCase() + s.carrier.slice(1); return c; }));
+    const g = growCard(); g.querySelector('.cv').textContent = '+ Generate another'; g.querySelector('.ct').textContent = 'Generate another'; g.querySelector('.cs').textContent = `From the same ${isMix(pile[0]) ? 'mix' : 'song'}`; g.onclick = () => pileAgain(pile); grid.append(g);
+  } else piles().forEach(g => grid.append(g.length > 1 ? pileCard(g) : card(g[0])));
+  if (!empty && !pile) grid.appendChild(growCard());          // the new-playlist tile comes last
   showDeletedLink();
   renderLiked();
   syncMini();
@@ -3640,8 +3725,8 @@ function cardTag(s) {
   return pending ? `${pending} song${pending > 1 ? 's' : ''} to find` : have < total ? `${have} of ${total} downloaded` : !(s.stats?.plays) ? 'New' : '';
 }
 function markCards() {                          // the cards on the page, without drawing them again
-  document.querySelectorAll('#grid .card[data-file]').forEach(c => {
-    const s = signals.find(x => x.file === c.dataset.file), text = s ? cardTag(s) : ''; let t = c.querySelector('.tag');
+  document.querySelectorAll('#grid .card:not(.grow)').forEach(c => {
+    const g = (c.files || [c.dataset.file]).map(f => signals.find(x => x.file === f)).filter(Boolean), text = !g.length ? '' : g.length > 1 ? pileTag(g) : cardTag(g[0]); let t = c.querySelector('.tag');
     if (!text) { t?.remove(); return; }
     if (!t) { t = el('span', 'tag'); c.querySelector('.cv').append(t); }
     if (t.textContent !== text) t.textContent = text;
@@ -3683,7 +3768,7 @@ function card(s) {
 function syncMini() {
   const on = !!(now && aud.dataset.id);
   $('mini').classList.toggle('on', on);
-  document.querySelectorAll('.card').forEach(c => c.classList.toggle('cur', on && c.dataset.file === sig?.file && !aud.paused));
+  document.querySelectorAll('.card').forEach(c => c.classList.toggle('cur', on && !aud.paused && (c.files ? c.files.includes(sig?.file) || !!sig?.vkey?.startsWith('pile:') && c.files.some(f => signals.some(s => s.file === f && seeds(s).includes(sig.vkey.slice(5)))) : c.dataset.file === sig?.file)));
   if (!on) return;
   $('miniT').textContent = now.title; $('miniA').textContent = (now.artist ? now.artist + ' · ' : '') + (sig?.title || '');
   artFor(now).then(u => { u ? imgCover($('miniArt'), u, 100) : $('miniArt').removeAttribute('src'); });
@@ -3735,7 +3820,7 @@ function appMode() {
 appMode();
 addEventListener('pywebviewready', appMode);
 
-const startFile = decodeURIComponent(location.hash.slice(1));
+const startFile = decodeURIComponent(location.hash.slice(1)).replace(/^from:.*/, '');
 if (!startFile) document.body.classList.add('athome');
 loadProfiles().then(() => refresh(startFile || undefined)).then(() => { if (!startFile) renderHome(); else history.replaceState({ p: startFile }, '', location.hash); })
   .then(() => watchGrow())
@@ -3933,7 +4018,7 @@ function applyView() {
   $('htitle').textContent = liked ? 'Liked songs' : 'Your signals';
 }
 function setView(v) { homeView = v; try { localStorage.setItem('curator-view', v); } catch {} applyView(); }
-$('vSig').onclick = () => setView('signals');
+$('vSig').onclick = () => { const back = homeView === 'signals' && pileOpen; setView('signals'); if (back) closePile(); };
 $('vLiked').onclick = () => setView('liked');
 function renderLiked() {
   const box = $('liked'); box.innerHTML = '';
