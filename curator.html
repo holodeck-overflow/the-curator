@@ -99,11 +99,11 @@
   .card:hover .cv,.card:focus-visible .cv{box-shadow:0 26px 50px -20px rgba(0,0,0,.95)}
   .card:focus-visible .cv{outline:1px solid var(--ink);outline-offset:4px}
   /* playlists from the same song: one pile, and the pile's own page */
-  .card .under{position:absolute;inset:0;border-radius:3px;overflow:hidden;background:#14110f center/cover;box-shadow:0 0 0 1px rgba(10,9,8,.85);transition:transform .35s ease;--k:8px;transform:translate(var(--k),calc(var(--k)*-1))}
-  .card .under::after{content:"";position:absolute;inset:0;border-radius:3px;background:rgba(10,9,8,.45);box-shadow:inset 0 0 0 1px rgba(244,241,236,.16)}
-  .card .under.two{transform:translate(calc(var(--k)*2),calc(var(--k)*-2))}.card .under.two::after{background:rgba(10,9,8,.7)}
+  .card .under{position:absolute;inset:0;border-radius:3px;overflow:hidden;background:#14110f center/cover;box-shadow:0 0 0 1px rgba(10,9,8,.85);transition:transform .35s ease;--k:12px;transform:translate(var(--k),calc(var(--k)*-1))}
+  .card .under::after{content:"";position:absolute;inset:0;border-radius:3px;background:rgba(10,9,8,.18);box-shadow:inset 0 0 0 1px rgba(244,241,236,.16)}
+  .card .under.two{transform:translate(calc(var(--k)*2),calc(var(--k)*-2))}.card .under.two::after{background:rgba(10,9,8,.38)}
   .card.pile .cv{box-shadow:0 0 0 1px rgba(10,9,8,.85),0 18px 40px -18px rgba(0,0,0,.9)}
-  .card.pile:hover .under,.card.pile:focus-visible .under{--k:11px}
+  .card.pile:hover .under,.card.pile:focus-visible .under{--k:15px}
   .pilehead{grid-column:1/-1;display:flex;align-items:center;gap:14px 18px;flex-wrap:wrap;margin-bottom:-14px;min-width:0}
   .pilehead .pt{flex:1 1 220px;min-width:0}.pilehead .pt b{display:block;font-weight:500;font-size:18px;overflow-wrap:anywhere}.pilehead .pt span{font-size:12px;color:var(--mute)}
   .pilehead button{all:unset;cursor:pointer;position:relative;padding:8px 14px;border-radius:999px;font-size:13px;color:var(--mute);border:1px solid var(--faint);white-space:nowrap}
@@ -916,7 +916,7 @@
     .dist,.gp .kick,.fx h3,.revbars span,.panel .label{font-size:11px}
     .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 14px}
     .card .ini{font-size:20px}
-    .card .under{--k:4px}.card.pile:hover .under{--k:4px}
+    .card .under,.card.pile:hover .under{--k:6px}
     .pilehead{margin-bottom:0;gap:10px 12px}.pilehead .pt{flex-basis:110px}.pilehead button{padding:12px 14px}
     .afind{max-width:none}.afind input{min-width:0}
     .fx{left:10px;right:10px;width:auto;top:52px;max-height:calc(100dvh - 120px)}
@@ -2437,7 +2437,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-25.2';
+const PAGE_VERSION = '2026-12-25.3';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -3628,11 +3628,14 @@ window.curatorBack = () => {
   return false;
 };
 /* playlists generated from the same song (or the same mix) sit in one pile; opening the pile shows them all */
+let byKeys = false; addEventListener('keydown', () => { byKeys = true; }, true); addEventListener('pointerdown', () => { byKeys = false; }, true);
 let pileOpen = '', pileTop = 0;               // which pile is open (one of its seeds()), and where the page was before
 const seeds = s => isMix(s) ? ['mix:' + s.mix.map(bkey).sort().join('|')]
   : s.source ? [s.sourceId && 'id:' + s.sourceId, s.source.includes(' — ') && 'song:' + songKey(sourceTrack(s))].filter(Boolean) : [];
+let pilesNow = null;                          // worked out once per drawing
 function piles() {
-  const out = [], at = new Map();
+  if (pilesNow) return pilesNow;
+  const out = pilesNow = [], at = new Map(); queueMicrotask(() => { pilesNow = null; });
   signals.forEach(s => {
     const k = seeds(s), into = k.map(x => at.get(x)).find(Boolean) || out[out.push([]) - 1];
     into.push(s); k.forEach(x => { if (!at.has(x)) at.set(x, into); });
@@ -3649,13 +3652,42 @@ function pileTracks(g) {                      // their songs, once each, the son
       const ks = [t.id, t.artist && songKey(t)].filter(Boolean); if (!ks.length || ks.some(k => seen.has(k))) return; ks.forEach(k => seen.add(k)); out.push({ ...t, file: s.file, from: s.title }); }); });
   return out;
 }
+/* the first playlist from a song wears the song's own cover; every later one wears a cover from its own songs, never one
+   that an earlier one has. Oldest first, so a new playlist never changes the covers of those before it. */
+const samePic = u => u.replace(/\d+x\d+(bb)?/g, ''), leads = new Map();
+function pileLeads(g) {
+  const key = g.map(s => s.file + ':' + s.tracks.filter(t => !t.removed).map(t => t.id || songKey(t)).join(',')).join('|');
+  if (leads.has(key)) return leads.get(key);
+  const job = (async () => {
+    const own = isMix(g[0]) ? g[0].mix.map(songFrom) : [sourceTrack(g[0])], first = (await Promise.all(own.map(artFor))).filter(Boolean);
+    const used = new Set(first.map(samePic)), heard = new Set([...own, ...g[0].tracks].map(songKey)), who = new Set(own.map(t => bkey(t.artist))), out = [null]; let sure = first.length > 0;
+    for (const s of g.slice(1)) {
+      const live = s.tracks.filter(t => !t.removed), rank = t => (heard.has(songKey(t)) ? 2 : 0) + (who.has(bkey(t.artist)) || own.some(o => !o.artist && bkey(o.title).startsWith(bkey(t.artist) + ' ')) ? 1 : 0);
+      let pick = null;
+      for (const t of live.map((t, i) => [rank(t), i, t]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2])) {
+        const u = await artFor(t); if (u && !/ytimg/.test(u) && !used.has(samePic(u))) { pick = t; used.add(samePic(u)); break; }
+      }
+      if (!pick) sure = false;
+      out.push(pick); live.forEach(t => heard.add(songKey(t)));
+    }
+    if (!sure) setTimeout(() => leads.delete(key), 60000);        // some covers weren't to be had: look again later
+    return out;
+  })();
+  leads.set(key, job); return job;
+}
+/* the song whose cover a playlist wears; null: a mix's own four covers */
+async function leadSong(s) {
+  const g = piles().find(x => x.includes(s)) || [s], t = g.length > 1 ? (await pileLeads(g))[g.indexOf(s)] : null;
+  return t || (isMix(s) && s.mix.length > 1 ? null : sourceTrack(s));
+}
+const coverOf = async s => artFor(await leadSong(s) || sourceTrack(s));
 const pileAgain = g => { const s = g[0]; return isMix(s) ? grow({ seeds: s.mix.map(label => ({ label })), mix: s.source, name: bare(s.title) }) : grow({ id: s.sourceId, label: s.source, from: g[g.length - 1].file }); };
 const pilePlay = g => openSongs(pileName(g), pileTracks(g), null, false, false, 'pile:' + seeds(g[0])[0]);
 const pileHash = () => pileOpen ? '#from:' + encodeURIComponent(pileOpen) : location.pathname;
-function openPile(g) { pileTop = $('home').scrollTop; pileOpen = seeds(g[0])[0]; history.pushState({}, '', pileHash()); renderHome(); $('home').scrollTop = 0; $('grid').querySelector('.card')?.focus({ preventScroll: true }); }
+function openPile(g) { pileTop = $('home').scrollTop; pileOpen = seeds(g[0])[0]; history.pushState({}, '', pileHash()); renderHome(); $('home').scrollTop = 0; if (byKeys) $('grid').querySelector('.card')?.focus({ preventScroll: true }); }
 function closePile(push = true) {
   const key = pileOpen; pileOpen = ''; if (push) history.pushState({}, '', location.pathname); renderHome(); $('home').scrollTop = pileTop;
-  [...document.querySelectorAll('#grid .card.pile')].find(c => pileOf(key)?.some(s => s.file === c.files[0]))?.focus({ preventScroll: true });
+  if (byKeys) [...document.querySelectorAll('#grid .card.pile')].find(c => pileOf(key)?.some(s => s.file === c.files[0]))?.focus({ preventScroll: true });
 }
 function pileTag(g) {
   const live = g.flatMap(s => s.tracks.filter(t => !t.removed)), pending = live.filter(t => t.pending).length, total = live.length + g.filter(s => !isMix(s)).length;
@@ -3663,12 +3695,13 @@ function pileTag(g) {
   return pending ? `${pending} song${pending > 1 ? 's' : ''} to find` : have < total ? `${have} of ${total} downloaded` : fresh === g.length ? 'New' : fresh ? `${fresh} new` : '';
 }
 function pileCard(g) {
-  const c = card(g[g.length - 1]), s = g[0], n = g.length, plays = g.reduce((m, x) => m + (x.stats?.plays || 0), 0), old = c.querySelector('.tag');
+  const c = card(g[0]), s = g[0], n = g.length, plays = g.reduce((m, x) => m + (x.stats?.plays || 0), 0), old = c.querySelector('.tag');
   const fresh = c.cloneNode(true); fresh.classList.add('pile'); delete fresh.dataset.file; fresh.files = g.map(x => x.file); fresh.querySelector('.tag')?.remove();      // a copy, so none of the single card's clicks come along
   const tag = pileTag(g); if (tag) fresh.querySelector('.cv').append(el('span', 'tag', tag));
-  const under = g.slice(0, 2).map((x, i) => i < n - 1 ? el('span', 'under' + (i ? ' two' : '')) : null).filter(Boolean).reverse(); fresh.querySelector('.sleeve').prepend(...under);
+  const behind = g.slice(1).slice(-2).reverse(), under = behind.map((x, i) => el('span', 'under' + (i ? ' two' : ''))); fresh.querySelector('.sleeve').prepend(...under.slice().reverse());
+  behind.forEach((x, i) => coverOf(x).then(u => { if (u) bgCover(under[i], u, 500); }));
   if (isMix(s) && s.mix.length > 1) { const m = c.querySelector('.mixart'), into = fresh.querySelector('.mixart'); if (m && into) into.replaceWith(m); }
-  else artFor(sourceTrack(s)).then(u => { if (!u) return; const img = fresh.querySelector('img'); img.onload = () => img.classList.add('on'); imgCover(img, u, 500); under.forEach(x => bgCover(x, u, 250)); });
+  else artFor(sourceTrack(s)).then(u => { if (!u) return; const img = fresh.querySelector('img'); img.onload = () => img.classList.add('on'); imgCover(img, u, 500); });
   fresh.querySelector('.ct').textContent = pileName(g);
   const no = g.map(x => pad3(x.signal)).filter(Boolean); fresh.querySelector('.cn').textContent = no.length > 2 ? `${no[0]} +${no.length - 1}` : no.join(' · ');
   fresh.querySelector('.cl').textContent = `${n} playlists from ${isMix(s) ? 'this mix' : 'this song'}`;
@@ -3754,8 +3787,9 @@ function card(s) {
   c.title = s.carrier ? 'Follows: ' + s.carrier : s.title;
   c.setAttribute('aria-label', `${s.signal ? 'Signal ' + pad3(s.signal) + ': ' : ''}${s.title}, from ${s.source}`);
   const img = c.querySelector('img');
-  if (isMix(s) && s.mix.length > 1) { const m = el('span', 'mixart'); m.dataset.n = s.mix.length; s.mix.forEach(l => m.append(coverTile(songFrom(l), '', '').firstChild)); c.querySelector('.cv').prepend(m); c.querySelector('.ini').textContent = ''; }
-  else artFor(src).then(u => { if (!u) return; img.onload = () => img.classList.add('on'); imgCover(img, u, 500); });
+  const own = isMix(s) && s.mix.length > 1 ? () => { const m = el('span', 'mixart'); m.dataset.n = s.mix.length; s.mix.forEach(l => m.append(coverTile(songFrom(l), '', '').firstChild)); c.querySelector('.cv').prepend(m); c.querySelector('.ini').textContent = ''; } : null, later = piles().some(g => g.indexOf(s) > 0);
+  if (own && !later) own();
+  else coverOf(s).then(u => { if (!u) return; img.onload = () => img.classList.add('on'); imgCover(img, u, 500); });
   const strip = c.querySelector('.strip');
   tr.slice(0, 6).forEach(t => {
     const sp = document.createElement('span'); strip.appendChild(sp);
@@ -3970,7 +4004,7 @@ function playlistMenu(s) {
     isMix(s) ? { label: 'Generate another from the same mix', icon: '✦', act: () => grow({ seeds: s.mix.map(label => ({ label })), mix: s.source, name: bare(s.title) }) }
       : { label: 'Generate a new signal from its song', icon: '✦', act: () => grow({ id: s.sourceId, label: s.source, from: s.file }) },
     { label: 'Generate a new signal from the whole playlist', icon: '✦', act: () => grow({ playlist: s.file }) },
-    !isMix(s) && { label: 'Change cover…', icon: '▣', act: () => openCover(sourceTrack(s)) },
+    (!isMix(s) || piles().some(g => g.indexOf(s) > 0)) && { label: 'Change cover…', icon: '▣', act: async () => openCover(await leadSong(s) || sourceTrack(s)) },
     { label: 'Make a page to send…', icon: '', act: () => openSharePage(s) },
     { label: 'Export as M3U', icon: '', act: () => exportM3u({ what: 'playlist', file: s.file }) },
     { label: s.private ? 'Let it shape my taste again' : 'Keep private (doesn’t shape my taste)', icon: '◌', on: !!s.private,
@@ -4403,7 +4437,7 @@ function runSearch() {
       const b = document.createElement('div'); b.className = 'ls'; b.textContent = 'from ' + s.source;
       mid.append(a, b); r.append(img, mid, document.createElement('span'));
       r.onclick = () => openPlaylist(s); onMenu(r, () => playlistMenu(s));
-      artFor(sourceTrack(s)).then(u => { if (u) imgCover(img, u, 100); });
+      coverOf(s).then(u => { if (u) imgCover(img, u, 100); });
       box.appendChild(r);
     });
   }
@@ -5034,7 +5068,7 @@ function addStar(st) {
   if (st.song) { lb.append(el('b', null, st.song.artist), el('small', null, st.song.title)); b.setAttribute('aria-label', `${name(st.song)}, a song nearby`); }
   else { const s = st.n.s, k = st.n.likes; lb.append(el('b', null, bare(s.title)), el('small', null, [pad3(s.signal), k ? `${k} liked` : ''].filter(Boolean).join(' · '))); b.setAttribute('aria-label', `${s.title}, ${st.up ? 'generated from ' + st.up.n.s.title : 'a starting point'}, ${k} songs liked`); }
   b.style.setProperty('--ol', (st.song ? 23 : skLiked(st.n.likes)) + 'px'); b.style.setProperty('--r', (st.song ? 3 : 3.4 + Math.min(6, st.n.likes) * .75) + 'px'); b.classList.toggle('big', !st.song && st.n.likes > 0); b.append(el('i', 'glo'), c, lb);
-  (st.song ? Promise.resolve(st.song.art) : artFor(sourceTrack(st.n.s))).then(u => { if (!u) return; const src = proxied(sized(u, 250)), im = new Image(); im.onload = () => { c.textContent = ''; c.style.backgroundImage = `url("${im.src}")`; skyColour(st, im); }; loadCover(src, b, x => { im.src = x; }); });
+  (st.song ? Promise.resolve(st.song.art) : coverOf(st.n.s)).then(u => { if (!u) return; const src = proxied(sized(u, 250)), im = new Image(); im.onload = () => { c.textContent = ''; c.style.backgroundImage = `url("${im.src}")`; skyColour(st, im); }; loadCover(src, b, x => { im.src = x; }); });
   b.onclick = e => { e.stopPropagation(); if (sk.moved) return; skyPick(sk.sel === st ? null : st); };
   b.onfocus = () => { if (!b.matches(':focus-visible') || !st.at) return; const [x, y] = st.at; if (x < 30 || y < 40 || x > sk.W - 30 || y > sk.H - 60) skyTo(st.x, st.y, sk.z); };
   onMenu(b, () => st.song ? { head: name(st.song), items: [{ label: 'Generate a new signal from it', icon: '✦', act: () => skyGrow([st], st) }, { label: 'Add to a playlist…', icon: '+', act: () => addToPlaylist(st.song) }, { label: 'Go to ' + st.song.artist, icon: '', act: () => openArtist(st.song.artist) }, '-', { label: 'Never play ' + st.song.artist + '…', icon: '⊘', act: () => blockArtist(st.song.artist) }] } : playlistMenu(st.n.s));
