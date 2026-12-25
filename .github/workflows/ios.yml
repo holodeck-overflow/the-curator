@@ -19,7 +19,9 @@ concurrency:
 
 jobs:
   ipa:
-    runs-on: ${{ vars.IOS_RUNNER || 'macos-26-intel' }}
+    # checks need a simulator, and only the Apple-chip Macs run one at a fair speed (12 minutes; the Intel ones took 30 and stalled).
+    # macos-15 was the quickest of three tried on 25 Dec 2026. Releases don't start a simulator: they stay where they've always been built
+    runs-on: ${{ github.event_name == 'release' && 'macos-26-intel' || 'macos-15' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
