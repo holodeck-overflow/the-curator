@@ -4,7 +4,7 @@ name: iPhone app
 
 on:
   push:
-    branches: [main]
+    branches: [ios-check]
     paths: ["ios/**", ".github/workflows/ios.yml", "*.py", "curator.html"]
   release:
     types: [published]
@@ -19,7 +19,8 @@ concurrency:
 
 jobs:
   ipa:
-    runs-on: ${{ vars.IOS_RUNNER || 'macos-26-intel' }}
+    strategy: {fail-fast: false, matrix: {mac: [macos-26, macos-15, macos-26-intel]}}
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +61,7 @@ jobs:
       - name: Keep the pictures on their own branch
         if: always() && github.event_name != 'release'
         run: |
-          ls shots/*.png > /dev/null 2>&1 || { echo "No pictures this time"; exit 0; }
+          false && ls shots/*.png > /dev/null 2>&1 || { echo "No pictures this time"; exit 0; }
           cd shots && for f in *.png; do sips -Z 1400 "$f" > /dev/null; done
           git init -q && git checkout -q -b ios-screens && git add -A
           git -c user.name=builder -c user.email=builder@users.noreply.github.com commit -qm "What the simulators showed (${GITHUB_SHA::8})"
@@ -80,7 +81,7 @@ jobs:
           python3 ios/source.py "TheCurator-${{ steps.v.outputs.version }}.ipa" "${{ steps.v.outputs.version }}" "${{ steps.v.outputs.short }}" > altstore.json
 
       - uses: actions/upload-artifact@v4
-        with: {name: "TheCurator-${{ steps.v.outputs.version }}-iphone", path: "*.ipa"}
+        with: {name: "TheCurator-${{ matrix.mac }}-iphone", path: "*.ipa"}
 
       - name: Attach to the release
         if: github.event_name == 'release'
