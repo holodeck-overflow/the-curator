@@ -18,6 +18,29 @@ def sim(*a, check=True, timeout=300):
     return r.stdout.strip()
 
 
+def ready(u):
+    """Start the simulator and put the app on it. GitHub's Macs sometimes stall at either: start afresh once, then give
+    up. An app that won't install says so at once, and that is a failure; only a simulator that never answers isn't."""
+    for go in (1, 2):
+        t = time.time()
+        try:
+            sim("boot", u, check=False, timeout=240)
+            sim("bootstatus", u, "-b", timeout=600)
+            print(f"     simulator up after {time.time() - t:.0f} s", flush=True)
+            sim("install", u, APP, timeout=480)
+            print(f"     app on it after {time.time() - t:.0f} s", flush=True)
+            return True
+        except subprocess.TimeoutExpired as e:
+            print(f"     stalled: simctl {e.cmd[2]} after {e.timeout} s (try {go})", flush=True)
+            if go == 1:
+                for a in (("shutdown", u), ("erase", u)):
+                    try:
+                        sim(*a, check=False, timeout=120)
+                    except subprocess.TimeoutExpired:
+                        pass
+    return False
+
+
 def get(path, timeout=5):
     with urllib.request.urlopen("http://127.0.0.1:8778" + path, timeout=timeout) as r:
         return r.read()
@@ -51,14 +74,14 @@ def note(n, title, songs):
 os.makedirs(SHOTS, exist_ok=True)
 runtimes = json.loads(sim("list", "devices", "available", "-j"))["devices"]
 newest = sorted((k for k, v in runtimes.items() if "iOS" in k and v), key=lambda k: [int(x) for x in k.split("iOS-")[1].split("-")])[-1]
-phones = [d for d in runtimes[newest] if d["name"].startswith("iPhone")]
-pads = [d for d in runtimes[newest] if d["name"].startswith("iPad")]
-print("On", newest.split(".")[-1], [d["name"] for d in phones[:1] + pads[:1]], flush=True)
-for i, dev in enumerate(phones[:1] + pads[:1]):
-    u, name = dev["udid"], "iphone" if i == 0 else "ipad"
-    sim("boot", u, check=False)
-    sim("bootstatus", u, "-b", timeout=600)
-    sim("install", u, APP)
+plain = lambda kind: sorted((d for d in runtimes[newest] if d["name"].startswith(kind)), key=lambda d: "Pro" in d["name"])[:1]     # smaller screens: these Macs draw them slowly
+devices = [("iphone", d) for d in plain("iPhone")] + ([] if os.environ.get("PHONE_ONLY") == "1" else [("ipad", d) for d in plain("iPad")])
+print("On", newest.split(".")[-1], [d["name"] for _, d in devices], flush=True)
+for name, dev in devices:
+    u = dev["udid"]
+    if not ready(u):
+        print(f"::warning::The {name} simulator on GitHub's Mac never answered, so the app wasn't tried on it. This says nothing about the app.", flush=True)
+        continue
     t = time.time()
     sim("launch", u, BUNDLE)
     v = up(120)

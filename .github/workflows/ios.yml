@@ -60,7 +60,7 @@ jobs:
       - name: Keep the pictures on their own branch
         if: always() && github.event_name != 'release'
         run: |
-          [ -d shots ] || exit 0
+          ls shots/*.png > /dev/null 2>&1 || { echo "No pictures this time"; exit 0; }
           cd shots && for f in *.png; do sips -Z 1400 "$f" > /dev/null; done
           git init -q && git checkout -q -b ios-screens && git add -A
           git -c user.name=builder -c user.email=builder@users.noreply.github.com commit -qm "What the simulators showed (${GITHUB_SHA::8})"
