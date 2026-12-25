@@ -646,6 +646,7 @@
          background:#141210;border:1px solid var(--faint);display:flex;gap:10px;align-items:center;opacity:0;
          pointer-events:none;transition:opacity .25s,transform .25s}
   .toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+  .toast.on.thru{pointer-events:none}.toast.on.thru button{pointer-events:auto}   /* on the player it lies over the progress bar: clicks go through to it */
   .acard .cv .tl{position:absolute;right:8px;bottom:14px;width:62px;height:62px;border-radius:10px;overflow:hidden;display:block}
   .acard .cv .tl svg{width:100%;height:100%;display:block}
   .acard .cv .bar{height:6px!important}
@@ -2423,7 +2424,7 @@ function downloadStatus(st) {
 }
 
 /* ---------------- keep the page in step with the curator: reload when it updates */
-const PAGE_VERSION = '2026-12-24.5';
+const PAGE_VERSION = '2026-12-25.1';
 let versionWarned = false;
 async function checkVersion() {
   try {
@@ -2863,13 +2864,14 @@ function layFloats() {
   const over = home && gh && col.left + pad < 20 + g.width;      // it reaches over the page itself
   R.setProperty('--base', base + 'px'); R.setProperty('--end', Math.max(docked ? 0 : base, over ? gb + gh - (docked ? base : 0) : 0) + 40 + 'px');
   T.style.left = '';
+  T.classList.toggle('thru', !home && !dialogOpen());
   if (dialogOpen()) T.style.bottom = '16px';
   else if (home) {                                                                     // clear of the generating box: beside it if there's room, or above it
     const w = T.offsetWidth, clash = gh && (innerWidth - w) / 2 < g.right + 10 && (innerWidth + w) / 2 > g.left - 10, room = clash ? innerWidth - g.right - 32 : 0;
     if (clash && room >= w && g.left < 100) T.style.left = g.right + 12 + room / 2 + 'px';
     T.style.bottom = (clash && !T.style.left ? Math.max(gb + gh, base) + 10 : base + 16) + 'px';
   }
-  else T.style.bottom = H <= 500 ? '16px' : Math.max(16, H - $('cover').getBoundingClientRect().bottom + 12) + 'px';               // along the foot of the cover, off the controls
+  else T.style.bottom = H <= 500 ? '16px' : '';                 // the player: its own spot, as in the styles (the user's choice, even over the buttons)
 }
 { const lay = () => requestAnimationFrame(layFloats), ro = new ResizeObserver(lay);
   ['mini', 'growing', 'toast', 'cover', 'wbar'].forEach(id => ro.observe($(id))); addEventListener('resize', lay);
